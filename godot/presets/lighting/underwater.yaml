@@ -1,0 +1,39 @@
+# 水中: 青い世界に、水面を通った光のゆらぎが上から映る
+name: 水中
+description: 青い水の中。上から差す光の粒がゆらゆらと揺れる
+order: 7
+base:
+  key_energy: 0.15
+  key_color: "#9ad8ff"
+  fill_energy: 0.12
+  fill_color: "#2060a0"
+  rim_energy: 0.3
+  rim_color: "#60e0ff"
+  bloom_enabled: true
+  bloom_intensity: 0.3
+ambient:
+  color: "#1a5a8a"
+  energy: 0.28
+  animate:
+    energy: {mode: sine, seconds: 7, min: 0.24, max: 0.32}
+lights:
+  - name: ripples
+    type: spot
+    count: 24
+    spread: [0.6, 0.9, 0.4]
+    color: "#b8f0ff"
+    position: [0.0, 4.0, 0.8]
+    target: [0.0, 1.1, 0.0]
+    angle: 0.9
+    softness: 0.6
+    energy: 1.6
+    animate:
+      target: {mode: wander, seconds: 5, center: [0.0, 1.1, 0.0], amount: [0.12, 0.05, 0.08]}
+      energy: {mode: sine, seconds: 2.2, min: 0.8, max: 1.8}
+  - name: from_surface
+    type: spot
+    color: "#80d8ff"
+    position: [0.0, 4.0, 0.8]
+    target: [0.0, 1.1, 0.0]
+    angle: 30
+    energy: 0.15

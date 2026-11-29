@@ -1,0 +1,31 @@
+# ホラー: 下からの冷たい光が、こわれかけの電球のように時々消える
+name: ホラー
+description: 下から照らす青白い光が不規則に途切れる。ほぼ真っ暗
+order: 6
+base:
+  key_energy: 0.0
+  fill_energy: 0.0
+  rim_energy: 0.25
+  rim_color: "#40ff90"
+  bloom_enabled: false
+ambient:
+  color: "#0a1410"
+  energy: 0.12
+lights:
+  - name: under
+    type: spot
+    color: "#c8ffe8"
+    position: [0.0, 0.3, 0.7]
+    target: [0.0, 1.45, 0.0]
+    angle: 22
+    energy: 1
+    animate:
+      energy: {mode: flicker, rate: 2.2, min: 0.4, max: 1.3, dropout: 0.25}
+  - name: red_back
+    type: omni
+    color: "#ff1010"
+    position: [0.6, 1.0, -1.2]
+    range: 3
+    energy: 0.3
+    animate:
+      energy: {mode: sine, seconds: 6, min: 0.0, max: 0.5}

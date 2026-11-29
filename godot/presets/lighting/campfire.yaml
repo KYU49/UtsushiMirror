@@ -1,0 +1,27 @@
+# たき火: 前の下から揺れるオレンジの光。夜の青い空気
+name: たき火
+description: 足もとのたき火に照らされる夜。炎のゆらぎと月明かり
+order: 5
+base:
+  key_azimuth_deg: -140
+  key_elevation_deg: 35
+  key_energy: 0.35
+  key_color: "#8ab0ff"
+  fill_energy: 0.0
+  rim_energy: 0.0
+  bloom_enabled: true
+  bloom_intensity: 0.3
+ambient:
+  color: "#1a2448"
+  energy: 0.22
+lights:
+  - name: fire
+    type: omni
+    color: "#ff8a30"
+    position: [0.15, 0.35, 0.9]
+    range: 4
+    energy: 1.2
+    animate:
+      energy: {mode: flicker, rate: 1.4, min: 0.9, max: 1.6}
+      color: {mode: flicker, rate: 0.9, phase: 0.3, min: "#ff6a20", max: "#ffb050"}
+      position: {mode: wander, seconds: 2.5, center: [0.15, 0.35, 0.9], amount: [0.05, 0.06, 0.03]}

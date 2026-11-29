@@ -1,0 +1,40 @@
+# 木漏れ日: 葉のすき間からの日差しが、風でゆっくり揺れる
+# 細いスポットを何個も散らして (count / spread)、それぞれをゆっくりさまよわせる
+name: 木漏れ日
+description: 木の下で、葉のすき間から差す日差しがゆっくり揺れる昼下がり
+order: 9
+base:
+  key_azimuth_deg: 30
+  key_elevation_deg: 50
+  key_energy: 0.12
+  key_color: "#fff4d8"
+  fill_energy: 0.2
+  fill_color: "#b8e0b0"
+  rim_energy: 0.2
+  shadows_enabled: true
+  bloom_enabled: true
+  bloom_intensity: 0.2
+ambient:
+  color: "#c8e0c0"
+  energy: 0.3
+lights:
+  - name: sun_flecks
+    type: spot
+    count: 26
+    spread: [0.5, 0.8, 0.3]
+    color: "#fff0c8"
+    position: [0.8, 4.5, 2.2]
+    target: [0.0, 1.15, 0.0]
+    angle: 1.1
+    softness: 0.5
+    energy: 1.8
+    animate:
+      target: {mode: wander, seconds: 14, center: [0.0, 1.15, 0.0], amount: [0.08, 0.06, 0.04]}
+      energy: {mode: flicker, rate: 0.35, min: 1.0, max: 2.0}
+  - name: sun_soft
+    type: spot
+    color: "#fff0c8"
+    position: [0.8, 4.5, 2.2]
+    target: [0.0, 1.2, 0.0]
+    angle: 25
+    energy: 0.12

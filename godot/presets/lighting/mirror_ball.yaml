@@ -1,0 +1,38 @@
+# ミラーボール: 小さな光の粒が、くるくると体の上を流れていく
+# 細いスポットを 24 個散らし、みんなで同じ向きに回す
+name: ミラーボール
+description: 薄暗い紫の部屋で、ミラーボールの光の粒が体の上を流れていく
+order: 10
+bpm: 110
+base:
+  key_energy: 0.3
+  key_color: "#e8d8ff"
+  fill_energy: 0.1
+  rim_energy: 0.3
+  rim_color: "#c080ff"
+  bloom_enabled: true
+  bloom_intensity: 0.45
+ambient:
+  color: "#2a1840"
+  energy: 0.3
+lights:
+  - name: dots
+    type: spot
+    count: 30
+    spread: [1.1, 1.1, 0.4]
+    stagger: 1
+    color: "#ffffff"
+    position: [0.0, 3.4, 1.4]
+    target: [0.0, 1.2, 0.0]
+    angle: 0.6
+    softness: 0.3
+    energy: 1.6
+    animate:
+      target: {mode: circle, beats: 32, center: [0.0, 1.2, 0.0], radius: 0.7, axis: z}
+  - name: color_wash
+    type: omni
+    position: [0.0, 2.6, -1.0]
+    range: 4
+    energy: 0.35
+    animate:
+      color: {mode: rainbow, beats: 32, saturation: 0.7}

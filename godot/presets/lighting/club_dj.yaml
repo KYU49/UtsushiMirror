@@ -1,0 +1,49 @@
+# クラブ・DJ: 暗い中でマゼンタと水色が交差し、白のストロボが拍に合わせて光る
+name: クラブ・DJ
+description: 暗いフロアでマゼンタと水色の光が交差し、白いストロボが拍に合わせて光る
+order: 4
+bpm: 128
+base:
+  key_energy: 0.15
+  fill_energy: 0.05
+  rim_energy: 0.0
+  bloom_enabled: true
+  bloom_intensity: 0.4
+ambient:
+  color: "#200a30"
+  energy: 0.18
+lights:
+  - name: magenta
+    type: spot
+    color: "#ff20c0"
+    position: [-2.0, 3.0, 1.0]
+    target: [0.0, 1.2, 0.0]
+    angle: 18
+    energy: 1.2
+    animate:
+      target: {mode: sweep, beats: 4, from: [-1.0, 0.6, 0.0], to: [1.0, 1.8, 0.0]}
+  - name: cyan
+    type: spot
+    color: "#20e0ff"
+    position: [2.0, 3.0, 1.0]
+    target: [0.0, 1.2, 0.0]
+    angle: 18
+    energy: 1.2
+    animate:
+      target: {mode: sweep, beats: 4, phase: 0.5, from: [-1.0, 0.6, 0.0], to: [1.0, 1.8, 0.0]}
+  - name: strobe
+    type: omni
+    color: "#ffffff"
+    position: [0.0, 2.4, 1.6]
+    range: 6
+    energy: 0
+    animate:
+      energy: {mode: strobe, beats: 0.5, duty: 0.12, min: 0, max: 0.9}
+  - name: under
+    type: omni
+    color: "#6020ff"
+    position: [0.0, 0.2, 0.8]
+    range: 3
+    energy: 0.35
+    animate:
+      energy: {mode: sine, beats: 8, min: 0.15, max: 0.55}

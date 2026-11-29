@@ -178,11 +178,16 @@ void light() {
 		float min_v = -1.0 + toony;
 		float max_v = 1.0 - toony;
 		float t = clamp((shading - min_v) / max(0.0001, max_v - min_v), 0.0, 1.0);
-		float atten = min(ATTENUATION, t);
-
-		vec3 direct_col = mix(BACKLIGHT, ALBEDO, atten);
-		// 落ち影 (ATTENUATION が下がった所) をさらに暗く
-		direct_col *= 1.0 - clamp(vv_cast_dark, 0.0, 1.0) * 0.85 * (1.0 - ATTENUATION);
+		vec3 direct_col;
+		if (LIGHT_IS_DIRECTIONAL) {
+			float atten = min(ATTENUATION, t);
+			direct_col = mix(BACKLIGHT, ALBEDO, atten);
+			// 落ち影 (ATTENUATION が下がった所) をさらに暗く
+			direct_col *= 1.0 - clamp(vv_cast_dark, 0.0, 1.0) * 0.85 * (1.0 - ATTENUATION);
+		} else {
+			// 点光源・スポット: 距離や円錐の外で弱まる分 (ATTENUATION) を、明るさそのものに掛ける
+			direct_col = mix(BACKLIGHT, ALBEDO, t) * ATTENUATION;
+		}
 		vec3 light_energy = LIGHT_COLOR * (0.68 / 3.14159265);
 		DIFFUSE_LIGHT += (direct_col / ALBEDO) * light_energy;
 	}

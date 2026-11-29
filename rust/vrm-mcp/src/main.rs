@@ -489,6 +489,51 @@ fn tool_definitions() -> Value {
             }
         },
         {
+            "name": "vrm_set_prop",
+            "description": "Put a hand-held prop in the character's hands (or remove it). Props: mic (handheld microphone), stand_mic (microphone on a stand, base on the floor), phone (smartphone, one hand), phone2 (smartphone held sideways in both hands), controller (game controller, both hands), coffee, can, glass (drinks; the opening stays upward except near the mouth). Hands follow the prop when not tracked; tracked hands drive the prop. vrm_list_props lists them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "prop": { "type": "string", "description": "Prop id, or empty string to remove." },
+                    "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props." }
+                },
+                "required": ["prop"]
+            }
+        },
+        {
+            "name": "vrm_prop_action",
+            "description": "Do an action with the held prop. 'drink': bring a drink (coffee / can / glass) to the mouth and drink.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "action": { "type": "string", "enum": ["drink"] } },
+                "required": ["action"]
+            }
+        },
+        {
+            "name": "vrm_list_props",
+            "description": "List the hand-held props that vrm_set_prop accepts.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "vrm_set_dynamic_lighting",
+            "description": "Start, change or stop animated (dynamic) lighting. Use a preset id from vrm_list_dynamic_lighting (built-in: band, stage, idol_live, club_dj, campfire, horror, underwater, neon_city, komorebi, mirror_ball), or pass your own YAML in 'definition'. preset \"\" stops it and restores the previous lights. YAML: top-level name, description, bpm, base (key/fill/rim/ambient/bloom params like vrm_set_lighting), ambient {color, energy, animate}, lights: list of {type: spot|omni|directional, color, energy (1 = a normal key light at the target), position [x,y,z], target [x,y,z] (meters, model space: x screen right, y up, z toward camera, feet at y=0), angle, range, softness, shadow, count, spread, animate {energy|color|position|target|angle: {mode: sine|pulse|strobe|flicker|keys|cycle|rainbow|sweep|circle|wander, beats or seconds, phase, min, max, values/colors, from, to, center, radius, axis, amount}}}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "preset": { "type": "string", "description": "Preset id, or empty string to stop." },
+                    "definition": { "type": "string", "description": "YAML text of a lighting definition (instead of preset)." },
+                    "intensity": { "type": "number", "description": "Overall brightness multiplier (0-3, default 1)." },
+                    "speed": { "type": "number", "description": "Animation speed multiplier (0-4, default 1)." },
+                    "bpm": { "type": "number", "description": "Tempo for beat-based animation." }
+                }
+            }
+        },
+        {
+            "name": "vrm_list_dynamic_lighting",
+            "description": "List the dynamic lighting presets (built-in and the user's own YAML files) and the current state.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
             "name": "vrm_save_config",
             "description": "Save current viewer configuration to persistent JSON config.",
             "inputSchema": {
@@ -537,6 +582,11 @@ fn rpc_method_for_tool(name: &str) -> Option<(&'static str, bool)> {
         "vrm_walk" => ("walk", false),
         "vrm_stop_walk" => ("stop_walk", true),
         "vrm_apply_shader_preset" => ("apply_shader_preset", false),
+        "vrm_set_prop" => ("set_prop", false),
+        "vrm_prop_action" => ("prop_action", false),
+        "vrm_list_props" => ("list_props", true),
+        "vrm_set_dynamic_lighting" => ("set_dynamic_lighting", false),
+        "vrm_list_dynamic_lighting" => ("list_dynamic_lighting", true),
         "vrm_save_config" => ("save_config", false),
         _ => return None,
     })

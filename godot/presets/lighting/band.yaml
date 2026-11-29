@@ -1,0 +1,43 @@
+# バンド風: 後ろから色のついたスポットが拍に合わせて光り、正面は控えめな白
+name: バンド風
+description: 後ろの赤と青のスポットが拍ごとに交互に光る、ライブハウスの雰囲気
+order: 1
+bpm: 128
+base:
+  key_energy: 0.55
+  key_color: "#fff1e0"
+  fill_energy: 0.12
+  rim_energy: 0.0
+  bloom_enabled: true
+  bloom_intensity: 0.35
+ambient:
+  color: "#3a2850"
+  energy: 0.22
+lights:
+  - name: back_left
+    type: spot
+    color: "#ff2a4a"
+    position: [-1.4, 3.2, -1.6]
+    target: [0.0, 1.2, 0.2]
+    angle: 30
+    energy: 1
+    animate:
+      energy: {mode: pulse, beats: 2, min: 0.25, max: 1.6, decay: 4}
+  - name: back_right
+    type: spot
+    color: "#2a6aff"
+    position: [1.4, 3.2, -1.6]
+    target: [0.0, 1.2, 0.2]
+    angle: 30
+    energy: 1
+    animate:
+      energy: {mode: pulse, beats: 2, phase: 0.5, min: 0.25, max: 1.6, decay: 4}
+  - name: top_wash
+    type: spot
+    position: [0.0, 4.0, 0.6]
+    target: [0.0, 1.0, 0.0]
+    angle: 35
+    energy: 0.6
+    animate:
+      color: {mode: cycle, beats: 16, colors: ["#ffb040", "#ff4090", "#40c0ff", "#a060ff"], smooth: true}
+      energy: {mode: sine, beats: 4, min: 0.4, max: 0.9}

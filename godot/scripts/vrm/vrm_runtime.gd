@@ -16,6 +16,7 @@ const VrmLookAtScript := preload("res://scripts/vrm/vrm_lookat.gd")
 const VrmConstraintsScript := preload("res://scripts/vrm/vrm_constraints.gd")
 const VrmSpringBoneScript := preload("res://scripts/vrm/vrm_springbone.gd")
 const VrmArmAvoidanceScript := preload("res://scripts/vrm/vrm_arm_avoidance.gd")
+const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 
 var model_path: String = ""
 var vrm_version: String = "1.0"
@@ -26,6 +27,8 @@ var lookat
 var constraints
 var spring_bone
 var arm_avoidance = VrmArmAvoidanceScript.new()
+## 手に持つ小物と、手の動きの決まり
+var props = VrmPropsScript.new()
 var materials: Array = []
 
 # External / Layered pose & animation hooks
@@ -148,6 +151,12 @@ func step(dt: float) -> void:
 
 	if avoid_body_enabled and arm_avoidance != null and not vmc_bone_overrides.is_empty():
 		arm_avoidance.apply(self, humanoid, spring_bone, composed_bones, dt)
+	if props != null and props.is_active():
+		var tracked := {
+			"left": vmc_bone_overrides.has("leftLowerArm") or vmc_bone_overrides.has("leftHand"),
+			"right": vmc_bone_overrides.has("rightLowerArm") or vmc_bone_overrides.has("rightHand"),
+		}
+		props.apply(self, humanoid, composed_bones, dt, tracked)
 	last_composed_bones = composed_bones.duplicate()
 	last_hips_delta = hips_delta
 

@@ -1,0 +1,49 @@
+# ステージ風: 正面上から暖かいピンスポット、左右のスポットがゆっくり揺れる
+name: ステージ風
+description: 正面のピンスポットと、ゆっくり振れる左右のライトで舞台に立っている感じ
+order: 2
+bpm: 90
+base:
+  key_energy: 0.35
+  fill_energy: 0.1
+  rim_energy: 0.2
+  bloom_enabled: true
+  bloom_intensity: 0.25
+ambient:
+  color: "#1c2235"
+  energy: 0.25
+lights:
+  - name: follow_spot
+    type: spot
+    color: "#fff2d8"
+    position: [0.3, 4.5, 3.5]
+    target: [0.0, 1.3, 0.0]
+    angle: 14
+    softness: 0.6
+    energy: 1.1
+    shadow: true
+  - name: side_left
+    type: spot
+    color: "#ffb070"
+    position: [-2.5, 3.0, 0.5]
+    target: [0.0, 1.2, 0.0]
+    angle: 22
+    energy: 0.6
+    animate:
+      target: {mode: sweep, beats: 16, from: [-0.6, 0.8, 0.0], to: [0.6, 1.7, 0.0]}
+  - name: side_right
+    type: spot
+    color: "#80b0ff"
+    position: [2.5, 3.0, 0.5]
+    target: [0.0, 1.2, 0.0]
+    angle: 22
+    energy: 0.6
+    animate:
+      target: {mode: sweep, beats: 16, phase: 0.5, from: [-0.6, 0.8, 0.0], to: [0.6, 1.7, 0.0]}
+  - name: back_rim
+    type: spot
+    color: "#ffffff"
+    position: [0.0, 3.5, -2.0]
+    target: [0.0, 1.4, 0.0]
+    angle: 25
+    energy: 0.9

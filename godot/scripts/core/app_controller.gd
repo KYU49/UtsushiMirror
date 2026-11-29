@@ -17,6 +17,8 @@ const LipSyncScript := preload("res://scripts/core/lip_sync.gd")
 const VrmExpressionsScript := preload("res://scripts/vrm/vrm_expressions.gd")
 const ProceduralIdleScript := preload("res://scripts/core/procedural_idle.gd")
 const TrackingManagerScript := preload("res://scripts/core/tracking_manager.gd")
+const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
+const DynamicLightingScript := preload("res://scripts/core/dynamic_lighting.gd")
 const FfmpegManagerScript := preload("res://scripts/core/ffmpeg_manager.gd")
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
@@ -79,6 +81,9 @@ var _vmc_send_accum: float = 0.0
 var _last_vmc_blend_apply_msec: int = 0
 var _last_vmc_err: String = ""
 var _last_animation: String = "for-test_a-pose"
+## 手に持つ小物 {prop, hand}
+var prop_settings: Dictionary = {"prop": "", "hand": "right"}
+var dynamic_lighting = null  # 動くライティング (YAML)
 var _last_lookat_mode: String = "camera"
 var _last_lookat_manual_target: Vector3 = Vector3(0.0, 1.4, 2.0)
 var _last_first_person: bool = false
@@ -206,6 +211,12 @@ func _ready() -> void:
 		output_bg_image,
 		output_camera
 	)
+	dynamic_lighting = DynamicLightingScript.new()
+	dynamic_lighting.name = "DynamicLighting"
+	add_child(dynamic_lighting)
+	dynamic_lighting.setup(lighting_rig, world_env, model_root, presets_dir("lighting"), func():
+		return bg_manager.output_camera.environment if bg_manager.output_camera != null else null)
+	dynamic_lighting.changed.connect(_emit_state_changed)
 	hotkey_manager.setup(bridge)
 	capture_manager.setup(bridge, output_viewport, bg_manager, camera_rig, lighting_rig)
 	ffmpeg.setup(bridge)
@@ -545,6 +556,28 @@ func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dict
 				_reply_ok(client_id, id_json, spr)
 			else:
 				_reply_err(client_id, id_json, -32602, str(spr.get("error", "")))
+		"set_prop":
+			var spr2: Dictionary = set_prop(str(params.get("prop", "")), str(params.get("hand", "")))
+			if spr2.get("ok", false):
+				_reply_ok(client_id, id_json, spr2)
+			else:
+				_reply_err(client_id, id_json, -32602, str(spr2.get("error", "")))
+		"prop_action":
+			var pa: Dictionary = prop_action(str(params.get("action", "")))
+			if pa.get("ok", false):
+				_reply_ok(client_id, id_json, pa)
+			else:
+				_reply_err(client_id, id_json, -32602, str(pa.get("error", "")))
+		"list_props":
+			_reply_ok(client_id, id_json, {"props": list_props()})
+		"set_dynamic_lighting":
+			var dlr: Dictionary = dynamic_lighting.apply_params(params)
+			if dlr.get("ok", false):
+				_reply_ok(client_id, id_json, dlr.get("state", {}))
+			else:
+				_reply_err(client_id, id_json, -32602, str(dlr.get("error", "")))
+		"list_dynamic_lighting":
+			_reply_ok(client_id, id_json, {"presets": dynamic_lighting.list_presets(), "state": dynamic_lighting.to_dict(), "folder": presets_dir("lighting")})
 		"get_state":
 			_reply_ok(client_id, id_json, get_full_state())
 		"tracking.start":
@@ -1167,6 +1200,7 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
 	current_vrm.spring_bone.external_wind = lighting_rig.wind
 	_sync_vrm_tracking_flags()
+	current_vrm.props.set_prop(str(prop_settings.get("prop", "")), str(prop_settings.get("hand", "right")))
 
 	var abs_path: String = current_vrm.model_path
 	if not recent_vrm_paths.has(abs_path):
@@ -1534,6 +1568,8 @@ func build_config_dict() -> Dictionary:
 			"send_vrm0_names": vmc_send_vrm0_names,
 		},
 		"tracking": tracking.settings.duplicate(),
+		"prop": prop_settings.duplicate(),
+		"dynamic_lighting": dynamic_lighting.to_config(),
 		"lipsync": {"mode": lipsync_mode, "mouth_open": lip_sync.intensity, "emotion": lip_sync.emotion, "play_audio": lip_sync.play_audio, "volume": lip_sync.volume},
 	}
 
@@ -1571,6 +1607,9 @@ func get_full_state() -> Dictionary:
 		"api": {"ws_port": ws_port, "osc_port": osc_port, "running": bridge.is_servers_running() if bridge != null else false},
 		"vmc": get_vmc_state(),
 		"tracking": tracking.to_dict(),
+		"prop": prop_state(),
+		"props_available": list_props(),
+		"dynamic_lighting": dynamic_lighting.to_dict(),
 	}
 
 
@@ -1600,6 +1639,12 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		camera_rig.apply_params(cfg["camera"])
 	if cfg.has("lighting") and typeof(cfg["lighting"]) == TYPE_DICTIONARY:
 		lighting_rig.apply_params(cfg["lighting"])
+	if typeof(cfg.get("dynamic_lighting", null)) == TYPE_DICTIONARY:
+		dynamic_lighting.apply_config(cfg["dynamic_lighting"])
+	elif dynamic_lighting.is_active():
+		dynamic_lighting.forget()
+	if typeof(cfg.get("prop", null)) == TYPE_DICTIONARY:
+		set_prop(str(cfg["prop"].get("prop", "")), str(cfg["prop"].get("hand", "right")), false)
 	if cfg.has("effects") and typeof(cfg["effects"]) == TYPE_DICTIONARY:
 		post_effects.load_dict(cfg["effects"])
 		post_effects.apply_shade_to(current_vrm)
@@ -2223,6 +2268,47 @@ static func _quat_to_euler_deg(q: Quaternion) -> Array:
 
 ## transition_sec > 0 なら、今の姿勢からなめらかに移す。
 ## keep_animation = true なら、再生中のアニメーションを止めずに、その上へポーズを重ねる。
+## ---- 手に持つ小物
+func list_props() -> Array:
+	var out: Array = []
+	for id in VrmPropsScript.ORDER:
+		var d: Dictionary = VrmPropsScript.PROPS[id]
+		out.append({"id": id, "name": str(d.name), "kind": str(d.kind), "drink": str(d.get("aim", "")) == "upright"})
+	return out
+
+
+func prop_state() -> Dictionary:
+	var st: Dictionary = prop_settings.duplicate()
+	if current_vrm != null and current_vrm.props != null:
+		st["action"] = current_vrm.props.state().get("action", "")
+	return st
+
+
+## 小物を持たせる。prop = "" で放す。hand は片手で持つものの手 ("right" / "left"、空なら今のまま)
+func set_prop(prop: String, hand: String = "", emit: bool = true) -> Dictionary:
+	if prop != "" and not VrmPropsScript.PROPS.has(prop):
+		return {"ok": false, "error": "小物がありません: %s (使えるもの: %s)" % [prop, ", ".join(VrmPropsScript.ORDER)]}
+	if hand != "" and not (hand in ["left", "right"]):
+		return {"ok": false, "error": "hand は left か right です"}
+	prop_settings["prop"] = prop
+	if hand != "":
+		prop_settings["hand"] = hand
+	if current_vrm != null and current_vrm.props != null:
+		current_vrm.props.set_prop(prop, str(prop_settings.hand))
+	if emit:
+		_emit_state_changed()
+	return {"ok": true, "prop": prop_state()}
+
+
+## 小物の動き: "drink" (飲み物を口へ運んで飲む。トラッキングしていない手のとき)
+func prop_action(action: String) -> Dictionary:
+	if current_vrm == null or current_vrm.props == null:
+		return {"ok": false, "error": "モデルがありません"}
+	if not current_vrm.props.start_action(action):
+		return {"ok": false, "error": "今の小物ではできない動きです: " + action}
+	return {"ok": true}
+
+
 func apply_pose_preset(preset_name: String, transition_sec: float = 0.0, keep_animation: bool = false) -> void:
 	if not keep_animation:
 		stop_animation_internal()
@@ -2337,6 +2423,7 @@ func apply_pose_preset(preset_name: String, transition_sec: float = 0.0, keep_an
 
 func reset_all_settings() -> void:
 	reset_model_transform()
+	dynamic_lighting.apply_params({"preset": "", "intensity": 1.0, "speed": 1.0})
 	lighting_rig.apply_preset("studio")
 	post_effects.apply_preset("none")
 	post_effects.reset_shade()

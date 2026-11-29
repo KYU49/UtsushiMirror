@@ -2,6 +2,7 @@ extends RefCounted
 
 const VrmHumanoidScript := preload("res://scripts/vrm/vrm_humanoid.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 
 const BONE_GROUPS := [
 	["all", "すべてのボーン"],
@@ -22,11 +23,46 @@ var _sl_bz: HSlider
 var _sl_hx: HSlider
 var _sl_hy: HSlider
 var _sl_hz: HSlider
+var _opt_prop: OptionButton
+var _opt_prop_hand: OptionButton
+var _btn_drink: Button
+var _lbl_prop_note: Label
 
 
 func build(win, vb: VBoxContainer) -> void:
 	_win = win
 	var is_sync: Callable = win.is_syncing_fn()
+
+	# ---- 手に持つ小物
+	var c_prop: Dictionary = UiWidgets.card(vb, "手に持つ小物")
+	var prop_items: Array = [["", "なし"]]
+	for p in VrmPropsScript.ORDER:
+		prop_items.append([p, str(VrmPropsScript.PROPS[p].name)])
+	_opt_prop = UiWidgets.option_row(c_prop["body"], "持つもの", prop_items, func(pid: String):
+		if _win.controller != null:
+			_win.controller.set_prop(pid)
+		_refresh_prop_ui(),
+		is_sync
+	)
+	_opt_prop_hand = UiWidgets.option_row(c_prop["body"], "持つ手", [["right", "右手"], ["left", "左手"]], func(h: String):
+		if _win.controller != null:
+			_win.controller.set_prop(str(_win.controller.prop_settings.get("prop", "")), h),
+		is_sync
+	)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 8)
+	_btn_drink = Button.new()
+	_btn_drink.text = "飲む"
+	_btn_drink.tooltip_text = "飲み物を口へ運んで飲みます (トラッキングしていないとき)"
+	_btn_drink.pressed.connect(func():
+		if _win.controller != null:
+			var r: Dictionary = _win.controller.prop_action("drink")
+			if not r.get("ok", false):
+				_win.show_snackbar(str(r.get("error", "")))
+	)
+	prow.add_child(_btn_drink)
+	c_prop["body"].add_child(prow)
+	_lbl_prop_note = UiWidgets.note(c_prop["body"], "トラッキング中は、手の動きに合わせて持ちます。飲み物は口の近く以外では飲み口が上を向き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
 
 	# ---- プリセット
 	var c_pre: Dictionary = UiWidgets.card(vb, "ポーズプリセット")
@@ -209,7 +245,23 @@ func _sync_selected_bone_sliders() -> void:
 	_win.end_sync()
 
 
+func _refresh_prop_ui() -> void:
+	if _win.controller == null or _opt_prop == null:
+		return
+	var ps: Dictionary = _win.controller.prop_settings
+	var pid := str(ps.get("prop", ""))
+	var def: Dictionary = VrmPropsScript.PROPS.get(pid, {})
+	_opt_prop_hand.disabled = pid == "" or str(def.get("kind", "")) != "single"
+	_btn_drink.visible = str(def.get("aim", "")) == "upright"
+
+
 func sync(_st: Dictionary) -> void:
+	if _win.controller != null and _opt_prop != null:
+		_win.begin_sync()
+		UiWidgets.select_option_by_meta(_opt_prop, str(_win.controller.prop_settings.get("prop", "")))
+		UiWidgets.select_option_by_meta(_opt_prop_hand, str(_win.controller.prop_settings.get("hand", "right")))
+		_win.end_sync()
+		_refresh_prop_ui()
 	_sync_selected_bone_sliders()
 	if _win.controller != null:
 		var ho: Vector3 = _win.controller.get_direct_hips_offset()
