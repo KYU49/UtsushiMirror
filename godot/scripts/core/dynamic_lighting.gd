@@ -12,6 +12,43 @@ signal changed
 
 const BUILTIN_DIR := "res://presets/lighting"
 
+## 「複製して編集」で写した YAML の頭に付ける、書き方の早見表 (# の行は読み飛ばされる)
+const GUIDE := """# ===== 動くライティングの書き方 (早見表) ==========================================
+# 保存すると、すぐに反映されます。書き間違いは、設定の「動くライティング」の欄に何行目かが出ます。
+# # から後ろはメモ (読み飛ばされます)。字下げは半角スペース 2 つずつ。色は "#rrggbb" のように "" で囲む。
+#
+# 全体
+#   name: 一覧に出る名前        description: 説明         order: 一覧の並び順 (小さいほど上)
+#   bpm: 拍で動くもののテンポ (beats を使う動きの速さ。設定の「テンポ」でも変えられます)
+#   base:     流している間のキー・フィル・リムなど (「ライト詳細」と同じ名前。例 key_energy: 0.3)
+#   ambient:  環境光  color / energy / animate (color と energy を動かせる)
+#
+# lights: の下に、ライトを「- name: ...」で 1 つずつ並べる
+#   type:     spot (スポット) / omni (電球のように四方へ) / directional (太陽。位置は向きだけに効く)
+#   color:    色               energy: 狙った所での明るさ (1 でいつものキーライトくらい)
+#   position: [x, y, z]  ライトの位置 (メートル)。x: 画面の右 / y: 上 / z: カメラの側。足もとが y=0
+#   target:   [x, y, z]  狙う所。顔はだいたい [0, 1.3, 0]。モデルが動くと、ライトごとついていく
+#   angle:    スポットの広がり (度)     softness: スポットの縁のぼかし (大きいほど柔らかい)
+#   range:    光の届く距離 (m)          falloff: 離れたときの暗くなり方 (1 が普通)
+#   shadow:   true で影を落とす (重くなるので 1〜2 個まで)
+#   count:    同じライトを何個も出す    spread: [x, y, z] 狙う所を散らす幅    stagger: 動きのずらし方
+#
+# animate: の下に、動かしたいもの (energy / color / position / target / angle) と動き方を書く
+#   例  energy:   {mode: pulse, beats: 1, min: 0.2, max: 1.5}
+#   例  position: {mode: circle, seconds: 12, center: [0, 2, 0], radius: 2}   ← ライトがモデルの周りを回る
+#   1 周の長さ: beats (拍) か seconds (秒)。phase: 0〜1 で始まりをずらす
+#   mode:
+#     sine    波のように min と max を行き来          pulse   拍の頭で光って消える (decay で消える速さ)
+#     strobe  点滅 (duty は光っている割合)            flicker 炎のゆらぎ (rate で速さ、dropout で時々消える)
+#     keys    values / colors を順になめらかに         cycle   values / colors を順に切り替え
+#     rainbow 虹色に回る (color だけ)                   sweep   from と to の間を行き来
+#     pass    from から to へ一方向に動いてくり返す (通り過ぎる光)
+#     circle  center の周りを radius で回る (axis: y で水平に回る / z / x、reverse: true で逆回り)
+#     wander  center の周りをふらふら (amount で揺れ幅)
+# ===================================================================================
+
+"""
+
 var lighting_rig = null
 var world_env: WorldEnvironment = null
 var model_root: Node3D = null
@@ -435,6 +472,9 @@ func _anim_value(spec, base, phase_add: float = 0.0):
 			return _lerp_any(a, _conv(arr[j], base), w)
 		"rainbow":
 			return Color.from_hsv(frac, float(s.get("saturation", 0.85)), float(s.get("value", 1.0)))
+		"pass":
+			# from から to へ一方向に動き、着いたら from に戻ってくり返す (通り過ぎる光)
+			return _lerp_any(_spec_val(s, "from", base, 0.0), _spec_val(s, "to", base, 1.0), frac)
 		"sweep":
 			var a2 = _spec_val(s, "from", base, 0.0)
 			var b2 = _spec_val(s, "to", base, 1.0)

@@ -109,6 +109,12 @@ func _finish_job() -> void:
 			pass
 		if str(job[1]) == "stand_mic":
 			_check("スタンドの底が床にある", absf(node.position.y) < 0.03)
+			if str(job[0]) == "stand_mic":
+				var mouth: Vector3 = props._context(vrm, vrm.humanoid, vrm.last_composed_bones).mouth
+				var head_n: Node3D = node.get_node("Prop/Head")
+				var tip: Vector3 = vrm.global_transform.affine_inverse() * head_n.global_transform * Vector3(0, props.MIC_TIP, 0)
+				print("  mouth-tip %.3f" % mouth.distance_to(tip))
+				_check("スタンドのマイクが口に埋まらない", mouth.distance_to(tip) > 0.06)
 	if node != null and job.size() > 5:
 		_check_look(job, props, node)
 	var img: Image = get_root().get_texture().get_image()

@@ -16,7 +16,7 @@ const PROPS := {
 	"mic": {"name": "マイク", "scene": "res://assets/props/mic.glb", "kind": "single", "grip": "cylinder", "r": 0.019, "gy": 0.0,
 		"curl": 1.25, "thumb": [0.55, 0.55, 0.45], "aim": "mouth"},
 	"phone": {"name": "スマホ (片手)", "scene": "res://assets/props/phone.glb", "kind": "single", "grip": "phone",
-		"curl": 0.4, "thumb": [0.1, 0.1, 0.05], "aim": "eyes"},
+		"curl": 1.0, "curl_j": [0.0, 0.55, 0.45], "thumb": [0.1, 0.1, 0.05], "aim": "eyes"},
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
 		"curl": 0.75, "thumb": [0.25, 0.15, 0.1]},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
@@ -337,7 +337,8 @@ func _grip_raw(def: Dictionary, side: String) -> Dictionary:
 			var r := float(def.get("r", 0.02))
 			return {"g": Vector3(0, float(def.get("gy", 0.0)), -r), "b": _hand_basis(side, Vector3(f, 0, 0), Vector3(0, 0, 1))}
 		"phone":
-			return {"g": Vector3(-f * 0.008, -0.028, -0.0062), "b": _hand_basis(side, Vector3(f * 0.85, 0.45, 0), Vector3(0, 0, 1))}
+			# 手のひらは背面の、親指の側の縁の近く。指は背面を横切り、反対の縁に掛かる
+			return {"g": Vector3(-f * 0.030, -0.028, -0.0062), "b": _hand_basis(side, Vector3(f * 0.85, 0.45, 0), Vector3(0, 0, 1))}
 		"pad":
 			# グリップの外・後ろ側に手のひらを当て、指はグリップの後ろを回り込む
 			return {"g": Vector3(-f * 0.069, -0.028, -0.028), "b": _hand_basis(side, Vector3(f * 0.6, 0.05, -0.8), Vector3(f * 0.78, 0.25, 0.58))}
@@ -579,6 +580,10 @@ func _apply_two(runtime: Node3D, humanoid, composed: Dictionary, dt: float, trac
 # ---------------------------------------------------------------------------
 # スタンドマイク (床に置く。台の底を足の高さにそろえ、マイクを口へ向ける。手が近づいたら棒・マイクをつかむ)
 
+const MIC_TIP := 0.204    # スタンドのマイクの、支点から先 (網の上) までの長さ
+const STAND_GAP := 0.085  # 口 (顔の中の点) とマイクの先の間。唇の 4〜5cm 手前で止まる
+
+
 func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tracked: Dictionary, def: Dictionary, ctx: Dictionary, w: float) -> void:
 	var root_inv: Transform3D = ctx.root_inv
 	var k: float = ctx.k
@@ -603,16 +608,21 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 			lowest = minf(lowest, (p as Vector3).y)
 			mid += p
 		floor_y = minf(lowest - _foot_rest_y, 0.0) if _foot_rest_y > 0.0 else 0.0
-	var base_goal := Vector3(mouth.x, floor_y, mouth.z) + body_fwd * (0.26 * k)
+	# マイクの高さ: モデルの口に合わせる (自動) か、床からの高さを決める
+	var sc := get_scale()
+	var pivot_y := mouth.y - 0.12 * k if stand_auto else floor_y + stand_height - 0.07 * sc
+	# 台の位置: マイクの先 (支点から MIC_TIP) が口の手前 STAND_GAP で止まる所
+	var reach := MIC_TIP * sc + STAND_GAP * k
+	var drop := mouth.y - pivot_y
+	var horiz := sqrt(maxf(reach * reach - drop * drop, 0.0))
+	horiz = maxf(horiz, 0.10 * k)
+	var base_goal := Vector3(mouth.x, floor_y, mouth.z) + body_fwd * horiz
 	if _stand_base == Vector3.INF:
 		_stand_base = base_goal
 	else:
 		var a := 1.0 - exp(-dt * 4.0)
 		_stand_base = _stand_base.lerp(base_goal, a)
 		_stand_base.y = floor_y
-	# マイクの高さ: モデルの口に合わせる (自動) か、床からの高さを決める
-	var sc := get_scale()
-	var pivot_y := mouth.y - 0.12 * k if stand_auto else floor_y + stand_height - 0.07 * sc
 	var pivot := Vector3(_stand_base.x, pivot_y, _stand_base.z)
 	var mic_dir := (mouth - pivot).normalized()
 	var pole_len := maxf(pivot.y - _stand_base.y, 0.3)
@@ -652,7 +662,9 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		var axis := mic_dir if on_mic else Vector3.UP
 		var r := (0.019 if on_mic else 0.0105) * sc
 		var d := palm.distance_to(c)
-		var goal_w := _ss(0.16 * k, 0.07 * k, d)
+		# 近づくとつかみ (24cm から寄りはじめ 11cm でしっかり)、つかんだ後は 32cm まで放さない
+		var far := 0.32 * k if float(_pole_w[s]) > 0.5 else 0.24 * k
+		var goal_w := _ss(far, 0.11 * k, d)
 		_pole_w[s] = lerpf(float(_pole_w[s]), goal_w, 1.0 - exp(-dt * 10.0))
 		var pw: float = float(_pole_w[s]) * w
 		if pw < 0.01:
@@ -786,7 +798,8 @@ func _apply_fingers(humanoid, composed: Dictionary, side: String, def: Dictionar
 	var spread := {"Index": 0.06, "Middle": 0.0, "Ring": -0.05, "Little": -0.11}
 	for fn in FINGERS:
 		var mult := {"Index": 0.92, "Middle": 1.0, "Ring": 1.04, "Little": 1.08}[fn] as float
-		var parts := [[side + fn + "Proximal", 0.95], [side + fn + "Intermediate", 1.1], [side + fn + "Distal", 0.75]]
+		var cj: Array = def.get("curl_j", [0.95, 1.1, 0.75])
+		var parts := [[side + fn + "Proximal", cj[0]], [side + fn + "Intermediate", cj[1]], [side + fn + "Distal", cj[2]]]
 		for pi in parts.size():
 			var bname: String = parts[pi][0]
 			if not humanoid.has_bone(bname):

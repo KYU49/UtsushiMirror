@@ -1,0 +1,28 @@
+# 夕日: 太陽がゆっくり沈んで、また昇る。沈むほど光が橙から赤へ、低く横から差す
+name: 夕日
+description: 1 分かけて太陽が沈み、また昇る。低くなるほど赤く、横から長い影が伸びる
+order: 13
+base:
+  key_energy: 0.08
+  fill_energy: 0.1
+  rim_energy: 0.0
+  bloom_enabled: true
+  bloom_intensity: 0.3
+ambient:
+  color: "#3a4058"
+  energy: 0.35
+  animate:
+    color: {mode: sweep, seconds: 60, from: "#3a4058", to: "#2a1a30"}
+    energy: {mode: sweep, seconds: 60, from: 0.35, to: 0.2}
+lights:
+  - name: sun
+    type: directional
+    color: "#fff0c8"
+    position: [2.0, 4.0, 2.5]
+    target: [0.0, 1.2, 0.0]
+    energy: 1.1
+    shadow: true
+    animate:
+      position: {mode: sweep, seconds: 60, from: [2.0, 4.0, 2.5], to: [3.5, 1.3, 0.8]}
+      color: {mode: sweep, seconds: 60, from: "#fff0c8", to: "#ff5a28"}
+      energy: {mode: sweep, seconds: 60, from: 1.1, to: 0.55}

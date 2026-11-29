@@ -252,6 +252,9 @@ func _dyn_copy() -> void:
 	var nm = DynamicLighting.parse_yaml(text)
 	var old_name := str(nm.get("name", id)) if typeof(nm) == TYPE_DICTIONARY else id
 	text = text.replace("name: " + old_name, "name: " + old_name + " (" + base + ")")
+	# 頭に書き方の早見表を付ける (# の行は読み飛ばされる)
+	if not text.contains("動くライティングの書き方"):
+		text = DynamicLighting.GUIDE + text
 	var f := FileAccess.open(dst_dir.path_join(base + ".yaml"), FileAccess.WRITE)
 	if f == null:
 		_win.show_snackbar("書き込めません: " + dst_dir)

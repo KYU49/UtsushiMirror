@@ -11,6 +11,7 @@ var _i := -1
 var _wait := 0
 var _shots: Array = []
 var _before: Dictionary = {}
+var _pos0 := Vector3.ZERO
 
 
 func _check(name: String, cond: bool) -> void:
@@ -61,6 +62,10 @@ seq_same_indent:
 	var bad = DynamicLighting.parse_yaml("a: 1\n   b: 2\n")
 	_check("YAML: 字下げの誤りを知らせる", typeof(bad) == TYPE_STRING)
 	print("  誤りの文: ", bad)
+	# 複製したファイルの頭に付ける早見表は、読み飛ばされる
+	var plain := FileAccess.get_file_as_string("res://presets/lighting/orbit.yaml")
+	var with_guide = DynamicLighting.parse_yaml(DynamicLighting.GUIDE + plain)
+	_check("YAML: 早見表を付けても同じに読める", typeof(with_guide) == TYPE_DICTIONARY and with_guide == DynamicLighting.parse_yaml(plain))
 
 
 func _process(_d: float) -> bool:
@@ -72,7 +77,7 @@ func _process(_d: float) -> bool:
 		var dl = _m.dynamic_lighting
 		for p in dl.list_presets():
 			_ids.append(str(p.id))
-		_check("組み込みのプリセットが 10 個ある", _ids.size() >= 10)
+		_check("組み込みのプリセットが 13 個ある", _ids.size() >= 13)
 		_before = _m.lighting_rig.to_dict()
 		return false
 	if _f < 20:
@@ -89,12 +94,22 @@ func _process(_d: float) -> bool:
 	var r2: Dictionary = _m.dynamic_lighting.apply_params({"preset": _ids[_i]})
 	_check("%s: 始まる" % _ids[_i], r2.get("ok", false))
 	_check("%s: ライトがある" % _ids[_i], _m.dynamic_lighting._lights.size() > 0)
+	_pos0 = (_m.dynamic_lighting._lights[0].node as Node3D).position if _m.dynamic_lighting._lights.size() > 0 else Vector3.ZERO
 	_wait = 45
 	return false
 
 
 func _shoot() -> void:
 	var img: Image = get_root().get_texture().get_image()
+	if str(_ids[_i]) in ["orbit", "train_window", "sunset"]:
+		var lts: Array = _m.dynamic_lighting._lights
+		var moved := false
+		for li in lts:
+			if (li.node as Node3D).position.distance_to(_pos0) > 0.05 or li != lts[0]:
+				moved = moved or li.animate.has("position")
+		var p1: Vector3 = (lts[0].node as Node3D).position
+		print("  %s light0 %s -> %s" % [_ids[_i], str(_pos0), str(p1)])
+		_check("%s: ライトの位置が動く" % _ids[_i], moved and (p1.distance_to(_pos0) > 0.05 or str(_ids[_i]) == "train_window"))
 	img.save_png(_out.path_join(str(_ids[_i]) + ".png"))
 	_shots.append([str(_ids[_i]), img])
 
