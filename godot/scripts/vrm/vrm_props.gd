@@ -45,6 +45,38 @@ var _stand_base := Vector3.INF
 var _foot_rest_y := -1.0
 var _pole_w := {"left": 0.0, "right": 0.0}
 
+## 見た目の設定 (設定画面から変える)
+var scales := {}                        # 小物ごとの大きさ {id: 倍率}
+var drink_color := Color("#a85a12")     # コップ・コーヒーの中身の色
+var pad_color := Color("#2b2e35")       # コントローラーの色
+var phone_image := ""                   # スマホの画面に映す画像 ("" なら組み込みの画面)
+var stand_auto := true                  # スタンドマイクの高さをモデルの口に合わせる
+var stand_height := 1.45                # 自分で決めるときの、マイクの高さ (床から, m)
+var _look_key := ""                     # 材質を作り直す目印
+var _phone_tex_cache := {}
+
+
+## 見た目の設定をまとめて変える (app_controller の prop_settings をそのまま渡す)
+func set_appearance(d: Dictionary) -> void:
+	if typeof(d.get("scales", null)) == TYPE_DICTIONARY:
+		scales = (d["scales"] as Dictionary).duplicate()
+	if d.has("drink_color"):
+		drink_color = Color(str(d["drink_color"]))
+	if d.has("pad_color"):
+		pad_color = Color(str(d["pad_color"]))
+	if d.has("phone_image"):
+		phone_image = str(d["phone_image"])
+	if d.has("stand_auto"):
+		stand_auto = bool(d["stand_auto"])
+	if d.has("stand_height"):
+		stand_height = clampf(float(d["stand_height"]), 0.4, 2.5)
+	_look_key = ""
+
+
+func get_scale(id: String = "") -> float:
+	var pid := id if id != "" else prop_id
+	return clampf(float(scales.get(pid, 1.0)), 0.3, 3.0)
+
 
 ## 小物を持たせる ("" で放す)
 func set_prop(id: String, p_hand: String = "") -> bool:
@@ -121,6 +153,7 @@ func apply(runtime: Node3D, humanoid, composed_bones: Dictionary, dt: float, tra
 		_apply_stand(runtime, humanoid, composed_bones, dt, tracked, def, ctx, w)
 	if _node != null:
 		_node.visible = weight > 0.02
+		_update_look()
 
 
 func _ensure_node(runtime: Node3D, def: Dictionary) -> void:
@@ -141,6 +174,81 @@ func _ensure_node(runtime: Node3D, def: Dictionary) -> void:
 	runtime.add_child(holder)
 	_node = holder
 	_node_id = prop_id
+
+
+## 大きさと、色・画面の画像を小物に当てる (設定が変わったときだけ材質を作り直す)
+func _update_look() -> void:
+	var inst := _node.get_node_or_null("Prop") as Node3D
+	if inst == null:
+		return
+	var sc := get_scale()
+	if str(PROPS.get(prop_id, {}).get("kind", "")) != "stand":
+		inst.scale = Vector3.ONE * sc
+	var key := "%s|%s|%s|%s|%s" % [prop_id, drink_color.to_html(), pad_color.to_html(), phone_image, str(_node.get_instance_id())]
+	if key == _look_key:
+		return
+	_look_key = key
+	var landscape := bool(PROPS.get(prop_id, {}).get("landscape", false))
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		for i in m.mesh.get_surface_count():
+			var src := m.mesh.surface_get_material(i) as BaseMaterial3D
+			if src == null:
+				continue
+			var nm := src.resource_name
+			var out: BaseMaterial3D = null
+			match nm:
+				"pad_shell", "pad_back", "pad_trigger":
+					out = src.duplicate() as BaseMaterial3D
+					var mul := {"pad_shell": 1.0, "pad_back": 0.86, "pad_trigger": 0.8}[nm] as float
+					out.albedo_color = Color(pad_color.r * mul, pad_color.g * mul, pad_color.b * mul, 1.0)
+				"glass_drink", "coffee_hole":
+					out = src.duplicate() as BaseMaterial3D
+					out.albedo_color = Color(drink_color.r, drink_color.g, drink_color.b, 1.0)
+				"phone_screen":
+					var tex := _phone_texture(landscape)
+					if tex != null:
+						out = src.duplicate() as BaseMaterial3D
+						out.emission_enabled = true
+						out.emission_texture = tex
+						out.albedo_texture = null
+			m.set_surface_override_material(i, out)
+
+
+## スマホの画面の画像を、画面の縦横の比に合わせて切り抜く。横持ちのときは、上が画面の左になるよう回す
+func _phone_texture(landscape: bool) -> Texture2D:
+	if phone_image == "":
+		return null
+	var ck := phone_image + ("|L" if landscape else "|P")
+	if _phone_tex_cache.has(ck):
+		return _phone_tex_cache[ck]
+	var img := Image.new()
+	var err := ERR_FILE_NOT_FOUND
+	if FileAccess.file_exists(phone_image):
+		err = img.load(phone_image)
+	if err != OK or img.is_empty():
+		_phone_tex_cache[ck] = null
+		return null
+	img.convert(Image.FORMAT_RGBA8)
+	if landscape:
+		img.rotate_90(COUNTERCLOCKWISE)
+	var aspect := 0.0665 / 0.1455  # 画面の幅 / 高さ
+	var w := img.get_width()
+	var h := img.get_height()
+	if float(w) / h > aspect:
+		var nw := int(round(h * aspect))
+		img = img.get_region(Rect2i((w - nw) / 2, 0, nw, h))
+	else:
+		var nh := int(round(w / aspect))
+		img = img.get_region(Rect2i(0, (h - nh) / 2, w, nh))
+	if img.get_height() > 1400:
+		img.resize(int(1400 * aspect), 1400, Image.INTERPOLATE_LANCZOS)
+	img.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(img)
+	_phone_tex_cache[ck] = tex
+	return tex
 
 
 # ---------------------------------------------------------------------------
@@ -214,8 +322,15 @@ static func _hand_basis(side: String, F: Vector3, N: Vector3) -> Basis:
 	return Basis(xh, yh, zh)
 
 
-## 握り方: {g: 手のひらを当てる点, b: 小物の中での手の向き}
+## 握り方: {g: 手のひらを当てる点, b: 小物の中での手の向き}。大きさの倍率を掛けた位置で返す
 func _grip(def: Dictionary, side: String) -> Dictionary:
+	var gr := _grip_raw(def, side)
+	if str(def.grip) != "pole":
+		gr["g"] = (gr.g as Vector3) * get_scale()
+	return gr
+
+
+func _grip_raw(def: Dictionary, side: String) -> Dictionary:
 	var f := _sgn(side)
 	match str(def.grip):
 		"cylinder":
@@ -224,7 +339,8 @@ func _grip(def: Dictionary, side: String) -> Dictionary:
 		"phone":
 			return {"g": Vector3(-f * 0.008, -0.028, -0.0062), "b": _hand_basis(side, Vector3(f * 0.85, 0.45, 0), Vector3(0, 0, 1))}
 		"pad":
-			return {"g": Vector3(-f * 0.064, -0.030, -0.012), "b": _hand_basis(side, Vector3(f * 0.25, -0.3, -1.0), Vector3(f * 0.85, 0.35, 0.0))}
+			# グリップの外・後ろ側に手のひらを当て、指はグリップの後ろを回り込む
+			return {"g": Vector3(-f * 0.069, -0.028, -0.028), "b": _hand_basis(side, Vector3(f * 0.6, 0.05, -0.8), Vector3(f * 0.78, 0.25, 0.58))}
 		"phone2":
 			return {"g": Vector3(-f * 0.060, -0.010, -0.010), "b": _hand_basis(side, Vector3(f * 0.35, 0.25, -1.0), Vector3(f * 0.8, 0.0, 0.55))}
 		"pole":
@@ -326,7 +442,7 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 		P = _default_single(def, side, ctx)
 		if _action == "drink":
 			var s := _drink_curve(_action_t)
-			var top := float(def.get("top", 0.07))
+			var top := float(def.get("top", 0.07)) * get_scale()
 			var sip_axis := (up * 0.62 - fwd * 0.78).normalized()
 			var sip_origin: Vector3 = mouth + fwd * (0.02 * k) - sip_axis * (top + 0.005) + up * 0.0
 			var sip := Transform3D(_basis_yz(sip_axis, fwd), sip_origin)
@@ -353,7 +469,7 @@ func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transfor
 		"mouth":
 			var axis := (up * 0.72 - fwd * 0.69).normalized()
 			var head_pt := mouth + fwd * (0.045 * k)
-			var origin := head_pt - axis * 0.112
+			var origin := head_pt - axis * (0.112 * get_scale())
 			return Transform3D(_basis_yz(axis, fwd + side_v * 0.3), origin + side_v * (0.01 * k))
 		"eyes":
 			var o := chest + fwd * (0.27 * k) + up * (0.11 * k) + side_v * (0.06 * k)
@@ -374,7 +490,7 @@ func _constrain(P: Transform3D, pivot: Vector3, aim: String, def: Dictionary, ct
 	match aim:
 		"upright":
 			# 口の近く以外では、飲み口を真上に。口の近くでは顔の方へ傾ける (飲む)
-			var top_pt: Vector3 = P * Vector3(0, float(def.get("top", 0.07)), 0)
+			var top_pt: Vector3 = P * Vector3(0, float(def.get("top", 0.07)) * get_scale(), 0)
 			var d := top_pt.distance_to(mouth)
 			var near := _ss(0.22 * k, 0.09 * k, d)
 			var to_face := mouth - top_pt
@@ -494,7 +610,10 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		var a := 1.0 - exp(-dt * 4.0)
 		_stand_base = _stand_base.lerp(base_goal, a)
 		_stand_base.y = floor_y
-	var pivot := Vector3(_stand_base.x, mouth.y - 0.12 * k, _stand_base.z)
+	# マイクの高さ: モデルの口に合わせる (自動) か、床からの高さを決める
+	var sc := get_scale()
+	var pivot_y := mouth.y - 0.12 * k if stand_auto else floor_y + stand_height - 0.07 * sc
+	var pivot := Vector3(_stand_base.x, pivot_y, _stand_base.z)
 	var mic_dir := (mouth - pivot).normalized()
 	var pole_len := maxf(pivot.y - _stand_base.y, 0.3)
 	if _node != null:
@@ -503,17 +622,21 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		if inst != null:
 			var pole := inst.get_node_or_null("Pole") as Node3D
 			var head := inst.get_node_or_null("Head") as Node3D
+			var base_n := inst.get_node_or_null("Base") as Node3D
+			if base_n != null:
+				base_n.scale = Vector3.ONE * sc
 			if pole != null:
-				pole.scale = Vector3(1, pole_len, 1)
+				pole.scale = Vector3(sc, pole_len, sc)
 			if head != null:
+				head.scale = Vector3.ONE * sc
 				var inv_b := _node.transform.basis.inverse()
 				head.position = Vector3(0, pole_len, 0)
-				head.basis = inv_b * _basis_yz(mic_dir, -body_fwd)
+				head.basis = (inv_b * _basis_yz(mic_dir, -body_fwd)).scaled(Vector3.ONE * sc)
 	# 手: トラッキング中に棒やマイクに近づいたら、つかむ
 	var pole_top := pivot
 	var pole_low := Vector3(pivot.x, _stand_base.y + pole_len * 0.45, pivot.z)
-	var mic_a := pivot + mic_dir * 0.03
-	var mic_b := pivot + mic_dir * 0.12
+	var mic_a := pivot + mic_dir * (0.03 * sc)
+	var mic_b := pivot + mic_dir * (0.12 * sc)
 	for s in ["left", "right"]:
 		if not bool(tracked.get(s, false)) or not humanoid.has_bone(s + "Hand"):
 			_pole_w[s] = 0.0
@@ -527,7 +650,7 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		var on_mic := palm.distance_to(c_mic) < palm.distance_to(c_pole)
 		var c := c_mic if on_mic else c_pole
 		var axis := mic_dir if on_mic else Vector3.UP
-		var r := 0.019 if on_mic else 0.0105
+		var r := (0.019 if on_mic else 0.0105) * sc
 		var d := palm.distance_to(c)
 		var goal_w := _ss(0.16 * k, 0.07 * k, d)
 		_pole_w[s] = lerpf(float(_pole_w[s]), goal_w, 1.0 - exp(-dt * 10.0))

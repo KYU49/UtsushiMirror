@@ -490,14 +490,19 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vrm_set_prop",
-            "description": "Put a hand-held prop in the character's hands (or remove it). Props: mic (handheld microphone), stand_mic (microphone on a stand, base on the floor), phone (smartphone, one hand), phone2 (smartphone held sideways in both hands), controller (game controller, both hands), coffee, can, glass (drinks; the opening stays upward except near the mouth). Hands follow the prop when not tracked; tracked hands drive the prop. vrm_list_props lists them.",
+            "description": "Put a hand-held prop in the character's hands (or remove it), and change its look (size, drink / controller color, phone screen image, stand mic height). Omit prop to keep the current one. Props: mic (handheld microphone), stand_mic (microphone on a stand, base on the floor), phone (smartphone, one hand), phone2 (smartphone held sideways in both hands), controller (game controller, both hands), coffee, can, glass (drinks; the opening stays upward except near the mouth). Hands follow the prop when not tracked; tracked hands drive the prop. vrm_list_props lists them.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "prop": { "type": "string", "description": "Prop id, or empty string to remove." },
-                    "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props." }
-                },
-                "required": ["prop"]
+                    "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props." },
+                    "scale": { "type": "number", "description": "Size multiplier of the prop (0.3-3, default 1). Remembered per prop." },
+                    "drink_color": { "type": "string", "description": "Color of the drink in coffee / glass, e.g. \"#a85a12\"." },
+                    "pad_color": { "type": "string", "description": "Color of the game controller body, e.g. \"#2b2e35\"." },
+                    "phone_image": { "type": "string", "description": "Absolute path of an image (png/jpg/webp/bmp) shown on the phone screen. Empty string restores the built-in screen. Cropped to fit; for phone2 the image's top is the screen's top when held sideways." },
+                    "stand_auto": { "type": "boolean", "description": "stand_mic: put the microphone at the model's mouth height automatically (default true)." },
+                    "stand_height": { "type": "number", "description": "stand_mic: microphone height from the floor in meters, used when stand_auto is false." }
+                }
             }
         },
         {

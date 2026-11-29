@@ -27,6 +27,14 @@ var _opt_prop: OptionButton
 var _opt_prop_hand: OptionButton
 var _btn_drink: Button
 var _lbl_prop_note: Label
+var _sl_prop_scale: HSlider
+var _cp_drink: ColorPickerButton
+var _cp_pad: ColorPickerButton
+var _phone_row: HBoxContainer
+var _lbl_phone: Label
+var _chk_stand_auto: CheckBox
+var _sl_stand_h: HSlider
+var _dlg_phone: FileDialog
 
 
 func build(win, vb: VBoxContainer) -> void:
@@ -62,7 +70,46 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	prow.add_child(_btn_drink)
 	c_prop["body"].add_child(prow)
-	_lbl_prop_note = UiWidgets.note(c_prop["body"], "トラッキング中は、手の動きに合わせて持ちます。飲み物は口の近く以外では飲み口が上を向き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
+	# 見た目: 大きさ・色・画面の画像・スタンドの高さ (持っている小物に合うものだけ出す)
+	_sl_prop_scale = UiWidgets.slider(c_prop["body"], "大きさ", 0.5, 2.0, 0.01, 1.0, func(v: float):
+		if _win.controller != null:
+			_win.controller.set_prop_options({"scale": v}), is_sync)
+	_cp_drink = UiWidgets.color_row(c_prop["body"], "飲み物の色", Color("#a85a12"), func(col: Color):
+		if _win.controller != null:
+			_win.controller.set_prop_options({"drink_color": "#" + col.to_html(false)}), is_sync)
+	_cp_pad = UiWidgets.color_row(c_prop["body"], "コントローラーの色", Color("#2b2e35"), func(col: Color):
+		if _win.controller != null:
+			_win.controller.set_prop_options({"pad_color": "#" + col.to_html(false)}), is_sync)
+	_phone_row = UiWidgets.labeled_row(c_prop["body"], "画面の画像")
+	var b_img := Button.new()
+	b_img.text = "画像を選ぶ…"
+	b_img.pressed.connect(func():
+		if _dlg_phone == null:
+			_dlg_phone = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_OPEN_FILE,
+				PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp, *.bmp ; 画像"]), func(path: String):
+					if _win.controller != null:
+						_win.controller.set_prop_options({"phone_image": path}))
+		_dlg_phone.popup_centered())
+	_phone_row.add_child(b_img)
+	var b_img_reset := Button.new()
+	b_img_reset.text = "元の画面"
+	b_img_reset.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.set_prop_options({"phone_image": ""}))
+	_phone_row.add_child(b_img_reset)
+	_lbl_phone = Label.new()
+	_lbl_phone.clip_text = true
+	_lbl_phone.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_phone.theme_type_variation = "ValueLabel"
+	_phone_row.add_child(_lbl_phone)
+	_chk_stand_auto = UiWidgets.check(c_prop["body"], "マイクの高さをモデルの口に合わせる", true, func(on: bool):
+		if _win.controller != null:
+			_win.controller.set_prop_options({"stand_auto": on})
+		_refresh_prop_ui(), is_sync)
+	_sl_stand_h = UiWidgets.slider(c_prop["body"], "マイクの高さ (m)", 0.5, 2.2, 0.01, 1.45, func(v: float):
+		if _win.controller != null:
+			_win.controller.set_prop_options({"stand_height": v}), is_sync)
+	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口の近く以外では飲み口が上を向き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
 
 	# ---- プリセット
 	var c_pre: Dictionary = UiWidgets.card(vb, "ポーズプリセット")
@@ -253,6 +300,15 @@ func _refresh_prop_ui() -> void:
 	var def: Dictionary = VrmPropsScript.PROPS.get(pid, {})
 	_opt_prop_hand.disabled = pid == "" or str(def.get("kind", "")) != "single"
 	_btn_drink.visible = str(def.get("aim", "")) == "upright"
+	_sl_prop_scale.get_parent().visible = pid != ""
+	_cp_drink.get_parent().visible = pid in ["coffee", "glass"]
+	_cp_pad.get_parent().visible = pid == "controller"
+	_phone_row.visible = pid in ["phone", "phone2"]
+	_chk_stand_auto.visible = pid == "stand_mic"
+	_sl_stand_h.get_parent().visible = pid == "stand_mic" and not bool(ps.get("stand_auto", true))
+	var img := str(ps.get("phone_image", ""))
+	_lbl_phone.text = img.get_file() if img != "" else "組み込みの画面"
+	_lbl_phone.tooltip_text = img
 
 
 func sync(_st: Dictionary) -> void:
@@ -260,6 +316,13 @@ func sync(_st: Dictionary) -> void:
 		_win.begin_sync()
 		UiWidgets.select_option_by_meta(_opt_prop, str(_win.controller.prop_settings.get("prop", "")))
 		UiWidgets.select_option_by_meta(_opt_prop_hand, str(_win.controller.prop_settings.get("hand", "right")))
+		var ps: Dictionary = _win.controller.prop_settings
+		var pid := str(ps.get("prop", ""))
+		_sl_prop_scale.value = float((ps.get("scales", {}) as Dictionary).get(pid, 1.0))
+		_cp_drink.color = Color(str(ps.get("drink_color", "#a85a12")))
+		_cp_pad.color = Color(str(ps.get("pad_color", "#2b2e35")))
+		_chk_stand_auto.button_pressed = bool(ps.get("stand_auto", true))
+		_sl_stand_h.value = float(ps.get("stand_height", 1.45))
 		_win.end_sync()
 		_refresh_prop_ui()
 	_sync_selected_bone_sliders()

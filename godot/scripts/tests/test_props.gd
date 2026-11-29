@@ -38,6 +38,12 @@ func _initialize() -> void:
 		["coffee_drink", "coffee", "right", {}, "drink"],
 		["can_tracked", "can", "right", raised, ""],
 		["mic_tracked", "mic", "right", raised, ""],
+		# 見た目の設定: [.., 設定]
+		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
+		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
+		["phone_image", "phone", "right", {}, "", {"phone_image": _test_image()}],
+		["phone2_image", "phone2", "right", {}, "", {"phone_image": _test_image()}],
+		["stand_manual", "stand_mic", "right", {}, "", {"stand_auto": false, "stand_height": 1.0, "scale": 1.3}],
 	]
 
 
@@ -67,7 +73,11 @@ func _process(_d: float) -> bool:
 	for b in (job[3] as Dictionary).keys():
 		var e: Vector3 = job[3][b]
 		vrm.vmc_bone_overrides[b] = Quaternion.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
+	# 見た目の設定を初期に戻してから、その場面の設定を当てる
+	_m.set_prop_options({"scales": {}, "drink_color": "#a85a12", "pad_color": "#2b2e35", "phone_image": "", "stand_auto": true})
 	_m.set_prop(str(job[1]), str(job[2]))
+	if job.size() > 5:
+		_m.set_prop_options(job[5])
 	_wait = 50
 	if str(job[4]) == "drink":
 		_wait = 140
@@ -99,9 +109,52 @@ func _finish_job() -> void:
 			pass
 		if str(job[1]) == "stand_mic":
 			_check("スタンドの底が床にある", absf(node.position.y) < 0.03)
+	if node != null and job.size() > 5:
+		_check_look(job, props, node)
 	var img: Image = get_root().get_texture().get_image()
 	img.save_png(_out.path_join(str(job[0]) + ".png"))
 	_shots.append([str(job[0]), img])
+
+
+## 試し用の画像 (上が赤、下が青の縦長。上下・向きを見分けられる)
+func _test_image() -> String:
+	var path := OS.get_cache_dir().path_join("utsushimirror_test_phone.png")
+	var img := Image.create(360, 640, false, Image.FORMAT_RGB8)
+	for y in 640:
+		for x in 360:
+			img.set_pixel(x, y, Color(1, 0.2, 0.2) if y < 200 else (Color(0.2, 0.3, 1) if y > 440 else Color(1, 1, 1)))
+	img.save_png(path)
+	return path
+
+
+func _check_look(job: Array, props, node: Node3D) -> void:
+	var opt: Dictionary = job[5]
+	var inst: Node3D = node.get_node_or_null("Prop")
+	if opt.has("scale"):
+		var want: float = opt.scale
+		var got: float = inst.scale.x if str(job[1]) != "stand_mic" else (inst.get_node("Head") as Node3D).basis.get_scale().x
+		_check("%s: 大きさが %.2f 倍" % [job[0], want], absf(got - want) < 0.02)
+	var want_mats := {}
+	if opt.has("pad_color"):
+		want_mats["pad_shell"] = Color(str(opt.pad_color))
+	if opt.has("drink_color"):
+		want_mats["glass_drink"] = Color(str(opt.drink_color))
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		for i in m.mesh.get_surface_count():
+			var src := m.mesh.surface_get_material(i)
+			if src == null:
+				continue
+			var ov := m.get_surface_override_material(i) as BaseMaterial3D
+			if want_mats.has(src.resource_name):
+				_check("%s: %s の色" % [job[0], src.resource_name], ov != null and ov.albedo_color.is_equal_approx(want_mats[src.resource_name]))
+			if opt.has("phone_image") and src.resource_name == "phone_screen":
+				_check("%s: 画面に画像が映る" % job[0], ov != null and ov.emission_texture != null)
+	if opt.has("stand_auto"):
+		var head: Node3D = inst.get_node("Head")
+		var hy: float = (node.transform * head.position).y
+		print("  stand head y %.3f" % hy)
+		_check("スタンドのマイクの高さを自分で決められる", absf(hy - (float(opt.stand_height) - 0.07 * float(opt.get("scale", 1.0)))) < 0.05)
 
 
 func _make_sheet() -> void:

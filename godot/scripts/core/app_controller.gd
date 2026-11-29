@@ -82,7 +82,8 @@ var _last_vmc_blend_apply_msec: int = 0
 var _last_vmc_err: String = ""
 var _last_animation: String = "for-test_a-pose"
 ## 手に持つ小物 {prop, hand}
-var prop_settings: Dictionary = {"prop": "", "hand": "right"}
+var prop_settings: Dictionary = {"prop": "", "hand": "right", "scales": {}, "drink_color": "#a85a12",
+	"pad_color": "#2b2e35", "phone_image": "", "stand_auto": true, "stand_height": 1.45}
 var dynamic_lighting = null  # 動くライティング (YAML)
 var _last_lookat_mode: String = "camera"
 var _last_lookat_manual_target: Vector3 = Vector3(0.0, 1.4, 2.0)
@@ -557,7 +558,8 @@ func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dict
 			else:
 				_reply_err(client_id, id_json, -32602, str(spr.get("error", "")))
 		"set_prop":
-			var spr2: Dictionary = set_prop(str(params.get("prop", "")), str(params.get("hand", "")))
+			set_prop_options(params, false)
+			var spr2: Dictionary = set_prop(str(params.get("prop", prop_settings.get("prop", ""))), str(params.get("hand", "")))
 			if spr2.get("ok", false):
 				_reply_ok(client_id, id_json, spr2)
 			else:
@@ -1200,6 +1202,7 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
 	current_vrm.spring_bone.external_wind = lighting_rig.wind
 	_sync_vrm_tracking_flags()
+	current_vrm.props.set_appearance(prop_settings)
 	current_vrm.props.set_prop(str(prop_settings.get("prop", "")), str(prop_settings.get("hand", "right")))
 
 	var abs_path: String = current_vrm.model_path
@@ -1644,6 +1647,7 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 	elif dynamic_lighting.is_active():
 		dynamic_lighting.forget()
 	if typeof(cfg.get("prop", null)) == TYPE_DICTIONARY:
+		set_prop_options(cfg["prop"], false)
 		set_prop(str(cfg["prop"].get("prop", "")), str(cfg["prop"].get("hand", "right")), false)
 	if cfg.has("effects") and typeof(cfg["effects"]) == TYPE_DICTIONARY:
 		post_effects.load_dict(cfg["effects"])
@@ -2295,6 +2299,37 @@ func set_prop(prop: String, hand: String = "", emit: bool = true) -> Dictionary:
 		prop_settings["hand"] = hand
 	if current_vrm != null and current_vrm.props != null:
 		current_vrm.props.set_prop(prop, str(prop_settings.hand))
+	if emit:
+		_emit_state_changed()
+	return {"ok": true, "prop": prop_state()}
+
+
+## 小物の見た目の設定。
+##   scale (今の小物の大きさ) / scales {id: 倍率} / drink_color / pad_color / phone_image (画像のパス。"" で元の画面)
+##   stand_auto (スタンドマイクの高さをモデルに合わせる) / stand_height (自分で決めるときの、マイクの床からの高さ m)
+func set_prop_options(params: Dictionary, emit: bool = true) -> Dictionary:
+	if typeof(params.get("scales", null)) == TYPE_DICTIONARY:
+		var sc := {}
+		for k in params["scales"].keys():
+			sc[str(k)] = clampf(float(params["scales"][k]), 0.3, 3.0)
+		prop_settings["scales"] = sc
+	if params.has("scale") and params["scale"] != null:
+		var pid := str(params.get("prop", prop_settings.get("prop", "")))
+		if pid != "":
+			var sc2: Dictionary = (prop_settings.get("scales", {}) as Dictionary).duplicate()
+			sc2[pid] = clampf(float(params["scale"]), 0.3, 3.0)
+			prop_settings["scales"] = sc2
+	for k in ["drink_color", "pad_color"]:
+		if params.has(k) and params[k] != null:
+			prop_settings[k] = "#" + Color(str(params[k])).to_html(false)
+	if params.has("phone_image") and params["phone_image"] != null:
+		prop_settings["phone_image"] = str(params["phone_image"])
+	if params.has("stand_auto") and params["stand_auto"] != null:
+		prop_settings["stand_auto"] = bool(params["stand_auto"])
+	if params.has("stand_height") and params["stand_height"] != null:
+		prop_settings["stand_height"] = clampf(float(params["stand_height"]), 0.4, 2.5)
+	if current_vrm != null and current_vrm.props != null:
+		current_vrm.props.set_appearance(prop_settings)
 	if emit:
 		_emit_state_changed()
 	return {"ok": true, "prop": prop_state()}
