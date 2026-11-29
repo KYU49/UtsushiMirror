@@ -109,7 +109,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_stand_h = UiWidgets.slider(c_prop["body"], "マイクの高さ (m)", 0.5, 2.2, 0.01, 1.45, func(v: float):
 		if _win.controller != null:
 			_win.controller.set_prop_options({"stand_height": v}), is_sync)
-	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口の近く以外では飲み口が上を向き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
+	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口へ近づけるほど口の方へ傾き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
 
 	# ---- プリセット
 	var c_pre: Dictionary = UiWidgets.card(vb, "ポーズプリセット")

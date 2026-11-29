@@ -484,20 +484,27 @@ func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transfor
 
 
 ## トラッキング中の決まり
+const DRINK_TILT_FAR := 0.35   # 飲み口と口がこれより離れていると、真上を向く
+const DRINK_TILT_NEAR := 0.05  # ここまで近づくと、いちばん傾く
+const DRINK_TILT_MAX := 65.0   # いちばん傾いたときの、縦からの角度 (度)
+
+
 func _constrain(P: Transform3D, pivot: Vector3, aim: String, def: Dictionary, ctx: Dictionary, amount: float) -> Transform3D:
 	var mouth: Vector3 = ctx.mouth
 	var fwd: Vector3 = ctx.fwd
 	var k: float = ctx.k
 	match aim:
 		"upright":
-			# 口の近く以外では、飲み口を真上に。口の近くでは顔の方へ傾ける (飲む)
+			# 離れているときは飲み口を真上に。口へ近づけるほど、飲み口を口の方へ少しずつ傾ける
+			# (35cm で傾きはじめ、口に付く所で 65 度まで)
 			var top_pt: Vector3 = P * Vector3(0, float(def.get("top", 0.07)) * get_scale(), 0)
 			var d := top_pt.distance_to(mouth)
-			var near := _ss(0.22 * k, 0.09 * k, d)
+			var near := _ss(DRINK_TILT_FAR * k, DRINK_TILT_NEAR * k, d)
 			var to_face := mouth - top_pt
 			to_face.y = 0.0
 			to_face = to_face.normalized() if to_face.length_squared() > 1e-6 else -fwd
-			var target := Vector3.UP.lerp((Vector3.UP * 0.62 + to_face * 0.78).normalized(), near).normalized()
+			var tilt := deg_to_rad(DRINK_TILT_MAX) * near
+			var target := (Vector3.UP * cos(tilt) + to_face * sin(tilt)).normalized()
 			return _rotate_about(P, Quaternion.IDENTITY.slerp(_arc(P.basis.y, target), amount), pivot)
 		"mouth":
 			var d2 := pivot.distance_to(mouth)

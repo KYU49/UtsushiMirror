@@ -38,6 +38,8 @@ func _initialize() -> void:
 		["coffee_drink", "coffee", "right", {}, "drink"],
 		["can_tracked", "can", "right", raised, ""],
 		["mic_tracked", "mic", "right", raised, ""],
+		# トラッキングの手でコップを口の近くへ: 口の方へ傾く
+		["glass_to_mouth", "glass", "right", {"rightUpperArm": Vector3(-35, 25, 55), "rightLowerArm": Vector3(0, 135, 0), "rightHand": Vector3.ZERO}, "near"],
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
 		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
@@ -105,6 +107,10 @@ func _finish_job() -> void:
 			var upd: float = node.basis.y.normalized().dot(Vector3.UP)
 			print("  up dot %.3f" % upd)
 			_check("%s: 飲み口が上を向く" % job[0], upd > 0.97)
+		if str(job[4]) == "near":
+			var tilt := rad_to_deg(node.basis.y.normalized().angle_to(Vector3.UP))
+			print("  tilt %.1f" % tilt)
+			_check("%s: 口に近づけると口の方へ傾く" % job[0], tilt > 30.0 and node.basis.y.dot(Vector3(0, 0, -1)) > 0.3)
 		if str(job[0]) == "coffee_drink":
 			pass
 		if str(job[1]) == "stand_mic":
