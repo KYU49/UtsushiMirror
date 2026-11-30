@@ -124,6 +124,7 @@ func state() -> Dictionary:
 
 
 func clear_node() -> void:
+	_boom_pts = []
 	if _node != null and is_instance_valid(_node):
 		_node.queue_free()
 	_node = null
@@ -482,9 +483,26 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 		P = _hand_xf(humanoid, root_inv, composed, side) * (sol.hp as Transform3D)
 		var pivot: Vector3 = P * (grip.g as Vector3)
 		P = _constrain(P, pivot, aim, def, ctx, 1.0)
+		if aim == "upright":
+			# 手は飲み物の周りで、指の向き (手首から指先) が前腕の向きに続くように回す。
+			# 前腕が下を向いている (腕を下ろした) ときは体の前へ。手が後ろを向いたり、肘が逆に曲がったりしない
+			var Hn := _hand_xf(humanoid, root_inv, composed, side)
+			var ax := P.basis.y.normalized()
+			var fa := Hn.origin - _pos(humanoid, root_inv, side + "LowerArm")
+			var fh := fa - ax * fa.dot(ax)
+			var fwd_p := fwd - ax * fwd.dot(ax)
+			var a_fa := clampf(fh.length() / maxf(fa.length(), 1e-5) * 1.5 - 0.3, 0.0, 1.0)
+			var want := (fh.normalized() * a_fa if fh.length_squared() > 1e-8 else Vector3.ZERO) + fwd_p.normalized() * (1.0 - a_fa)
+			var hb := (P * (sol.hp as Transform3D).affine_inverse()).basis
+			var dist := hb * Vector3(_sgn(side), 0, 0)
+			dist -= ax * dist.dot(ax)
+			if want.length_squared() > 1e-6 and dist.length_squared() > 1e-6:
+				P = _rotate_about(P, Quaternion(ax, dist.normalized().signed_angle_to(want.normalized(), ax)), pivot)
 		if aim == "upright" and humanoid.has_bone("hips"):
 			# 飲み物は腰より下へは下げない (手を下ろしても、おなかの前で止まる)
 			P.origin.y = maxf(P.origin.y, _pos(humanoid, root_inv, "hips").y + DRINK_MIN_ABOVE_HIPS * k)
+			# 腰から下では、体 (服を含む) の前の面より前に置く
+			P.origin = _in_front_of_body(runtime, humanoid, ctx, P.origin, float(def.get("r", 0.035)) * get_scale() + 0.03, 0.07)
 		P = _smooth_transform("single", P, dt, 16.0)
 	else:
 		P = _default_single(def, side, ctx)
@@ -531,7 +549,7 @@ const DRINK_TILT_FAR := 0.35   # 飲み口と口がこれより離れている�
 const DRINK_TILT_NEAR := 0.05  # ここまで近づくと、いちばん傾く
 const DRINK_TILT_MAX := 65.0   # いちばん傾いたときの、縦からの角度 (度)
 const DRINK_MIN_ABOVE_HIPS := 0.10  # 飲み物を下げられるいちばん下 (腰の骨からの高さ)
-const PAD_MIN_ABOVE_KNEE := 0.07    # コントローラーを下げられるいちばん下 (膝の骨からの高さ。腿に沈まない)
+const PAD_MIN_ABOVE_HIPS := 0.12    # コントローラーを下げられるいちばん下 (腰の骨からの高さ)
 
 
 func _constrain(P: Transform3D, pivot: Vector3, aim: String, def: Dictionary, ctx: Dictionary, amount: float) -> Transform3D:
@@ -616,14 +634,10 @@ func _apply_two(runtime: Node3D, humanoid, composed: Dictionary, dt: float, trac
 		var tilt_down := 0.10 if str(def.grip) == "pad" else -0.03
 		center = (ctx.chest as Vector3) + fwd * (0.31 * k) - up * (tilt_down * k)
 		x_axis = right_dir
-	if str(def.grip) == "pad":
-		# コントローラーは膝より下へは下げない (座っていても腿に沈まない)
-		var knee_y := -INF
-		for b in ["leftLowerLeg", "rightLowerLeg"]:
-			if humanoid.has_bone(b):
-				knee_y = maxf(knee_y, _pos(humanoid, root_inv, b).y)
-		if knee_y > -INF:
-			center.y = maxf(center.y, knee_y + PAD_MIN_ABOVE_KNEE * k)
+	if str(def.grip) == "pad" and humanoid.has_bone("hips"):
+		# コントローラーは、手を下ろしても腰より上・体の前に残す (足や服に埋まらない)
+		center.y = maxf(center.y, _pos(humanoid, root_inv, "hips").y + PAD_MIN_ABOVE_HIPS * k)
+		center = _in_front_of_body(runtime, humanoid, ctx, center, 0.07 * get_scale(), 0.06)
 	var to_eyes := (eyes - center).normalized()
 	var B := _basis_xz(x_axis, to_eyes)
 	var mid := ((gl.g as Vector3) + (gr.g as Vector3)) * 0.5
@@ -641,6 +655,26 @@ func _apply_two(runtime: Node3D, humanoid, composed: Dictionary, dt: float, trac
 # スタンドマイク (床に置く。台の底を足の高さにそろえ、マイクを口へ向ける。手が近づいたら棒・マイクをつかむ)
 
 const MIC_TIP := 0.204    # スタンドのマイクの、支点から先 (網の上) までの長さ
+const STAND_MIC_R := 0.021       # スタンドのマイクの柄の太さ (握る所の半径)
+const STAND_MIC_GRIP_Y := 0.10   # マイクの支点から、柄を握る所まで
+var _stand_shape := {}
+var _stand_shape_node: Node3D = null
+
+
+## スタンドのマイク部分 (Head) の形 (高さごとの太さ)。一度だけ作る
+func _stand_head_shape() -> Dictionary:
+	if _node == null:
+		return {}
+	var head := _node.get_node_or_null("Prop/Head") as Node3D
+	if head == null:
+		return {}
+	if _stand_shape_node != head:
+		_stand_shape = _lathe_shape(head)
+		_stand_shape_node = head
+	return _stand_shape
+
+
+const STAND_OBLIQUE := 20.0   # 棒が手のひらを横切る斜めの角度 (度)
 const STAND_GAP := 0.10   # 口 (顔の中の点) とマイクの先の間。唇の 6cm ほど手前で止まる
 
 
@@ -720,7 +754,7 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		var on_mic := palm.distance_to(c_mic) < palm.distance_to(c_pole)
 		var c := c_mic if on_mic else c_pole
 		var axis := mic_dir if on_mic else Vector3.UP
-		var r := (0.019 if on_mic else 0.0105) * sc
+		var r := (STAND_MIC_R if on_mic else 0.0105) * sc
 		var d := palm.distance_to(c)
 		# 近づくとつかみ (24cm から寄りはじめ 11cm でしっかり)、つかんだ後は 32cm まで放さない
 		var far := 0.32 * k if float(_pole_w[s]) > 0.5 else 0.24 * k
@@ -733,14 +767,33 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		toward = toward - axis * toward.dot(axis)
 		if toward.length_squared() < 1e-6:
 			toward = -body_fwd
-		# 棒の座標: Y が棒の向き、-Z が手の側
-		var Bp := _basis_yz(axis, -toward.normalized())
-		var grip := {"g": Vector3(0, 0, -r), "b": _hand_basis(s, Vector3(_sgn(s), 0, 0), Vector3(0, 0, 1))}
+		# 棒の座標: Y が棒の向き、-Z が手の側。
+		# 手は棒の周りで、指の向き (手首から指先) が今の前腕の向きに続くように回す (手首を無理に曲げない)
+		var fa := wr - _pos(humanoid, root_inv, s + "LowerArm")
+		var fa_p := fa - axis * fa.dot(axis)
+		var Bp: Basis
+		if fa_p.length_squared() > 1e-6:
+			var xd := fa_p.normalized() * _sgn(s)
+			Bp = Basis(xd, axis, xd.cross(axis).normalized())
+		else:
+			Bp = _basis_yz(axis, -toward.normalized())
+		# 棒は手のひらを斜めに横切る (小指の付け根から人差し指の付け根へ): 指の向きを棒に沿って親指の側へ STAND_OBLIQUE 傾ける
+		var ob := 0.0 if on_mic else deg_to_rad(STAND_OBLIQUE)
+		var grip := {"g": Vector3(0, 0, -r), "b": _hand_basis(s, Vector3(_sgn(s) * cos(ob), sin(ob), 0), Vector3(0, 0, 1))}
 		# 握りは棒 (またはマイクの柄) の円柱で一度だけ解く。親指は指と反対の横の面へ
 		var rr := r
 		var cyl := func(p: Vector3) -> float: return Vector2(p.x, p.z).length() - rr
+		var key := "stand_%.4f_%.2f" % [r, ob]
+		if on_mic:
+			# マイクの柄は、モデルの実際の形 (高さごとの太さ) で握る。握る高さは柄の真ん中に決める
+			c = pivot + mic_dir * (STAND_MIC_GRIP_Y * sc)
+			var shp := _stand_head_shape()
+			if not shp.is_empty():
+				var gy := STAND_MIC_GRIP_Y
+				cyl = func(p: Vector3) -> float: return _shape_sd(shp, Vector3(p.x / sc, p.y / sc + gy, p.z / sc)) * sc
+				key = "stand_mic_lathe"
 		var goal := _cyl_thumb_goal(r, 0.0, _sgn(s))
-		var sol := _solve_grip(runtime, humanoid, def, s, grip, cyl, "stand_%.4f" % r, goal)
+		var sol := _solve_grip(runtime, humanoid, def, s, grip, cyl, key, goal)
 		_reach_grip(runtime, humanoid, composed, s, Transform3D(Bp, c), sol, pw, ctx)
 		_pose_fingers(humanoid, composed, sol, pw)
 
@@ -751,6 +804,7 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 const BOOM_POP := 0.082     # マイクの真ん中から、ポップガードの前の面まで (大きさ 1 のとき)
 const BOOM_GAP := 0.12      # 口の点から、ポップガードまで (口の点は顔の 3〜4cm 内側)
 const BOOM_DOWN := 18.0     # マイクを口より下に置く角度 (度)。顔が隠れにくいように
+const BOOM_TILT := 40.0     # マイクを傾ける角度 (度)。口へ向けたとき上が顔から離れる 18° を打ち消し、上を顔の側へ 22° ほど傾ける。下の受けとケーブルが胸から離れる
 const BOOM_SIDE := 10.0     # アームの側へずらす角度 (度)
 const BOOM_MOUNT := Vector3(0, -0.20, 0)  # マイクの中での、アームの先の位置
 const BOOM_ARM1 := 0.46    # クランプ側の腕の長さ (大きさ 1 のとき)
@@ -814,6 +868,58 @@ func _front_at(rel: Vector3, rad: float) -> float:
 	return best
 
 
+## 胸より下にある点 p を、胴 (横は ±18cm) の前の面より clear だけ前に出す。half_h: 点の上下の広がり
+func _in_front_of_body(runtime: Node3D, humanoid, ctx: Dictionary, p: Vector3, clear: float, half_h: float) -> Vector3:
+	_ensure_front(runtime, humanoid)
+	var q: Quaternion = ctx.q_chest
+	var chest: Vector3 = ctx.chest
+	var rel: Vector3 = q.inverse() * (p - chest)
+	if rel.y > -0.05:
+		return p
+	var fz := -1000.0
+	var y := rel.y - half_h
+	while y <= rel.y + half_h + 1e-4:
+		var x := -0.18
+		while x <= 0.18 + 1e-4:
+			fz = maxf(fz, _front_at(Vector3(x, y, 0.0), 0.0))
+			x += FRONT_STEP
+		y += FRONT_STEP
+	if fz < -999.0 or rel.z >= fz + clear:
+		return p
+	rel.z = fz + clear
+	return chest + q * rel
+
+
+var _boom_pts := []
+
+
+## アーム付きマイクの形の点 (マイクの中の座標・大きさ 1)。頂点を 2cm ごとに 1 つ選ぶ。一度だけ作る
+func _boom_points() -> Array:
+	if not _boom_pts.is_empty() or _node == null:
+		return _boom_pts
+	var mic := _node.get_node_or_null("Prop/Mic") as Node3D
+	if mic == null:
+		return _boom_pts
+	var inv := mic.global_transform.affine_inverse()
+	var seen := {}
+	var meshes := mic.find_children("*", "MeshInstance3D", true, false)
+	if mic is MeshInstance3D:
+		meshes.append(mic)
+	for mi in meshes:
+		var m := mi as MeshInstance3D
+		if m.mesh == null:
+			continue
+		var xf: Transform3D = inv * m.global_transform
+		for si in m.mesh.get_surface_count():
+			for v in m.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+				var p: Vector3 = xf * v
+				var key := Vector3i(int(floor(p.x / 0.02)), int(floor(p.y / 0.02)), int(floor(p.z / 0.02)))
+				if not seen.has(key):
+					seen[key] = true
+					_boom_pts.append(p)
+	return _boom_pts
+
+
 func _apply_boom(dt: float, ctx: Dictionary, runtime: Node3D = null, humanoid = null) -> void:
 	if _node == null:
 		return
@@ -836,6 +942,8 @@ func _apply_boom(dt: float, ctx: Dictionary, runtime: Node3D = null, humanoid = 
 	var mic_p := mouth + dir * (BOOM_GAP * k + BOOM_POP * sc)
 	# マイクの前 (+Z) を口へ、上 (+Y) をだいたい上へ
 	var mic_b := Basis.looking_at(dir, Vector3.UP)
+	# マイク全体を、上を顔の側へ・下 (受けとケーブル) を体から離す向きに傾ける
+	mic_b = mic_b * Basis(Vector3.RIGHT, deg_to_rad(BOOM_TILT))
 	# マイクの胴・受け・アームの付け根が体 (胸・服) に刺さるなら、刺さらない所まで前へ出す
 	if humanoid != null and humanoid.skeleton != null:
 		_ensure_front(runtime, humanoid)
@@ -843,9 +951,10 @@ func _apply_boom(dt: float, ctx: Dictionary, runtime: Node3D = null, humanoid = 
 		var chest_now: Vector3 = ctx.chest
 		for _it in 3:
 			var need := 0.0
-			for y in [-0.24, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05]:
-				var p: Vector3 = mic_p + mic_b * (Vector3(0, y, 0) * sc)
-				var rad := 0.05 * sc
+			# マイクの形 (受け・ケーブルを含む) の点が、体の前の面より前にあるように
+			for pl in _boom_points():
+				var p: Vector3 = mic_p + mic_b * ((pl as Vector3) * sc)
+				var rad := 0.02 * sc
 				var rel: Vector3 = q_inv * (p - chest_now)
 				var fz := _front_at(rel, rad)
 				if fz > -999.0:
@@ -1086,7 +1195,7 @@ func _thumb_goal(def: Dictionary, side: String, sdf: Callable) -> Dictionary:
 				if float(sdf.call(p)) < 0.0:
 					break
 				p.z -= 0.001 * sc
-		return {"p": p}
+		return {"p": p, "front": true}
 	return _cyl_thumb_goal(float(def.get("r", 0.02)) * sc, float(def.get("gy", 0.0)) * sc, f)
 
 
@@ -1094,20 +1203,33 @@ func _thumb_goal(def: Dictionary, side: String, sdf: Callable) -> Dictionary:
 ## 細い筒 (マイク・スタンドの棒) は指が一周して覆うので、筒を囲む輪 (指の上) の前半分のどこか。
 ## 親指の長さはモデルでまちまちなので、点に決めると長い親指は指を越えて突き出る
 static func _cyl_thumb_goal(r: float, gy: float, f: float) -> Dictionary:
-	if r < 0.025:
+	if r < 0.015:
 		return {"ring": Vector2(r, gy + 0.012)}
+	if r < 0.025:
+		# マイクの太さ: 指は半周ほどしか回らないので、親指は反対の側でマイクの面に腹を当てる (指の上には乗せない)
+		return {"side": Vector2(r, gy + 0.012), "f": f}
 	var a := deg_to_rad(20.0)
 	return {"p": Vector3(-f * r * cos(a), gy + 0.012, r * sin(a))}
 
 
 ## 親指の先の位置 (小物の中の座標) が目当てからどれだけ離れているか。thick は皮膚の厚み
 static func _goal_dist(goal: Dictionary, l: Vector3, thick: float) -> float:
+	if goal.has("side"):
+		var sd: Vector2 = goal.side
+		var c2 := Vector2(Vector2(l.x, l.z).length() - (sd.x + thick), l.y - sd.y).length()
+		# 指が回り込む側 (f の側) には置かない
+		return c2 + 0.5 * maxf(0.0, float(goal.f) * l.x + sd.x * 0.2)
 	if goal.has("ring"):
 		var rg: Vector2 = goal.ring
 		var R := rg.x + thick * 2.2   # 筒を握った指の上
 		var c := Vector2(Vector2(l.x, l.z).length() - R, l.y - rg.y).length()
 		return c + 0.5 * maxf(0.0, -l.z)   # 前半分 (手のひらと反対の側)
-	return l.distance_to(goal.p)
+	var gp: Vector3 = goal.p
+	var cp := l.distance_to(gp)
+	if goal.get("front", false):
+		# 親指の先は前の面 (画面・ボタン) の上。面より奥 (裏) へは回さない
+		cp += 3.0 * maxf(0.0, gp.z + thick * 0.5 - l.z)
+	return cp
 
 
 ## 握りを解く (覚えてあればそれを返す)。grip: {g, b}、sdf_local: 小物の中の座標での距離関数、goal: 親指の先を当てる所
@@ -1511,7 +1633,10 @@ func _lathe_shape(inst: Node3D) -> Dictionary:
 	var inv := inst.global_transform.affine_inverse()
 	var step := 0.002
 	var r_max := 0.0
-	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+	var meshes := inst.find_children("*", "MeshInstance3D", true, false)
+	if inst is MeshInstance3D:
+		meshes.append(inst)
+	for mi in meshes:
 		var m := mi as MeshInstance3D
 		if m.mesh == null:
 			continue

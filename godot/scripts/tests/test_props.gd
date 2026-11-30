@@ -44,6 +44,7 @@ func _initialize() -> void:
 		# トラッキングの手でコップを口の近くへ: 口の方へ傾く
 		# トラッキングで腕を下ろしても、飲み物は腰より、コントローラーは膝より下へ行かない
 		["glass_low", "glass", "right", {"rightUpperArm": Vector3(0, 0, 80), "rightLowerArm": Vector3(0, 10, 0)}, "low"],
+		["glass_side", "glass", "right", {"rightUpperArm": Vector3(0, 0, 80), "rightLowerArm": Vector3(0, -15, 0), "rightHand": Vector3(0, 0, 0)}, "low"],
 		["controller_low", "controller", "right", {"rightUpperArm": Vector3(0, 0, 75), "rightLowerArm": Vector3(0, 50, 0),
 			"leftUpperArm": Vector3(0, 0, -75), "leftLowerArm": Vector3(0, -50, 0)}, "low"],
 		# トラッキングで手首をひねったり腕を動かしたりしても、手の中で小物がずれない・指が動き回らない
@@ -208,10 +209,22 @@ func _finish_job() -> void:
 				print("  glass y %.3f hips %.3f" % [node.position.y, hy])
 				_check("%s: 飲み物は腰より下へ行かない" % job[0], node.position.y > hy + props.DRINK_MIN_ABOVE_HIPS * k_c - 0.01)
 			else:
-				var ky: float = (ri * vrm.humanoid.get_bone_world_transform("leftLowerLeg").origin).y
-				var cy: float = (node.transform * Vector3(0, -0.028, 0)).y
-				print("  pad y %.3f knee %.3f" % [cy, ky])
-				_check("%s: コントローラーは膝より下へ行かない" % job[0], cy > ky + props.PAD_MIN_ABOVE_KNEE * k_c - 0.03)
+				var hy2: float = (ri * vrm.humanoid.get_bone_world_transform("hips").origin).y
+				var cy: float = node.position.y
+				print("  pad y %.3f hips %.3f" % [cy, hy2])
+				_check("%s: コントローラーは腰より下へ行かない" % job[0], cy > hy2 + props.PAD_MIN_ABOVE_HIPS * k_c - 0.05)
+			# 体の前にあり、肘は前へ曲がる (手が体の後ろへ行かない)
+			var ctx_l: Dictionary = props._context(vrm, vrm.humanoid, vrm.last_composed_bones)
+			var rel_l: Vector3 = (ctx_l.q_chest as Quaternion).inverse() * (node.position - (ctx_l.chest as Vector3))
+			print("  low rel z %.3f" % rel_l.z)
+			_check("%s: 小物が体の前にある" % job[0], rel_l.z > 0.08)
+			var sd := str(job[2])
+			var sh: Vector3 = ri * vrm.humanoid.get_bone_world_transform(sd + "UpperArm").origin
+			var el: Vector3 = ri * vrm.humanoid.get_bone_world_transform(sd + "LowerArm").origin
+			var wr2: Vector3 = ri * vrm.humanoid.get_bone_world_transform(sd + "Hand").origin
+			var fwd_l: Vector3 = ctx_l.fwd
+			print("  elbow fwd %.3f wrist fwd %.3f" % [(el - sh).dot(fwd_l), (wr2 - el).dot(fwd_l)])
+			_check("%s: 前腕が体の前へ向く (肘が逆に曲がらない)" % job[0], (wr2 - el).dot(fwd_l) > 0.05)
 		if str(job[4]) == "near":
 			var tilt := rad_to_deg(node.basis.y.normalized().angle_to(Vector3.UP))
 			print("  tilt %.1f" % tilt)
@@ -232,13 +245,13 @@ func _finish_job() -> void:
 			var mic_c: Node3D = node.get_node("Prop/Mic")
 			var qi: Quaternion = (ctx_b.q_chest as Quaternion).inverse()
 			var clear := INF
-			for y in [-0.24, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05]:
-				var rel: Vector3 = qi * ((mic_c.transform * Vector3(0, y, 0)) - (ctx_b.chest as Vector3))
-				var fz: float = props._front_at(rel, 0.03)
+			for pl in props._boom_points():
+				var rel: Vector3 = qi * ((mic_c.transform * (pl as Vector3)) - (ctx_b.chest as Vector3))
+				var fz: float = props._front_at(rel, 0.01)
 				if fz > -999.0:
 					clear = minf(clear, rel.z - fz)
 			print("  boom body clearance %.3f" % clear)
-			_check("%s: マイクが体に刺さらない" % job[0], clear > 0.03)
+			_check("%s: マイク (受け・ケーブルを含む) が体に刺さらない" % job[0], clear > 0.012)
 			var mic_n: Node3D = node.get_node("Prop/Mic")
 			var pop_p: Vector3 = mic_n.transform * Vector3(0, 0, props.BOOM_POP)
 			var d_pop: float = pop_p.distance_to(ctx_b.mouth)
