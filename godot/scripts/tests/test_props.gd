@@ -10,6 +10,7 @@ var _jobs: Array = []
 var _i := -1
 var _wait := 0
 var _shots: Array = []
+var _twist := {}   # 手首をひねる場面で、手から見た小物の置き場所の、最初のものと最大のずれ
 
 
 func _check(name: String, cond: bool) -> void:
@@ -45,12 +46,21 @@ func _initialize() -> void:
 		["glass_low", "glass", "right", {"rightUpperArm": Vector3(0, 0, 80), "rightLowerArm": Vector3(0, 10, 0)}, "low"],
 		["controller_low", "controller", "right", {"rightUpperArm": Vector3(0, 0, 75), "rightLowerArm": Vector3(0, 50, 0),
 			"leftUpperArm": Vector3(0, 0, -75), "leftLowerArm": Vector3(0, -50, 0)}, "low"],
+		# トラッキングで手首をひねったり腕を動かしたりしても、手の中で小物がずれない・指が動き回らない
+		["glass_twist", "glass", "right", raised, "twist"],
+		["mic_twist", "mic", "right", raised, "twist"],
+		["controller_twist", "controller", "right", {"rightUpperArm": Vector3(0, 0, 70), "rightLowerArm": Vector3(0, 60, 0),
+			"leftUpperArm": Vector3(0, 0, -70), "leftLowerArm": Vector3(0, -60, 0)}, "twist"],
+		["phone2_twist", "phone2", "right", {"rightUpperArm": Vector3(0, 0, 70), "rightLowerArm": Vector3(0, 60, 0),
+			"leftUpperArm": Vector3(0, 0, -70), "leftLowerArm": Vector3(0, -60, 0)}, "twist"],
 		["glass_to_mouth", "glass", "right", {"rightUpperArm": Vector3(-35, 25, 55), "rightLowerArm": Vector3(0, 135, 0), "rightHand": Vector3.ZERO}, "near"],
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
 		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
 		["phone_image", "phone", "right", {}, "", {"phone_image": _test_image()}],
 		["phone2_image", "phone2", "right", {}, "", {"phone_image": _test_image()}],
+		# 胸や服が大きいモデル (体の前の面を 8cm 前へ): アーム付きマイクが体に刺さらない
+		["boom_big_chest", "boom_mic", "right", {}, "big_chest"],
 		["stand_manual", "stand_mic", "right", {}, "", {"stand_auto": false, "stand_height": 1.0, "scale": 1.3}],
 	]
 
@@ -66,6 +76,8 @@ func _process(_d: float) -> bool:
 		return false
 	if _wait > 0:
 		_wait -= 1
+		if str(_jobs[_i][4]) == "twist":
+			_twist_step(120 - _wait)
 		if _wait == 0:
 			_finish_job()
 		return false
@@ -83,14 +95,54 @@ func _process(_d: float) -> bool:
 		vrm.vmc_bone_overrides[b] = Quaternion.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
 	# 見た目の設定を初期に戻してから、その場面の設定を当てる
 	_m.set_prop_options({"scales": {}, "drink_color": "#a85a12", "pad_color": "#2b2e35", "phone_image": "", "stand_auto": true})
+	vrm.props._front_key = -1
+	if str(job[4]) == "big_chest":
+		vrm.props._ensure_front(vrm, vrm.humanoid)
+		for i in vrm.props._front.size():
+			if vrm.props._front[i] > -999.0:
+				vrm.props._front[i] += 0.08
 	_m.set_prop(str(job[1]), str(job[2]))
 	if job.size() > 5:
 		_m.set_prop_options(job[5])
 	_wait = 50
+	_twist = {}
+	if str(job[4]) == "twist":
+		_wait = 120
 	if str(job[4]) == "drink":
 		_wait = 140
 		_m.prop_action("drink")
 	return false
+
+
+## 手首をひねり、腕を少しずつ動かす。持ち終わったあとは、手から見た小物の置き場所と指の曲げを記録する
+func _twist_step(t: int) -> void:
+	var job: Array = _jobs[_i]
+	var vrm = _m.current_vrm
+	var base: Dictionary = job[3]
+	for b in base:
+		var e: Vector3 = base[b]
+		if str(b).ends_with("LowerArm"):
+			e.y += sin(t * 0.21) * 20.0 * signf(e.y)
+		vrm.vmc_bone_overrides[b] = Quaternion.from_euler(e * (PI / 180.0))
+	for s in ["left", "right"]:
+		if base.has(s + "UpperArm"):
+			vrm.vmc_bone_overrides[s + "Hand"] = Quaternion.from_euler(Vector3(sin(t * 0.3) * 0.6, sin(t * 0.17) * 0.3, cos(t * 0.23) * 0.5))
+	if t < 60:
+		return
+	var node: Node3D = vrm.props._node
+	for s in ["left", "right"]:
+		if not base.has(s + "UpperArm") and not (s == str(job[2])):
+			continue
+		var rel: Transform3D = vrm.humanoid.get_bone_world_transform(s + "Hand").affine_inverse() * node.global_transform
+		var fq: Quaternion = vrm.humanoid.skeleton.get_bone_pose_rotation(vrm.humanoid.get_bone_idx(s + "ThumbDistal"))
+		if not _twist.has(s):
+			_twist[s] = {"rel": rel, "fq": fq, "dp": 0.0, "da": 0.0, "df": 0.0}
+			continue
+		var e0: Dictionary = _twist[s]
+		var r0: Transform3D = e0.rel
+		e0.dp = maxf(float(e0.dp), r0.origin.distance_to(rel.origin))
+		e0.da = maxf(float(e0.da), rad_to_deg(r0.basis.get_rotation_quaternion().angle_to(rel.basis.get_rotation_quaternion())))
+		e0.df = maxf(float(e0.df), rad_to_deg((e0.fq as Quaternion).angle_to(fq)))
 
 
 func _finish_job() -> void:
@@ -108,7 +160,7 @@ func _finish_job() -> void:
 			var wr: Vector3 = root_inv * vrm.humanoid.get_bone_world_transform(s + "Hand").origin
 			var d := wr.distance_to(node.position)
 			print("  %s %s hand-prop %.3f" % [job[0], s, d])
-			_check("%s: %s の手と小物が近い" % [job[0], s], d < 0.16)
+			_check("%s: %s の手と小物が近い" % [job[0], s], d < 0.16 * maxf(props.get_scale(), 1.0))
 		if str(job[1]) in ["can", "coffee", "glass"] and str(job[4]) in ["", "low"]:
 			var upd: float = node.basis.y.normalized().dot(Vector3.UP)
 			print("  up dot %.3f" % upd)
@@ -141,6 +193,13 @@ func _finish_job() -> void:
 								worst_at = "%s%s%d" % [s2, fn, i]
 			print("  finger-surface min %.4f (%s)" % [worst, worst_at])
 			_check("%s: 指が小物にめり込まない" % job[0], worst > 0.002)
+		if str(job[4]) == "twist":
+			for s3 in _twist:
+				var e3: Dictionary = _twist[s3]
+				print("  %s twist: pos %.4f m, rot %.2f deg, thumb %.2f deg" % [s3, e3.dp, e3.da, e3.df])
+				_check("%s: %s の手の中で小物がずれない" % [job[0], s3], float(e3.dp) < 0.002 and float(e3.da) < 1.0)
+				_check("%s: %s の指が動き回らない" % [job[0], s3], float(e3.df) < 0.5)
+			_check("%s: ずれを測れた" % job[0], not _twist.is_empty())
 		if str(job[4]) == "low":
 			var ri: Transform3D = vrm.global_transform.affine_inverse()
 			var k_c: float = props._context(vrm, vrm.humanoid, vrm.last_composed_bones).k
@@ -169,6 +228,17 @@ func _finish_job() -> void:
 				_check("スタンドのマイクが口に埋まらない", mouth.distance_to(tip) > 0.06)
 		if str(job[1]) == "boom_mic":
 			var ctx_b: Dictionary = props._context(vrm, vrm.humanoid, vrm.last_composed_bones)
+			# マイクの胴と受けが、体の前の面より前にある
+			var mic_c: Node3D = node.get_node("Prop/Mic")
+			var qi: Quaternion = (ctx_b.q_chest as Quaternion).inverse()
+			var clear := INF
+			for y in [-0.24, -0.20, -0.15, -0.10, -0.05, 0.0, 0.05]:
+				var rel: Vector3 = qi * ((mic_c.transform * Vector3(0, y, 0)) - (ctx_b.chest as Vector3))
+				var fz: float = props._front_at(rel, 0.03)
+				if fz > -999.0:
+					clear = minf(clear, rel.z - fz)
+			print("  boom body clearance %.3f" % clear)
+			_check("%s: マイクが体に刺さらない" % job[0], clear > 0.03)
 			var mic_n: Node3D = node.get_node("Prop/Mic")
 			var pop_p: Vector3 = mic_n.transform * Vector3(0, 0, props.BOOM_POP)
 			var d_pop: float = pop_p.distance_to(ctx_b.mouth)

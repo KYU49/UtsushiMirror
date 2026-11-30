@@ -163,6 +163,8 @@ func step(dt: float) -> void:
 	# 2. NodeConstraints
 	if constraints != null:
 		constraints.update()
+		if props != null and props.is_active():
+			props.pin_hands(self, humanoid)
 
 	# 3. LookAt
 	var lookat_exprs: Dictionary = {}
