@@ -109,7 +109,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_stand_h = UiWidgets.slider(c_prop["body"], "マイクの高さ (m)", 0.5, 2.2, 0.01, 1.45, func(v: float):
 		if _win.controller != null:
 			_win.controller.set_prop_options({"stand_height": v}), is_sync)
-	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口へ近づけるほど口の方へ傾き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。")
+	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口へ近づけるほど口の方へ傾き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。アーム付きマイクは手を使わず、口の少し下・前に置き、ポップガードが顔に当たらない所で止まります。")
 
 	# ---- プリセット
 	var c_pre: Dictionary = UiWidgets.card(vb, "ポーズプリセット")
@@ -298,7 +298,14 @@ func _refresh_prop_ui() -> void:
 	var ps: Dictionary = _win.controller.prop_settings
 	var pid := str(ps.get("prop", ""))
 	var def: Dictionary = VrmPropsScript.PROPS.get(pid, {})
-	_opt_prop_hand.disabled = pid == "" or str(def.get("kind", "")) != "single"
+	var kind := str(def.get("kind", ""))
+	_opt_prop_hand.disabled = pid == "" or not (kind in ["single", "boom"])
+	# アーム付きマイクでは、左右はアームを出す側
+	var hand_lbl := _opt_prop_hand.get_parent().get_child(0) as Label
+	if hand_lbl != null:
+		hand_lbl.text = "アームの側" if kind == "boom" else "持つ手"
+	_opt_prop_hand.set_item_text(0, "右" if kind == "boom" else "右手")
+	_opt_prop_hand.set_item_text(1, "左" if kind == "boom" else "左手")
 	_btn_drink.visible = str(def.get("aim", "")) == "upright"
 	_sl_prop_scale.get_parent().visible = pid != ""
 	_cp_drink.get_parent().visible = pid in ["coffee", "glass"]

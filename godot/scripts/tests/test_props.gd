@@ -29,6 +29,8 @@ func _initialize() -> void:
 	_jobs = [
 		["mic", "mic", "right", {}, ""],
 		["stand_mic", "stand_mic", "right", {}, ""],
+		["boom_mic", "boom_mic", "right", {}, ""],
+		["boom_mic_left", "boom_mic", "left", {}, ""],
 		["phone", "phone", "right", {}, ""],
 		["phone2", "phone2", "right", {}, ""],
 		["controller", "controller", "right", {}, ""],
@@ -129,6 +131,29 @@ func _finish_job() -> void:
 				var tip: Vector3 = vrm.global_transform.affine_inverse() * head_n.global_transform * Vector3(0, props.MIC_TIP, 0)
 				print("  mouth-tip %.3f" % mouth.distance_to(tip))
 				_check("スタンドのマイクが口に埋まらない", mouth.distance_to(tip) > 0.06)
+		if str(job[1]) == "boom_mic":
+			var ctx_b: Dictionary = props._context(vrm, vrm.humanoid, vrm.last_composed_bones)
+			var mic_n: Node3D = node.get_node("Prop/Mic")
+			var pop_p: Vector3 = mic_n.transform * Vector3(0, 0, props.BOOM_POP)
+			var d_pop: float = pop_p.distance_to(ctx_b.mouth)
+			var d_mic: float = mic_n.position.distance_to(ctx_b.mouth)
+			print("  boom mouth-pop %.3f mouth-mic %.3f" % [d_pop, d_mic])
+			_check("%s: ポップガードが顔に当たらない" % job[0], d_pop > 0.09)
+			_check("%s: マイクが口の近くにある" % job[0], d_mic < 0.25)
+			# 腕がつながっている: クランプ → 腕 1 → 関節 → 腕 2 → マイクの受け
+			var a1: Node3D = node.get_node("Prop/Arm1")
+			var a2: Node3D = node.get_node("Prop/Arm2")
+			var mount: Vector3 = mic_n.transform * props.BOOM_MOUNT
+			var gap1: float = (a1.transform * Vector3(0, 1, 0)).distance_to(a2.position)
+			var gap2: float = (a2.transform * Vector3(0, 1, 0)).distance_to(mount)
+			var gap0: float = a1.position.distance_to(node.get_node("Prop/Clamp").position)
+			print("  boom gaps %.4f %.4f %.4f" % [gap0, gap1, gap2])
+			_check("%s: アームがつながっている" % job[0], gap0 < 0.002 and gap1 < 0.002 and gap2 < 0.002)
+			# アームは「アームの側」から出る
+			var side_x: float = node.get_node("Prop/Clamp").position.x - (ctx_b.mouth as Vector3).x
+			_check("%s: アームが選んだ側から出る" % job[0], side_x < -0.1 if str(job[2]) == "right" else side_x > 0.1)
+			# 手は引っ張らない (腕の骨は小物の処理で上書きされない)
+			_check("%s: 手を使わない" % job[0], float(props._pole_w.right) == 0.0 and float(props._pole_w.left) == 0.0)
 	if node != null and job.size() > 5:
 		_check_look(job, props, node)
 	var img: Image = get_root().get_texture().get_image()

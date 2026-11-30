@@ -29,8 +29,9 @@ const PROPS := {
 		"curl": 0.9, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.054},
 	"stand_mic": {"name": "スタンドマイク", "scene": "res://assets/props/stand_mic.glb", "kind": "stand",
 		"curl": 1.3, "thumb": [0.55, 0.55, 0.45]},
+	"boom_mic": {"name": "アーム付きマイク", "scene": "res://assets/props/boom_mic.glb", "kind": "boom"},
 }
-const ORDER := ["mic", "stand_mic", "phone", "phone2", "controller", "coffee", "can", "glass"]
+const ORDER := ["mic", "stand_mic", "boom_mic", "phone", "phone2", "controller", "coffee", "can", "glass"]
 
 var prop_id := ""
 var hand := "right"  # 片手で持つものの手 ("right" / "left")
@@ -42,6 +43,7 @@ var _action := ""
 var _action_t := 0.0
 var _smooth_p := {}   # 手からの小物の置き場所をなめらかにする
 var _stand_base := Vector3.INF
+var _boom_mouth := Vector3.INF
 var _foot_rest_y := -1.0
 var _pole_w := {"left": 0.0, "right": 0.0}
 
@@ -90,6 +92,7 @@ func set_prop(id: String, p_hand: String = "") -> bool:
 		prop_id = id
 		weight = 0.0
 		_stand_base = Vector3.INF
+		_boom_mouth = Vector3.INF
 	return true
 
 
@@ -151,6 +154,8 @@ func apply(runtime: Node3D, humanoid, composed_bones: Dictionary, dt: float, tra
 		_apply_two(runtime, humanoid, composed_bones, dt, tracked, def, ctx, w)
 	elif kind == "stand":
 		_apply_stand(runtime, humanoid, composed_bones, dt, tracked, def, ctx, w)
+	elif kind == "boom":
+		_apply_boom(dt, ctx)
 	if _node != null:
 		_node.visible = weight > 0.02
 		_update_look()
@@ -182,7 +187,7 @@ func _update_look() -> void:
 	if inst == null:
 		return
 	var sc := get_scale()
-	if str(PROPS.get(prop_id, {}).get("kind", "")) != "stand":
+	if not str(PROPS.get(prop_id, {}).get("kind", "")) in ["stand", "boom"]:
 		inst.scale = Vector3.ONE * sc
 	var key := "%s|%s|%s|%s|%s" % [prop_id, drink_color.to_html(), pad_color.to_html(), phone_image, str(_node.get_instance_id())]
 	if key == _look_key:
@@ -687,6 +692,84 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 		var hd := _hand_from_prop(Pp, grip, pl)
 		_solve_arm(runtime, humanoid, composed, s, hd.wrist, hd.q, pw, ctx)
 		_apply_fingers(humanoid, composed, s, def, pw)
+
+
+# ---------------------------------------------------------------------------
+# アーム付きマイク (机に付けたアームの先のコンデンサーマイク)。手は使わない
+
+const BOOM_POP := 0.082     # マイクの真ん中から、ポップガードの前の面まで (大きさ 1 のとき)
+const BOOM_GAP := 0.12      # 口の点から、ポップガードまで (口の点は顔の 3〜4cm 内側)
+const BOOM_DOWN := 18.0     # マイクを口より下に置く角度 (度)。顔が隠れにくいように
+const BOOM_SIDE := 10.0     # アームの側へずらす角度 (度)
+const BOOM_MOUNT := Vector3(0, -0.20, 0)  # マイクの中での、アームの先の位置
+const BOOM_ARM1 := 0.46    # クランプ側の腕の長さ (大きさ 1 のとき)
+const BOOM_ARM2 := 0.36    # マイク側の腕の長さ
+
+
+func _apply_boom(dt: float, ctx: Dictionary) -> void:
+	if _node == null:
+		return
+	var k: float = ctx.k
+	var sc := get_scale()
+	# 口の位置はなめらかに追う (頭の小さな揺れでマイクが揺れないように)
+	var mouth_now: Vector3 = ctx.mouth
+	if _boom_mouth == Vector3.INF:
+		_boom_mouth = mouth_now
+	else:
+		_boom_mouth = _boom_mouth.lerp(mouth_now, 1.0 - exp(-dt * 4.0))
+	var mouth := _boom_mouth
+	var fwd := Vector3((ctx.fwd as Vector3).x, 0.0, (ctx.fwd as Vector3).z)
+	fwd = fwd.normalized() if fwd.length_squared() > 1e-4 else Vector3(0, 0, 1)
+	var side_v := Vector3.UP.cross(fwd).normalized() * (1.0 if hand == "left" else -1.0)
+	# 口から見たマイクの向き: 前から少し下・アームの側へ
+	var dn := deg_to_rad(BOOM_DOWN)
+	var sd := deg_to_rad(BOOM_SIDE)
+	var dir := (fwd * cos(dn) * cos(sd) + side_v * cos(dn) * sin(sd) - Vector3.UP * sin(dn)).normalized()
+	var mic_p := mouth + dir * (BOOM_GAP * k + BOOM_POP * sc)
+	# マイクの前 (+Z) を口へ、上 (+Y) をだいたい上へ
+	var mic_b := Basis.looking_at(dir, Vector3.UP)
+	# アーム: 机のクランプからマイクの下の受けまで、肘を外・上へ出して曲げる
+	var mount := mic_p + mic_b * (BOOM_MOUNT * sc)
+	var L1 := BOOM_ARM1 * sc
+	var L2 := BOOM_ARM2 * sc
+	var base := mount + side_v * (0.30 * k) + fwd * (0.05 * k) - Vector3.UP * (0.36 * k)
+	var span := base.distance_to(mount)
+	var span_max := (L1 + L2) * 0.97
+	var span_min := absf(L1 - L2) * 1.05 + 0.01
+	if span > span_max or span < span_min:
+		span = clampf(span, span_min, span_max)
+		base = mount + (base - mount).normalized() * span
+	var n := (mount - base) / maxf(span, 1e-5)
+	var pole := Vector3.UP - fwd * 0.15
+	pole = pole - n * pole.dot(n)
+	pole = pole.normalized() if pole.length_squared() > 1e-6 else side_v
+	var cos_a := clampf((L1 * L1 + span * span - L2 * L2) / (2.0 * L1 * span), -1.0, 1.0)
+	var elbow := base + (n * cos_a + pole * sqrt(1.0 - cos_a * cos_a)) * L1
+	_node.transform = Transform3D.IDENTITY
+	var inst := _node.get_node_or_null("Prop") as Node3D
+	if inst == null:
+		return
+	inst.transform = Transform3D.IDENTITY
+	var set_seg := func(nm: String, a: Vector3, b: Vector3) -> void:
+		var nd := inst.get_node_or_null(nm) as Node3D
+		if nd == null:
+			return
+		var v := b - a
+		nd.transform = Transform3D(_basis_yz(v.normalized(), pole) * Basis.from_scale(Vector3(sc, v.length(), sc)), a)
+	set_seg.call("Arm1", base, elbow)
+	set_seg.call("Arm2", elbow, mount)
+	var mic_n := inst.get_node_or_null("Mic") as Node3D
+	if mic_n != null:
+		mic_n.transform = Transform3D(mic_b * Basis.from_scale(Vector3.ONE * sc), mic_p)
+	var clamp_n := inst.get_node_or_null("Clamp") as Node3D
+	if clamp_n != null:
+		clamp_n.transform = Transform3D(Basis.looking_at(side_v, Vector3.UP) * Basis.from_scale(Vector3.ONE * sc), base)
+	var elbow_n := inst.get_node_or_null("Elbow") as Node3D
+	if elbow_n != null:
+		# 関節の軸 (X) を、2 本の腕が作る面に垂直に
+		var ax := (elbow - base).cross(mount - elbow)
+		ax = ax.normalized() if ax.length_squared() > 1e-8 else side_v
+		elbow_n.transform = Transform3D(Basis(ax, (mount - elbow).normalized().cross(ax).normalized(), (mount - elbow).normalized()).orthonormalized() * Basis.from_scale(Vector3.ONE * sc), elbow)
 
 
 func _rest_foot_height(humanoid, runtime: Node3D) -> float:

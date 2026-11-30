@@ -490,12 +490,12 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vrm_set_prop",
-            "description": "Put a hand-held prop in the character's hands (or remove it), and change its look (size, drink / controller color, phone screen image, stand mic height). Omit prop to keep the current one. Props: mic (handheld microphone), stand_mic (microphone on a stand, base on the floor), phone (smartphone, one hand), phone2 (smartphone held sideways in both hands), controller (game controller, both hands), coffee, can, glass (drinks; the opening stays upward except near the mouth). Hands follow the prop when not tracked; tracked hands drive the prop. vrm_list_props lists them.",
+            "description": "Put a hand-held prop in the character's hands (or remove it), and change its look (size, drink / controller color, phone screen image, stand mic height). Omit prop to keep the current one. Props: mic (handheld microphone), stand_mic (microphone on a stand, base on the floor), boom_mic (condenser microphone with shock mount and pop filter on a desk boom arm, placed just in front of and below the mouth; hands stay free), phone (smartphone, one hand), phone2 (smartphone held sideways in both hands), controller (game controller, both hands), coffee, can, glass (drinks; the opening stays upward except near the mouth). Hands follow the prop when not tracked; tracked hands drive the prop. vrm_list_props lists them.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "prop": { "type": "string", "description": "Prop id, or empty string to remove." },
-                    "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props." },
+                    "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props, or the side the arm comes from for boom_mic." },
                     "scale": { "type": "number", "description": "Size multiplier of the prop (0.3-3, default 1). Remembered per prop." },
                     "drink_color": { "type": "string", "description": "Color of the drink in coffee / glass, e.g. \"#a85a12\"." },
                     "pad_color": { "type": "string", "description": "Color of the game controller body, e.g. \"#2b2e35\"." },
