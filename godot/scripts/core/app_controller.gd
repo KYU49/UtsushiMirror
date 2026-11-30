@@ -2321,7 +2321,9 @@ func set_prop_options(params: Dictionary, emit: bool = true) -> Dictionary:
 			prop_settings["scales"] = sc2
 	for k in ["drink_color", "pad_color"]:
 		if params.has(k) and params[k] != null:
-			prop_settings[k] = "#" + Color(str(params[k])).to_html(false)
+			var pc := Color(str(params[k]))
+			# 飲み物は透明度も残す (半透明・透明の飲み物)。不透明なら今までどおり 6 桁
+			prop_settings[k] = "#" + pc.to_html(k == "drink_color" and pc.a < 0.999)
 	if params.has("phone_image") and params["phone_image"] != null:
 		prop_settings["phone_image"] = str(params["phone_image"])
 	if params.has("stand_auto") and params["stand_auto"] != null:

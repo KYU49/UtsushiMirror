@@ -58,6 +58,7 @@ func _initialize() -> void:
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
 		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
+		["glass_clear", "glass", "right", {}, "", {"drink_color": "#cfe8ff40"}],
 		["phone_image", "phone", "right", {}, "", {"phone_image": _test_image()}],
 		["phone2_image", "phone2", "right", {}, "", {"phone_image": _test_image()}],
 		# 胸や服が大きいモデル (体の前の面を 8cm 前へ): アーム付きマイクが体に刺さらない
@@ -258,6 +259,8 @@ func _finish_job() -> void:
 			var d_mic: float = mic_n.position.distance_to(ctx_b.mouth)
 			print("  boom mouth-pop %.3f mouth-mic %.3f" % [d_pop, d_mic])
 			_check("%s: ポップガードが顔に当たらない" % job[0], d_pop > 0.09)
+			print("  boom pop-mouth height %.4f" % (pop_p.y - (ctx_b.mouth as Vector3).y))
+			_check("%s: ポップガードの真ん中が口の高さ" % job[0], absf(pop_p.y - (ctx_b.mouth as Vector3).y) < 0.01)
 			_check("%s: マイクが口の近くにある" % job[0], d_mic < 0.25)
 			# 腕がつながっている: 腕 1 → 関節 → 腕 2 → マイクの受け (机に留める金具は出さない)
 			var a1: Node3D = node.get_node("Prop/Arm1")
@@ -314,6 +317,8 @@ func _check_look(job: Array, props, node: Node3D) -> void:
 			var ov := m.get_surface_override_material(i) as BaseMaterial3D
 			if want_mats.has(src.resource_name):
 				_check("%s: %s の色" % [job[0], src.resource_name], ov != null and ov.albedo_color.is_equal_approx(want_mats[src.resource_name]))
+				var want_clear: bool = (want_mats[src.resource_name] as Color).a < 0.999
+				_check("%s: %s の透け方" % [job[0], src.resource_name], ov != null and (ov.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA) == want_clear)
 			if opt.has("phone_image") and src.resource_name == "phone_screen":
 				_check("%s: 画面に画像が映る" % job[0], ov != null and ov.emission_texture != null)
 	if opt.has("stand_auto"):

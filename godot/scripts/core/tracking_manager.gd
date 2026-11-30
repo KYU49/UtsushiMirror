@@ -29,6 +29,7 @@ const DEFAULTS := {
 	"legs": false,
 	"mirror": true,
 	"preview": true,
+	"preview_rect": "",       # ワイヤー表示の窓の絵の部分の "x,y,幅,高さ" (動かしたら覚えて、次に開くときに戻す)
 	# 動作中に変えられるもの
 	"smooth": 0.85,
 	"stabilize": 0.5,
@@ -71,7 +72,7 @@ const LIVE_KEYS := ["mirror", "smooth", "stabilize", "responsiveness", "head_gai
 	"gaze_link", "gaze_limit_h", "gaze_limit_up", "gaze_limit_down", "blink_link", "blink_sens", "mouth_gain", "expressions", "happy_sens", "happy_gain", "angry_sens", "angry_gain",
 	"surprised_sens", "surprised_gain", "fingers", "forearm_twist", "arm_from_hand", "shoulder_gain", "shoulder_sens", "hand_edge", "arms_rest",
 	"lost_hold", "lost_return", "hips_move"]
-const NO_RESTART_KEYS := ["calib_delay", "avoid_body", "hand_spring_collide"]
+const NO_RESTART_KEYS := ["calib_delay", "avoid_body", "hand_spring_collide", "preview_rect"]
 const MODES := {
 	"face": {"label": "顔だけ", "parts": [true, false, false, false]},
 	"upper": {"label": "顔と手 (上半身)", "parts": [true, true, true, false]},
@@ -363,6 +364,9 @@ func start(osc_port: int) -> Dictionary:
 		args.append("--no-mirror")
 	if not settings.preview:
 		args.append("--no-preview")
+	elif str(settings.preview_rect) != "":
+		args.append("--window-rect")
+		args.append(str(settings.preview_rect))
 	_pid = OS.create_process(find_python(), args, false)
 	if _pid <= 0:
 		last_error = "Python を起動できません (%s)" % find_python()
@@ -504,7 +508,7 @@ func k_mirror_needs_restart(live: Dictionary) -> bool:
 
 
 func reset_settings() -> bool:
-	var keep := {"camera": settings.camera}
+	var keep := {"camera": settings.camera, "preview_rect": settings.preview_rect}
 	var d: Dictionary = DEFAULTS.duplicate(true)
 	d.merge(keep, true)
 	return apply_settings(d)
@@ -583,12 +587,22 @@ func poll() -> void:
 		if typeof(parsed) == TYPE_DICTIONARY:
 			status = parsed
 			_last_status_msec = Time.get_ticks_msec()
+			_remember_preview_rect(parsed.get("window"))
 	var now := Time.get_ticks_msec()
 	if now >= _next_poll_msec:
 		_next_poll_msec = now + 250
 		_send({"cmd": "status"})
 	if _last_status_msec > 0 and now - _last_status_msec > 3000:
 		status = {}
+
+
+## ワイヤー表示の窓の今の位置と大きさを覚える (設定と一緒に umset へ保存される)
+func _remember_preview_rect(w) -> void:
+	if typeof(w) != TYPE_ARRAY or w.size() != 4:
+		return
+	var r := "%d,%d,%d,%d" % [int(w[0]), int(w[1]), int(w[2]), int(w[3])]
+	if r != str(settings.preview_rect):
+		settings.preview_rect = r
 
 
 func to_dict() -> Dictionary:

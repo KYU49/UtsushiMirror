@@ -76,7 +76,7 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_prop_options({"scale": v}), is_sync)
 	_cp_drink = UiWidgets.color_row(c_prop["body"], "飲み物の色", Color("#a85a12"), func(col: Color):
 		if _win.controller != null:
-			_win.controller.set_prop_options({"drink_color": "#" + col.to_html(false)}), is_sync)
+			_win.controller.set_prop_options({"drink_color": "#" + col.to_html(col.a < 0.999)}), is_sync, true)
 	_cp_pad = UiWidgets.color_row(c_prop["body"], "コントローラーの色", Color("#2b2e35"), func(col: Color):
 		if _win.controller != null:
 			_win.controller.set_prop_options({"pad_color": "#" + col.to_html(false)}), is_sync)

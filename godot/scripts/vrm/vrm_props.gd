@@ -14,13 +14,14 @@ extends RefCounted
 
 const PROPS := {
 	"mic": {"name": "マイク", "scene": "res://assets/props/mic.glb", "kind": "single", "grip": "cylinder", "r": 0.019, "gy": 0.0,
-		"curl": 1.25, "thumb": [0.55, 0.55, 0.45], "aim": "mouth"},
+		"curl": 1.25, "thumb": [0.55, 0.55, 0.45], "aim": "mouth", "wrap": "couple",
+		"palm_at": Vector2(0.85, 0.16)},
 	"phone": {"name": "スマホ (片手)", "scene": "res://assets/props/phone.glb", "kind": "single", "grip": "phone",
 		"curl": 1.0, "curl_j": [0.0, 0.55, 0.45], "thumb": [0.1, 0.1, 0.05], "aim": "eyes",
 		"thumb_target": {"left": Vector2(-0.012, 0.0), "right": Vector2(0.012, 0.0)}},
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
 		"curl": 0.75, "thumb": [0.45, 0.7, 0.6], "thumb_yaw": 0.25,
-		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}},
+		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}, "slide": Vector3(1, 0, 0)},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 0.9, "thumb": [0.35, 0.3, 0.25], "thumb_yaw": 1.2,
 		"thumb_target": {"left": Vector2(-0.040, 0.004), "right": Vector2(0.030, -0.006)}},
@@ -221,7 +222,13 @@ func _update_look() -> void:
 					out.albedo_color = Color(pad_color.r * mul, pad_color.g * mul, pad_color.b * mul, 1.0)
 				"glass_drink", "coffee_hole":
 					out = src.duplicate() as BaseMaterial3D
-					out.albedo_color = Color(drink_color.r, drink_color.g, drink_color.b, 1.0)
+					out.albedo_color = drink_color
+					if drink_color.a < 0.999:
+						# 半透明・透明の飲み物。コップの壁より先に描いて、壁越しに透けて見えるようにする
+						out.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						out.render_priority = -1
+					else:
+						out.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 				"phone_screen":
 					var tex := _phone_texture(landscape)
 					if tex != null:
@@ -506,6 +513,9 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 		P = _smooth_transform("single", P, dt, 16.0)
 	else:
 		P = _default_single(def, side, ctx)
+		if aim == "upright":
+			# 胸や服が大きいモデルでも、飲み物を体の前の面より前に置く
+			P.origin = _in_front_of_body(runtime, humanoid, ctx, P.origin, float(def.get("r", 0.035)) * get_scale() + 0.03, 0.07)
 		if _action == "drink":
 			var s := _drink_curve(_action_t)
 			var top := float(def.get("top", 0.07)) * get_scale()
@@ -549,7 +559,7 @@ const DRINK_TILT_FAR := 0.35   # 飲み口と口がこれより離れている�
 const DRINK_TILT_NEAR := 0.05  # ここまで近づくと、いちばん傾く
 const DRINK_TILT_MAX := 65.0   # いちばん傾いたときの、縦からの角度 (度)
 const DRINK_MIN_ABOVE_HIPS := 0.10  # 飲み物を下げられるいちばん下 (腰の骨からの高さ)
-const PAD_MIN_ABOVE_HIPS := 0.12    # コントローラーを下げられるいちばん下 (腰の骨からの高さ)
+const PAD_MIN_ABOVE_HIPS := 0.12    # コントローラー・横持ちのスマホを下げられるいちばん下 (腰の骨からの高さ)
 
 
 func _constrain(P: Transform3D, pivot: Vector3, aim: String, def: Dictionary, ctx: Dictionary, amount: float) -> Transform3D:
@@ -634,10 +644,10 @@ func _apply_two(runtime: Node3D, humanoid, composed: Dictionary, dt: float, trac
 		var tilt_down := 0.10 if str(def.grip) == "pad" else -0.03
 		center = (ctx.chest as Vector3) + fwd * (0.31 * k) - up * (tilt_down * k)
 		x_axis = right_dir
-	if str(def.grip) == "pad" and humanoid.has_bone("hips"):
-		# コントローラーは、手を下ろしても腰より上・体の前に残す (足や服に埋まらない)
+	if humanoid.has_bone("hips"):
+		# コントローラー・横持ちのスマホは、手を下ろしても腰より上・体の前に残す (足や服に埋まらない)
 		center.y = maxf(center.y, _pos(humanoid, root_inv, "hips").y + PAD_MIN_ABOVE_HIPS * k)
-		center = _in_front_of_body(runtime, humanoid, ctx, center, 0.07 * get_scale(), 0.06)
+		center = _in_front_of_body(runtime, humanoid, ctx, center, (0.07 if str(def.grip) == "pad" else 0.05) * get_scale(), 0.06)
 	var to_eyes := (eyes - center).normalized()
 	var B := _basis_xz(x_axis, to_eyes)
 	var mid := ((gl.g as Vector3) + (gr.g as Vector3)) * 0.5
@@ -803,8 +813,8 @@ func _apply_stand(runtime: Node3D, humanoid, composed: Dictionary, dt: float, tr
 
 const BOOM_POP := 0.082     # マイクの真ん中から、ポップガードの前の面まで (大きさ 1 のとき)
 const BOOM_GAP := 0.12      # 口の点から、ポップガードまで (口の点は顔の 3〜4cm 内側)
-const BOOM_DOWN := 18.0     # マイクを口より下に置く角度 (度)。顔が隠れにくいように
-const BOOM_TILT := 40.0     # マイクを傾ける角度 (度)。口へ向けたとき上が顔から離れる 18° を打ち消し、上を顔の側へ 22° ほど傾ける。下の受けとケーブルが胸から離れる
+const BOOM_TILT := 20.0     # マイクを傾ける角度 (度)。上を顔の側へ、下の受けとケーブルを胸から離す
+const BOOM_BASE_SCALE := 0.74  # 大きさ 1 のときの、作ったモデルに対する倍率 (ふつうの人の顔に合う大きさ)
 const BOOM_SIDE := 10.0     # アームの側へずらす角度 (度)
 const BOOM_MOUNT := Vector3(0, -0.20, 0)  # マイクの中での、アームの先の位置
 const BOOM_ARM1 := 0.46    # クランプ側の腕の長さ (大きさ 1 のとき)
@@ -924,7 +934,7 @@ func _apply_boom(dt: float, ctx: Dictionary, runtime: Node3D = null, humanoid = 
 	if _node == null:
 		return
 	var k: float = ctx.k
-	var sc := get_scale()
+	var sc := get_scale() * BOOM_BASE_SCALE
 	# 口の位置はなめらかに追う (頭の小さな揺れでマイクが揺れないように)
 	var mouth_now: Vector3 = ctx.mouth
 	if _boom_mouth == Vector3.INF:
@@ -935,15 +945,16 @@ func _apply_boom(dt: float, ctx: Dictionary, runtime: Node3D = null, humanoid = 
 	var fwd := Vector3((ctx.fwd as Vector3).x, 0.0, (ctx.fwd as Vector3).z)
 	fwd = fwd.normalized() if fwd.length_squared() > 1e-4 else Vector3(0, 0, 1)
 	var side_v := Vector3.UP.cross(fwd).normalized() * (1.0 if hand == "left" else -1.0)
-	# 口から見たマイクの向き: 前から少し下・アームの側へ
-	var dn := deg_to_rad(BOOM_DOWN)
+	# 口から見たマイクの向き: 前から少しアームの側へ (高さは口に合わせる)
 	var sd := deg_to_rad(BOOM_SIDE)
-	var dir := (fwd * cos(dn) * cos(sd) + side_v * cos(dn) * sin(sd) - Vector3.UP * sin(dn)).normalized()
+	var dir := (fwd * cos(sd) + side_v * sin(sd)).normalized()
 	var mic_p := mouth + dir * (BOOM_GAP * k + BOOM_POP * sc)
 	# マイクの前 (+Z) を口へ、上 (+Y) をだいたい上へ
 	var mic_b := Basis.looking_at(dir, Vector3.UP)
 	# マイク全体を、上を顔の側へ・下 (受けとケーブル) を体から離す向きに傾ける
 	mic_b = mic_b * Basis(Vector3.RIGHT, deg_to_rad(BOOM_TILT))
+	# 傾けて下がったポップガード (マイクの前の網) の真ん中を、口の高さに戻す
+	mic_p.y += mouth.y - (mic_p + mic_b * (Vector3(0, 0, BOOM_POP) * sc)).y
 	# マイクの胴・受け・アームの付け根が体 (胸・服) に刺さるなら、刺さらない所まで前へ出す
 	if humanoid != null and humanoid.skeleton != null:
 		_ensure_front(runtime, humanoid)
@@ -1159,7 +1170,88 @@ func _hand_shape(runtime: Node3D, humanoid, side: String) -> Dictionary:
 			continue
 		var base: Vector3 = xf * skel.get_bone_global_rest(humanoid.get_bone_idx(names[0])).origin - wr
 		chains[fn] = {"names": names, "base": base, "offs": offs}
-	return {"L": L, "palm": Vector3(_sgn(side) * 0.55 * L, -0.24 * L, 0.0), "thick": 0.10 * L, "chains": chains}
+	var tthick: Array = [0.10 * L, 0.10 * L, 0.10 * L]
+	for fn in chains:
+		var th: Array = _chain_thickness(humanoid, chains[fn].names, 0.10 * L)
+		if fn == "Thumb":
+			tthick = th
+		else:
+			# 指を面に沿わせるときの太さ: 中と先の骨の太い方 (爪の先までの厚み)
+			chains[fn]["thick"] = maxf(float(th[1]), float(th[2]))
+	return {"L": L, "palm": Vector3(_sgn(side) * 0.55 * L, -0.24 * L, 0.0), "thick": 0.10 * L, "thumb_thick": tthick, "chains": chains}
+
+
+## 指 1 本の 3 つの骨の太さ (骨の線から皮膚まで)。モデルの頂点から測る。測れなければ dflt
+func _chain_thickness(humanoid, names: Array, dflt: float) -> Array:
+	var skel: Skeleton3D = humanoid.skeleton
+	var idx := []
+	var seg := []
+	for n in names:
+		idx.append(humanoid.get_bone_idx(n))
+	if -1 in idx:
+		return [dflt, dflt, dflt]
+	var ends := []
+	for i in 3:
+		ends.append(skel.get_bone_global_rest(idx[i]).origin)
+	var tip: Vector3 = (ends[2] as Vector3) + ((ends[2] as Vector3) - (ends[1] as Vector3)) * 0.9
+	seg = [[ends[0], ends[1]], [ends[1], ends[2]], [ends[2], tip]]
+	var dists := [[], [], []]
+	var sinv := skel.global_transform.affine_inverse()
+	for mi in skel.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or m.skin == null:
+			continue
+		var bseg := PackedInt32Array()
+		var any := false
+		for bi in m.skin.get_bind_count():
+			var bb := m.skin.get_bind_bone(bi)
+			if bb < 0:
+				bb = skel.find_bone(m.skin.get_bind_name(bi))
+			var si2: int = idx.find(bb)
+			bseg.append(si2)
+			any = any or si2 >= 0
+		if not any:
+			continue
+		var mx := sinv * m.global_transform
+		for si in m.mesh.get_surface_count():
+			var arr := m.mesh.surface_get_arrays(si)
+			var verts = arr[Mesh.ARRAY_VERTEX]
+			var bones = arr[Mesh.ARRAY_BONES]
+			var wts = arr[Mesh.ARRAY_WEIGHTS]
+			if verts == null or bones == null or wts == null or (verts as PackedVector3Array).is_empty():
+				continue
+			var nv: int = (verts as PackedVector3Array).size()
+			var per: int = (wts as PackedFloat32Array).size() / nv
+			if per <= 0:
+				continue
+			for vi in nv:
+				var best := -1
+				var bw := 0.0
+				for k in per:
+					var w: float = wts[vi * per + k]
+					var bi: int = bones[vi * per + k]
+					if w > bw and bi >= 0 and bi < bseg.size():
+						bw = w
+						best = bseg[bi]
+				if best < 0 or bw < 0.5:
+					continue
+				var v: Vector3 = mx * (verts[vi] as Vector3)
+				var a: Vector3 = seg[best][0]
+				var ab: Vector3 = (seg[best][1] as Vector3) - a
+				var t := clampf((v - a).dot(ab) / maxf(ab.length_squared(), 1e-10), 0.0, 1.0)
+				if t <= 0.0 or t >= 1.0:
+					continue   # 骨の横の所だけ (端は関節のふくらみ・爪の先)
+				(dists[best] as Array).append(v.distance_to(a + ab * t))
+	var out := []
+	for i in 3:
+		var ds: Array = dists[i]
+		if ds.size() < 6:
+			out.append(dflt)
+			continue
+		ds.sort()
+		# 骨の線から皮膚までの、太い側 (腹の側) の厚み
+		out.append(clampf(float(ds[int(ds.size() * 0.85)]), dflt * 0.7, dflt * 2.0))
+	return out
 
 
 ## 親指の曲げの軸: 親指の骨の向きと手のひらの向きから (この軸で + に回すと、指先が手のひらの側へ動く)
@@ -1238,6 +1330,11 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 	if _grip_cache.has(ck):
 		return _grip_cache[ck]
 	var hs := _hand_shape(runtime, humanoid, side)
+	if def.has("palm_at"):
+		# 握る所: 手首から指の付け根へ向かう長さの割合と、骨の線から手のひらの皮膚までの深さ (どちらも手の長さ L の割合)
+		var pa: Vector2 = def.palm_at
+		hs.palm = Vector3(_sgn(side) * pa.x * float(hs.L), -pa.y * float(hs.L), 0.0)
+	hs["skin"] = _hand_skin(runtime, humanoid, side)
 	var P := _prop_from_hand(Vector3.ZERO, Quaternion.IDENTITY, grip, hs.palm)
 	var out := {"hp": P, "fq": {}}
 	if not sdf_local.is_valid() or not (hs.chains as Dictionary).has("Thumb"):
@@ -1254,6 +1351,18 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 		var gthick: float = hs.thick
 		var goal_fn := func(p: Vector3) -> float: return _goal_dist(goal, (st.inv as Transform3D) * p, gthick)
 		thumb = _solve_thumb(hs, def, side, sdf, goal_fn, thumb, fingers)
+		if def.has("slide") and it < 5 and _skin_inside(hs, thumb, sdf) > 0.0:
+			# 薄い板の端が手 (手のひらと親指の付け根の間) を貫く: 手の皮膚が板から出るまで、板を手から外へ滑らせる
+			var sdir: Vector3 = P.basis * ((def.slide as Vector3) * _sgn(side))
+			var moved := 0.0
+			while moved < 0.04:
+				moved += 0.002
+				st.inv = Transform3D(P.basis, P.origin + sdir * moved).affine_inverse()
+				if _skin_inside(hs, thumb, sdf) <= 0.0:
+					break
+			P.origin += sdir * moved
+			st.inv = P.affine_inverse()
+			continue
 		if it == 5:
 			break
 		var push := _grip_push(hs, side, fingers, thumb, sdf)
@@ -1291,7 +1400,11 @@ func _wrap_fingers(hs: Dictionary, def: Dictionary, side: String, sdf: Callable)
 		var m: float = CURL_MULT[fn]
 		var pre := [Quaternion(Vector3.UP, f * float(SPREAD[fn])), Quaternion.IDENTITY, Quaternion.IDENTITY]
 		var dflt := [a * float(cj[0]) * m, a * float(cj[1]) * m, a * float(cj[2]) * m]
-		out[fn] = _wrap_chain(Quaternion.IDENTITY, ch.base, ch.offs, pre, Vector3(0, 0, 1), -f, dflt, WRAP_RANGE, sdf, hs.thick)
+		var fth: float = float(ch.get("thick", hs.thick))
+		if str(def.get("wrap", "")) == "couple":
+			out[fn] = _close_chain(Quaternion.IDENTITY, ch.base, ch.offs, pre, Vector3(0, 0, 1), -f, dflt, WRAP_RANGE, sdf, fth)
+		else:
+			out[fn] = _wrap_chain(Quaternion.IDENTITY, ch.base, ch.offs, pre, Vector3(0, 0, 1), -f, dflt, WRAP_RANGE, sdf, fth)
 	return out
 
 
@@ -1328,13 +1441,14 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var axis := _thumb_axis(offs, side)
 	var th: Array = def.get("thumb", [0.4, 0.4, 0.3])
 	var thick: float = hs.thick
+	var tth: Array = hs.get("thumb_thick", [thick, thick, thick])
 	var fdir := Vector3(_sgn(side), 0, 0)
 	var ranges := [[0.0, 0.0], THUMB_RANGE[1], THUMB_RANGE[2]]
 	var dflt := [0.0, float(th[1]), float(th[2])]
 	var eval := func(v: Vector3) -> Array:
 		var root := _thumb_root(side, d, axis, v)
 		var pre := [root, Quaternion.IDENTITY, Quaternion.IDENTITY]
-		var angs := _wrap_chain(Quaternion.IDENTITY, p0, offs, pre, axis, 1.0, dflt, ranges, sdf, thick)
+		var angs := _wrap_chain(Quaternion.IDENTITY, p0, offs, pre, axis, 1.0, dflt, ranges, sdf, (float(tth[1]) + float(tth[2])) * 0.5)
 		var r := Quaternion.IDENTITY
 		var p := p0
 		var c := 0.0
@@ -1342,9 +1456,10 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			r = r * (pre[i] as Quaternion) * Quaternion(axis, float(angs[i]))
 			var q: Vector3 = p + r * (offs[i] as Vector3)
 			for pt in [p.lerp(q, 0.5), q]:
-				var lack := thick * 0.85 - float(sdf.call(pt))
+				# 親指の太さはモデルの頂点から測ったもの (他の指より太い)
+				var lack := float(tth[i]) - float(sdf.call(pt))
 				if lack > 0.0:
-					c += lack * 40.0
+					c += lack * 120.0
 			p = q
 		# 親指の付け根は手首の側へは向かない (人差し指の側か、それと直角まで)
 		var dm := root * d
@@ -1408,6 +1523,15 @@ func _grip_push(hs: Dictionary, side: String, fingers: Dictionary, thumb: Dictio
 		pts.append([t0, thick * 0.8])
 		pts.append([t0.lerp(t1, 0.5), thick * 0.8])
 		pts.append([t1, thick * 0.8])
+	# 手の皮膚 (手のひら・手の甲・縁・親指の付け根のふくらみ): モデルの面から
+	var has_t: bool = (hs.chains as Dictionary).has("Thumb") and thumb.has("root")
+	var tb: Vector3 = (hs.chains.Thumb as Dictionary).base if has_t else Vector3.ZERO
+	var tq: Quaternion = thumb.root if has_t else Quaternion.IDENTITY
+	for e in hs.get("skin", []):
+		var v: Vector3 = e[0]
+		var wt: float = float(e[1]) if has_t else 0.0
+		# 親指の付け根の骨の重みの分だけ、親指と一緒に回す
+		pts.append([v.lerp(tb + tq * (v - tb), wt), 0.0015])
 	var push := Vector3.ZERO
 	for _it in 8:
 		var worst := 0.0
@@ -1427,6 +1551,113 @@ func _grip_push(hs: Dictionary, side: String, fingers: Dictionary, thumb: Dictio
 			break
 		push += dir * worst
 	return push.limit_length(0.05)
+
+
+var _skin_cache := {}
+
+
+## 手の皮膚の点が小物に入っている深さの合計 (親指の付け根の分は親指の向きで動かす)
+static func _skin_inside(hs: Dictionary, thumb: Dictionary, sdf: Callable) -> float:
+	var has_t: bool = (hs.chains as Dictionary).has("Thumb") and thumb.has("root")
+	var tb: Vector3 = (hs.chains.Thumb as Dictionary).base if has_t else Vector3.ZERO
+	var tq: Quaternion = thumb.root if has_t else Quaternion.IDENTITY
+	var sum := 0.0
+	for e in hs.get("skin", []):
+		var v: Vector3 = e[0]
+		var d := float(sdf.call(v.lerp(tb + tq * (v - tb), float(e[1]) if has_t else 0.0)))
+		if d < -0.0005:
+			sum -= d
+	return sum
+
+
+## 手の皮膚の点 (立った姿勢。手首を原点に、モデルの軸で)。手の骨と親指の付け根の骨 (親指の付け根のふくらみ・
+## 親指と人差し指の間) で動く所。[点, 親指の付け根の骨の重み] の並び。頂点だけでなく面の辺の上も取る
+## (薄い板が頂点の間を抜けないように)。4mm の升ごとに 1 点に間引く
+func _hand_skin(runtime: Node3D, humanoid, side: String) -> Array:
+	var skel: Skeleton3D = humanoid.skeleton
+	var key := "%d|%s" % [skel.get_instance_id(), side]
+	if _skin_cache.has(key):
+		return _skin_cache[key]
+	var out := []
+	var hand_i: int = humanoid.get_bone_idx(side + "Hand")
+	var th_i: int = humanoid.get_bone_idx(side + "ThumbMetacarpal")
+	if hand_i < 0:
+		_skin_cache[key] = out
+		return out
+	var inv := runtime.global_transform.affine_inverse()
+	var wr: Vector3 = inv * (skel.global_transform * skel.get_bone_global_rest(hand_i).origin)
+	var seen := {}
+	for mi in skel.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		if m.mesh == null or m.skin == null:
+			continue
+		var bkind := PackedByteArray()   # 0: ほか / 1: 手 / 2: 親指の付け根
+		bkind.resize(m.skin.get_bind_count())
+		var any := false
+		for bi in m.skin.get_bind_count():
+			var bb := m.skin.get_bind_bone(bi)
+			if bb < 0:
+				bb = skel.find_bone(m.skin.get_bind_name(bi))
+			bkind[bi] = 1 if bb == hand_i else (2 if bb == th_i and th_i >= 0 else 0)
+			any = any or bkind[bi] != 0
+		if not any:
+			continue
+		var xf: Transform3D = inv * m.global_transform
+		for si in m.mesh.get_surface_count():
+			var arr := m.mesh.surface_get_arrays(si)
+			var verts = arr[Mesh.ARRAY_VERTEX]
+			var bones = arr[Mesh.ARRAY_BONES]
+			var wts = arr[Mesh.ARRAY_WEIGHTS]
+			if verts == null or bones == null or wts == null or (verts as PackedVector3Array).is_empty():
+				continue
+			var nv: int = (verts as PackedVector3Array).size()
+			var per: int = (wts as PackedFloat32Array).size() / nv
+			if per <= 0:
+				continue
+			var kind := PackedFloat32Array()   # 親指の付け根の重みの割合 (-1: 手にも親指の付け根にも付いていない)
+			kind.resize(nv)
+			var pos := PackedVector3Array()
+			pos.resize(nv)
+			for vi in nv:
+				var w1 := 0.0
+				var w2 := 0.0
+				for k in per:
+					var bi: int = bones[vi * per + k]
+					if bi >= 0 and bi < bkind.size():
+						if bkind[bi] == 1:
+							w1 += float(wts[vi * per + k])
+						elif bkind[bi] == 2:
+							w2 += float(wts[vi * per + k])
+				kind[vi] = w2 / (w1 + w2) if w1 + w2 >= 0.7 else -1.0
+				pos[vi] = xf * (verts[vi] as Vector3) - wr
+			var cand := []
+			for vi in nv:
+				if kind[vi] >= 0.0:
+					cand.append([pos[vi], kind[vi]])
+			var ind = arr[Mesh.ARRAY_INDEX]
+			if ind != null:
+				for ti in range(0, (ind as PackedInt32Array).size() - 2, 3):
+					for e in 3:
+						var ia: int = ind[ti + e]
+						var ib: int = ind[ti + (e + 1) % 3]
+						if kind[ia] < 0.0 or kind[ib] < 0.0:
+							continue
+						var pa: Vector3 = pos[ia]
+						var pb: Vector3 = pos[ib]
+						var n := int(ceil(pa.distance_to(pb) / 0.004))
+						for j in range(1, n):
+							cand.append([pa.lerp(pb, float(j) / n), lerpf(kind[ia], kind[ib], float(j) / n)])
+			for c in cand:
+				var p: Vector3 = c[0]
+				if p.length() > 0.16:
+					continue
+				var cell := Vector3i(floori(p.x / 0.004), floori(p.y / 0.004), floori(p.z / 0.004))
+				if seen.has(cell):
+					continue
+				seen[cell] = true
+				out.append([p, float(c[1])])
+	_skin_cache[key] = out
+	return out
 
 
 ## 小物の形がないときの、決まった角度の握り
@@ -1566,6 +1797,66 @@ static func _wrap_chain(q_hand: Quaternion, p0: Vector3, offs: Array, pre: Array
 			x2 = nx
 		# 触れたらそこで止め、触れなければ握りの形まで曲げる
 		angs[j] = ok if hit else dflt
+	return angs
+
+
+## 指 1 本を、3 つの関節を一緒に (握りの形 shape の比で) 曲げて閉じる。ある骨が面に触れたら、
+## その骨より付け根の関節はそこで止め、先の関節だけ曲げ続ける。指の腹が付け根から順に面に沿う
+## (付け根から一つずつ触れるまで曲げると、まっすぐな指がてこのように倒れ、付け根だけ曲がって先が伸びる)
+static func _close_chain(q_hand: Quaternion, p0: Vector3, offs: Array, pre: Array, axis: Vector3, sgn: float,
+		shape: Array, ranges: Array, sdf: Callable, thick: float) -> Array:
+	var angs := [float(ranges[0][0]), float(ranges[1][0]), float(ranges[2][0])]
+	for j in 3:
+		angs[j] = clampf(0.0, float(ranges[j][0]), float(ranges[j][1]))
+	for j in 3:
+		if _chain_gap(q_hand, p0, offs, pre, axis, sgn, angs, j, sdf, thick, true) < 0.0:
+			# 伸ばしたままで面に掛かる: 付け根から順の決め方にまかせる
+			return _wrap_chain(q_hand, p0, offs, pre, axis, sgn, shape, ranges, sdf, thick)
+	var rate := []
+	var total := 0.0
+	for j in 3:
+		rate.append(maxf(0.05, float(shape[j])))
+		total += float(rate[j])
+	var free := 0           # この番号から先の関節が、まだ動く
+	var t := 0.0
+	var dt := 0.05 / maxf(total / 3.0, 0.05)
+	var t_max := 1.0
+	while free < 3 and t < t_max - 1e-5:
+		var nt := minf(t + dt, t_max)
+		var prev := angs.duplicate()
+		var moved := false
+		for j in range(free, 3):
+			var na := clampf(float(rate[j]) * nt, float(ranges[j][0]), float(ranges[j][1]))
+			if na != float(angs[j]):
+				moved = true
+			angs[j] = na
+		if not moved:
+			break
+		var hit := -1
+		for k in range(free, 3):
+			if _chain_gap(q_hand, p0, offs, pre, axis, sgn, angs, k, sdf, thick, true) < 0.0:
+				hit = k
+				break
+		if hit < 0:
+			t = nt
+			continue
+		# 触れた: この一歩の中で、触れる直前まで詰める
+		var lo_t := t
+		var hi_t := nt
+		for _i in 5:
+			var mid := (lo_t + hi_t) * 0.5
+			for j in range(free, 3):
+				angs[j] = clampf(float(rate[j]) * mid, float(ranges[j][0]), float(ranges[j][1]))
+			if _chain_gap(q_hand, p0, offs, pre, axis, sgn, angs, hit, sdf, thick, true) < 0.0:
+				hi_t = mid
+			else:
+				lo_t = mid
+		for j in range(free, 3):
+			angs[j] = clampf(float(rate[j]) * lo_t, float(ranges[j][0]), float(ranges[j][1])) if lo_t > t else float(prev[j])
+		t = lo_t
+		free = hit + 1
+		# 一度触れたら、残りの関節は握りの形を越えても、触れるか曲げきるまで曲げる (面に沿わせる)
+		t_max = 3.0
 	return angs
 
 

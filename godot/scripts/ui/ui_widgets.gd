@@ -208,12 +208,13 @@ static func color_row(
 	label_text: String,
 	def_col: Color,
 	cb: Callable,
-	is_syncing: Callable
+	is_syncing: Callable,
+	alpha: bool = false
 ) -> ColorPickerButton:
 	var hb := labeled_row(parent, label_text)
 	var btn := ColorPickerButton.new()
 	btn.color = def_col
-	btn.edit_alpha = false
+	btn.edit_alpha = alpha
 	btn.custom_minimum_size = Vector2(96, 28)
 	btn.color_changed.connect(func(c: Color):
 		if not bool(is_syncing.call()):

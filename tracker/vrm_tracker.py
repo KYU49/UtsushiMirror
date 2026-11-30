@@ -276,11 +276,35 @@ def save_json(path: str, d: dict) -> None:
         log(f"[tracker] 保存できません: {path}: {e}")
 
 
+def _rect_on_screen(rect: tuple[int, int, int, int]) -> bool:
+    """窓がどこかの画面に十分に乗るか (前回の画面が外されたときに見えない所へ出さない)。Windows 以外は確かめない"""
+    if platform.system() != "Windows":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        x, y, w, h = rect
+        # 題の帯 (つかんで動かす所) の辺りがどこかの画面に入っていれば良い
+        r = wintypes.RECT(x + 20, y - 20, x + min(w, 200), y + 20)
+        return bool(ctypes.windll.user32.MonitorFromRect(ctypes.byref(r), 0))  # 0 = MONITOR_DEFAULTTONULL
+    except (OSError, AttributeError, ValueError):
+        return True
+
+
+def parse_rect(text: str) -> tuple[int, int, int, int] | None:
+    try:
+        v = [int(round(float(t))) for t in str(text).split(",")]
+    except ValueError:
+        return None
+    return (v[0], v[1], v[2], v[3]) if len(v) == 4 else None
+
+
 # ---------------------------------------------------------------------------
 # ワイヤー描画 (カメラ画像は使わない。黒いキャンバスに点と線だけ)
 # ---------------------------------------------------------------------------
 class WireView:
-    def __init__(self, aspect: float, mirror: bool, width: int = 640, window: bool = True) -> None:
+    def __init__(self, aspect: float, mirror: bool, width: int = 640, window: bool = True,
+                 rect: tuple[int, int, int, int] | None = None) -> None:
         self.w = width
         self.h = int(width / aspect) // 2 * 2
         self.k = width / 640  # 線の太さの倍率
@@ -301,7 +325,37 @@ class WireView:
         for y in range(0, self.h, 40):
             cv2.line(self._bg, (0, y), (self.w, y), (30, 26, 23), 1)
         cv2.namedWindow(WIN_TITLE, cv2.WINDOW_NORMAL)
-        cv2.resizeWindow(WIN_TITLE, self.w, self.h)
+        if rect is not None and rect[2] >= 80 and rect[3] >= 60 and _rect_on_screen(rect):
+            self._place(rect)
+        else:
+            cv2.resizeWindow(WIN_TITLE, self.w, self.h)
+
+    def _place(self, rect: tuple[int, int, int, int]) -> None:
+        """前回の窓の位置と大きさに戻す。rect は絵の部分 (枠・題の帯を除く) の画面上の x, y, 幅, 高さ。
+        moveWindow は枠の左上を動かすので、一度置いてから枠の分だけずらし直す"""
+        x, y, w, h = rect
+        cv2.resizeWindow(WIN_TITLE, w, h)
+        cv2.imshow(WIN_TITLE, self._bg)
+        cv2.moveWindow(WIN_TITLE, x, y)
+        cv2.waitKey(1)
+        try:
+            gx, gy, _gw, _gh = cv2.getWindowImageRect(WIN_TITLE)
+        except cv2.error:
+            return
+        if (gx, gy) != (x, y) and abs(gx - x) < 100 and abs(gy - y) < 100:
+            cv2.moveWindow(WIN_TITLE, 2 * x - gx, 2 * y - gy)
+            cv2.waitKey(1)
+
+    @staticmethod
+    def window_rect() -> list[int] | None:
+        """今の窓の絵の部分の画面上の [x, y, 幅, 高さ] (最小化中などは None)"""
+        try:
+            x, y, w, h = cv2.getWindowImageRect(WIN_TITLE)
+        except cv2.error:
+            return None
+        if w < 80 or h < 60 or x <= -10000 or y <= -10000:
+            return None
+        return [int(x), int(y), int(w), int(h)]
 
     def _pt(self, lm) -> tuple[int, int]:
         x = 1.0 - lm.x if self.mirror else lm.x
@@ -440,6 +494,7 @@ def main() -> int:
     ap.add_argument("--settings-file", default="", help="調整値 (SolverConfig のキー) の JSON")
     ap.add_argument("--calib-file", default="", help="キャリブレーション結果の保存先")
     ap.add_argument("--no-preview", action="store_true", help="ワイヤー表示ウィンドウを出さない")
+    ap.add_argument("--window-rect", default="", help="ワイヤー表示ウィンドウの絵の部分の x,y,幅,高さ (前回の位置)")
     ap.add_argument("--list-cameras", action="store_true")
     ap.add_argument("--max-frames", type=int, default=0, help="テスト用: 指定フレームで終了")
     args = ap.parse_args()
@@ -498,7 +553,7 @@ def main() -> int:
     solver = Solver(cfg, calib)
     sender = VmcSender(args.host, args.port)
     control = Control(args.control_port)
-    view = None if args.no_preview else WireView(fw / fh, cfg.mirror)
+    view = None if args.no_preview else WireView(fw / fh, cfg.mirror, rect=parse_rect(args.window_rect))
     dump = None  # 環境変数で常に書き出す分 (素材用)
     if os.environ.get("VRMTRACK_WIRE_OUT"):
         dump = WireDump(os.path.join(os.environ["VRMTRACK_WIRE_OUT"], time.strftime("wire_%Y%m%d_%H%M%S.mp4")), fw / fh, cfg.mirror)
@@ -573,6 +628,7 @@ def main() -> int:
                     "calibrated": solver.calib.done, "calibrated_at": solver.calib.time,
                     "calib_countdown": round(max(0.0, calib_at - now), 1) if calib_at else -1,
                     "calib_capturing": solver.capturing, "message": last_msg,
+                    "window": view.window_rect() if view is not None else None,
                 })
 
             frame, seq = grab.wait_latest(last_seq, timeout=0.05)

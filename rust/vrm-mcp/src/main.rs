@@ -497,7 +497,7 @@ fn tool_definitions() -> Value {
                     "prop": { "type": "string", "description": "Prop id, or empty string to remove." },
                     "hand": { "type": "string", "enum": ["right", "left"], "description": "Hand for one-hand props, or the side the arm comes from for boom_mic." },
                     "scale": { "type": "number", "description": "Size multiplier of the prop (0.3-3, default 1). Remembered per prop." },
-                    "drink_color": { "type": "string", "description": "Color of the drink in coffee / glass, e.g. \"#a85a12\"." },
+                    "drink_color": { "type": "string", "description": "Color of the drink in coffee / glass, e.g. \"#a85a12\". Add an alpha byte (#rrggbbaa) for a translucent or clear drink, e.g. \"#cfe8ff40\"." },
                     "pad_color": { "type": "string", "description": "Color of the game controller body, e.g. \"#2b2e35\"." },
                     "phone_image": { "type": "string", "description": "Absolute path of an image (png/jpg/webp/bmp) shown on the phone screen. Empty string restores the built-in screen. Cropped to fit; for phone2 the image's top is the screen's top when held sideways." },
                     "stand_auto": { "type": "boolean", "description": "stand_mic: put the microphone at the model's mouth height automatically (default true)." },
