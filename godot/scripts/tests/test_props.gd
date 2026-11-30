@@ -107,6 +107,14 @@ func _finish_job() -> void:
 			var upd: float = node.basis.y.normalized().dot(Vector3.UP)
 			print("  up dot %.3f" % upd)
 			_check("%s: 飲み口が上を向く" % job[0], upd > 0.97)
+		if str(job[1]) in ["can", "coffee", "glass"]:
+			# 親指の先の関節が、筒の外にある (筒の中へ沈まない)
+			var ginv: Transform3D = node.global_transform.affine_inverse()
+			var tl: Vector3 = ginv * vrm.humanoid.get_bone_world_transform(h + "ThumbDistal").origin
+			var rr := Vector2(tl.x, tl.z).length() * node.global_transform.basis.get_scale().x
+			var r0: float = float(props.PROPS[str(job[1])].r) * props.get_scale()
+			print("  thumb r %.4f / %.4f" % [rr, r0])
+			_check("%s: 親指が筒に沈まない" % job[0], rr > r0)
 		if str(job[4]) == "near":
 			var tilt := rad_to_deg(node.basis.y.normalized().angle_to(Vector3.UP))
 			print("  tilt %.1f" % tilt)
