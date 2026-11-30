@@ -22,11 +22,11 @@ const PROPS := {
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 1.05, "thumb": [0.35, 0.15, 0.15]},
 	"coffee": {"name": "コーヒー", "scene": "res://assets/props/coffee.glb", "kind": "single", "grip": "cylinder", "r": 0.038, "gy": -0.005,
-		"curl": 0.85, "curl_j": [0.95, 1.1, 0.45], "thumb": [0.12, 0.2, 0.25], "thumb_yaw": 0.45, "aim": "upright", "top": 0.076},
+		"curl": 0.85, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.076},
 	"can": {"name": "缶", "scene": "res://assets/props/can.glb", "kind": "single", "grip": "cylinder", "r": 0.033, "gy": -0.005,
-		"curl": 0.95, "curl_j": [0.95, 1.1, 0.45], "thumb": [0.12, 0.2, 0.25], "thumb_yaw": 0.45, "aim": "upright", "top": 0.064},
+		"curl": 0.95, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.064},
 	"glass": {"name": "コップ", "scene": "res://assets/props/glass.glb", "kind": "single", "grip": "cylinder", "r": 0.036, "gy": -0.008,
-		"curl": 0.9, "curl_j": [0.95, 1.1, 0.45], "thumb": [0.12, 0.2, 0.25], "thumb_yaw": 0.45, "aim": "upright", "top": 0.054},
+		"curl": 0.9, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.054},
 	"stand_mic": {"name": "スタンドマイク", "scene": "res://assets/props/stand_mic.glb", "kind": "stand",
 		"curl": 1.3, "thumb": [0.55, 0.55, 0.45]},
 }
@@ -829,7 +829,7 @@ func _apply_fingers(humanoid, composed: Dictionary, side: String, def: Dictionar
 			continue
 		var q2 := Quaternion(axis, float(th[i]))
 		if i == 0:
-			# 付け根を指の向きへ倒す (筒を持つとき、親指が上へ立たず、筒の手前を横に回る)
+			# 付け根を手のひらの面の中で回す。負の値で指と反対へ開き、筒を親指と他の指で向かい合って挟む
 			q2 = (Quaternion(Vector3.UP, f * float(def.get("thumb_yaw", 0.0))) * q2).normalized()
 		var cur2: Quaternion = composed.get(bname2, Quaternion.IDENTITY)
 		var out2 := cur2.slerp(q2, w).normalized()
