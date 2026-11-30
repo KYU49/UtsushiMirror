@@ -1043,6 +1043,14 @@ class Solver:
         trust_rate = self._dt / 0.45
         for side in ("left", "right"):
             if side not in assigned:
+                # 片手だけを顔の前へ上げると、姿勢推定がもう片方の手首まで同じ所 (見えている手の上) に置くことがある。
+                # その腕は見えている手に引っ張られた偽物なので動かさない (キャラの両手が顔へ寄るのを防ぐ)
+                other = "right" if side == "left" else "left"
+                if other in assigned and f"{side}UpperArm" in res.bones:
+                    if float(np.linalg.norm(wrist2d[side] - assigned[other][2])) < max_d * 0.8:
+                        for b in (f"{side}UpperArm", f"{side}LowerArm", f"__{side}LowerArmWorld"):
+                            res.bones.pop(b, None)
+                        self._pose_arm_vec.pop(side, None)
                 if f"{side}UpperArm" in res.bones and side in self._pose_arm_vec:
                     self._good_pose_vec[side] = (self._pose_arm_vec[side][0], self._pose_arm_vec[side][1], self._t_now)
                 self._est_w[side] = 0.0

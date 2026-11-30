@@ -582,6 +582,21 @@ r_gh = sv_gh.solve(pose_world=bw_none, pose_image=im_none,
 ok &= check("同ラベルの近接ゴースト手があっても右手のみに割り当てる",
             "rightHand" in r_gh.bones and "leftHand" not in r_gh.bones and "leftUpperArm" not in r_gh.bones)
 
+# 7b) 右手だけを顔の前へ上げ、姿勢推定が左の手首まで同じ所に置いても、左腕は顔へ寄せない
+sv_gw = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+im_gw = pose_with_face()
+im_gw[16] = L(x=0.47, y=0.28, z=0.0, visibility=1.0)
+im_gw[14] = L(x=0.40, y=0.45, z=0.0, visibility=1.0)
+im_gw[15] = L(x=0.49, y=0.29, z=0.0, visibility=0.9)
+im_gw[13] = L(x=0.60, y=0.50, z=0.0, visibility=0.9)
+h_gw = [L(x=0.47, y=0.28, z=0.0) for _ in range(21)]
+h_gw[9] = L(x=0.47, y=0.24, z=0.0)
+for i in range(3):
+    r_gw = sv_gw.solve(pose_world=body(True), pose_image=im_gw,
+                       hands=[(h_gw, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9))], t=i / 30.0)
+ok &= check("片手を顔へ上げたとき、見えている手に重なった反対の手首で反対の腕を動かさない",
+            "rightHand" in r_gw.bones and "leftUpperArm" not in r_gw.bones)
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))

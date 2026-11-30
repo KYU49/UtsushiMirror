@@ -278,6 +278,13 @@ func update(dt: float, lookat_expr_weights: Dictionary = {}, auto_blink_weight: 
 		elif MOUTH_SET.has(ename):
 			w *= mouth_mul
 		effective[ename] = clampf(w, 0.0, 1.0)
+	# 両目の blink と片目の blinkLeft/Right は別の形に結び付くことが多い (VRoid: Fcl_EYE_Close と Fcl_EYE_Close_L/R)。
+	# 自動のまばたきとトラッキングの片目ずつのまばたきが重なると足し算で閉じすぎるので、片目ごとの合計を 1 までにする
+	var both: float = float(effective.get("blink", 0.0))
+	if both > 0.0:
+		for one in ["blinkLeft", "blinkRight"]:
+			if effective.has(one):
+				effective[one] = minf(float(effective[one]), 1.0 - both)
 
 	# 4. Skip GPU/blend-shape writes when effective weights have not changed since last frame
 	var changed := not _applied_once or _prev_effective.size() != effective.size()

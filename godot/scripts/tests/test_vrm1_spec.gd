@@ -95,7 +95,7 @@ func _run_tests() -> void:
 	# 感情の表情が overrideBlink="none" (VRoid の書き出し) でも、その強さの分だけまばたきを弱める (まぶたが下がりすぎない)
 	var ex := VrmExpressions.new()
 	ex.setup({"extensions": {"VRMC_vrm": {"expressions": {"preset": {
-		"happy": {"overrideBlink": "none"}, "relaxed": {"overrideBlink": "block"}, "blink": {}, "aa": {}}}}}}, {}, [])
+		"happy": {"overrideBlink": "none"}, "relaxed": {"overrideBlink": "block"}, "blink": {}, "blinkLeft": {}, "blinkRight": {}, "aa": {}}}}}}, {}, [])
 	ex.set_weights({"happy": 0.5, "blink": 1.0}, 0.0, true)
 	var eff_h: float = float(ex.update(0.016)["effective"].get("blink", -1.0))
 	print("  happy=0.5(overrideBlink=none) + blink=1: blink effective=", eff_h)
@@ -116,5 +116,12 @@ func _run_tests() -> void:
 		push_error("non-emotion expression attenuated blink")
 		all_ok = false
 
+	# 自動のまばたき (blink) と片目ずつのまばたき (トラッキング) が重なっても、片目の閉じる量は合計 1 まで
+	ex.set_weights({"blinkLeft": 1.0, "blinkRight": 0.6}, 0.0, true)
+	var eff_b: Dictionary = ex.update(0.016, {}, 1.0)["effective"]
+	print("  blink=1 + blinkLeft=1: ", eff_b.get("blink"), " ", eff_b.get("blinkLeft"), " ", eff_b.get("blinkRight"))
+	if float(eff_b.get("blink", 0.0)) + float(eff_b.get("blinkLeft", 0.0)) > 1.001 or float(eff_b.get("blink", 0.0)) + float(eff_b.get("blinkRight", 0.0)) > 1.001:
+		push_error("blink and blinkLeft/Right add up past 1 (eyes close too far)")
+		all_ok = false
 	print("TEST_VRM1_SPEC_RESULT=", "PASS" if all_ok else "FAIL")
 	quit(0 if all_ok else 1)

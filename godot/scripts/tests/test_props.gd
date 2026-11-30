@@ -41,6 +41,10 @@ func _initialize() -> void:
 		["can_tracked", "can", "right", raised, ""],
 		["mic_tracked", "mic", "right", raised, ""],
 		# トラッキングの手でコップを口の近くへ: 口の方へ傾く
+		# トラッキングで腕を下ろしても、飲み物は腰より、コントローラーは膝より下へ行かない
+		["glass_low", "glass", "right", {"rightUpperArm": Vector3(0, 0, 80), "rightLowerArm": Vector3(0, 10, 0)}, "low"],
+		["controller_low", "controller", "right", {"rightUpperArm": Vector3(0, 0, 75), "rightLowerArm": Vector3(0, 50, 0),
+			"leftUpperArm": Vector3(0, 0, -75), "leftLowerArm": Vector3(0, -50, 0)}, "low"],
 		["glass_to_mouth", "glass", "right", {"rightUpperArm": Vector3(-35, 25, 55), "rightLowerArm": Vector3(0, 135, 0), "rightHand": Vector3.ZERO}, "near"],
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
@@ -105,7 +109,7 @@ func _finish_job() -> void:
 			var d := wr.distance_to(node.position)
 			print("  %s %s hand-prop %.3f" % [job[0], s, d])
 			_check("%s: %s の手と小物が近い" % [job[0], s], d < 0.16)
-		if str(job[1]) in ["can", "coffee", "glass"] and str(job[4]) == "":
+		if str(job[1]) in ["can", "coffee", "glass"] and str(job[4]) in ["", "low"]:
 			var upd: float = node.basis.y.normalized().dot(Vector3.UP)
 			print("  up dot %.3f" % upd)
 			_check("%s: 飲み口が上を向く" % job[0], upd > 0.97)
@@ -117,6 +121,38 @@ func _finish_job() -> void:
 			var r0: float = float(props.PROPS[str(job[1])].r) * props.get_scale()
 			print("  thumb r %.4f / %.4f" % [rr, r0])
 			_check("%s: 親指が筒に沈まない" % job[0], rr > r0)
+		if kind in ["single", "two"]:
+			# 指の関節と指先が、小物の面の外にある (めり込まない)
+			var sdf: Callable = props._node_sdf()
+			var worst := INF
+			var worst_at := ""
+			for s2 in hands:
+				for fn in ["Thumb", "Index", "Middle", "Ring", "Little"]:
+					var names := [s2 + "ThumbMetacarpal", s2 + "ThumbProximal", s2 + "ThumbDistal"] if fn == "Thumb" else [s2 + fn + "Proximal", s2 + fn + "Intermediate", s2 + fn + "Distal"]
+					var pts := []
+					for n in names:
+						pts.append(vrm.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform(n).origin)
+					pts.append(pts[2] + (pts[2] - pts[1]) * 0.8)
+					for i in range(1, 4):
+						for t in [0.5, 1.0]:
+							var dd := float(sdf.call((pts[i - 1] as Vector3).lerp(pts[i], t)))
+							if dd < worst:
+								worst = dd
+								worst_at = "%s%s%d" % [s2, fn, i]
+			print("  finger-surface min %.4f (%s)" % [worst, worst_at])
+			_check("%s: 指が小物にめり込まない" % job[0], worst > 0.002)
+		if str(job[4]) == "low":
+			var ri: Transform3D = vrm.global_transform.affine_inverse()
+			var k_c: float = props._context(vrm, vrm.humanoid, vrm.last_composed_bones).k
+			if str(job[1]) == "glass":
+				var hy: float = (ri * vrm.humanoid.get_bone_world_transform("hips").origin).y
+				print("  glass y %.3f hips %.3f" % [node.position.y, hy])
+				_check("%s: 飲み物は腰より下へ行かない" % job[0], node.position.y > hy + props.DRINK_MIN_ABOVE_HIPS * k_c - 0.01)
+			else:
+				var ky: float = (ri * vrm.humanoid.get_bone_world_transform("leftLowerLeg").origin).y
+				var cy: float = (node.transform * Vector3(0, -0.028, 0)).y
+				print("  pad y %.3f knee %.3f" % [cy, ky])
+				_check("%s: コントローラーは膝より下へ行かない" % job[0], cy > ky + props.PAD_MIN_ABOVE_KNEE * k_c - 0.03)
 		if str(job[4]) == "near":
 			var tilt := rad_to_deg(node.basis.y.normalized().angle_to(Vector3.UP))
 			print("  tilt %.1f" % tilt)
@@ -140,17 +176,19 @@ func _finish_job() -> void:
 			print("  boom mouth-pop %.3f mouth-mic %.3f" % [d_pop, d_mic])
 			_check("%s: ポップガードが顔に当たらない" % job[0], d_pop > 0.09)
 			_check("%s: マイクが口の近くにある" % job[0], d_mic < 0.25)
-			# 腕がつながっている: クランプ → 腕 1 → 関節 → 腕 2 → マイクの受け
+			# 腕がつながっている: 腕 1 → 関節 → 腕 2 → マイクの受け (机に留める金具は出さない)
 			var a1: Node3D = node.get_node("Prop/Arm1")
 			var a2: Node3D = node.get_node("Prop/Arm2")
 			var mount: Vector3 = mic_n.transform * props.BOOM_MOUNT
 			var gap1: float = (a1.transform * Vector3(0, 1, 0)).distance_to(a2.position)
 			var gap2: float = (a2.transform * Vector3(0, 1, 0)).distance_to(mount)
-			var gap0: float = a1.position.distance_to(node.get_node("Prop/Clamp").position)
-			print("  boom gaps %.4f %.4f %.4f" % [gap0, gap1, gap2])
-			_check("%s: アームがつながっている" % job[0], gap0 < 0.002 and gap1 < 0.002 and gap2 < 0.002)
+			print("  boom gaps %.4f %.4f" % [gap1, gap2])
+			_check("%s: アームがつながっている" % job[0], gap1 < 0.002 and gap2 < 0.002)
+			_check("%s: 留める金具は出さない" % job[0], not (node.get_node("Prop/Clamp") as Node3D).visible)
+			# 付け根は顔より手前 (アームが体の前を横切って顔や胸を隠さない)
+			_check("%s: アームの付け根が手前にある" % job[0], a1.position.z > (ctx_b.mouth as Vector3).z + 0.1)
 			# アームは「アームの側」から出る
-			var side_x: float = node.get_node("Prop/Clamp").position.x - (ctx_b.mouth as Vector3).x
+			var side_x: float = a1.position.x - (ctx_b.mouth as Vector3).x
 			_check("%s: アームが選んだ側から出る" % job[0], side_x < -0.1 if str(job[2]) == "right" else side_x > 0.1)
 			# 手は引っ張らない (腕の骨は小物の処理で上書きされない)
 			_check("%s: 手を使わない" % job[0], float(props._pole_w.right) == 0.0 and float(props._pole_w.left) == 0.0)
