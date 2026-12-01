@@ -2,11 +2,11 @@ extends RefCounted
 
 ## 画面効果 (ポストエフェクト) とモデルの陰影 (MToon の影) の調整を管理する。
 ##
-## 画面効果: メイン画面と出力ビューポートの最前面に全画面の ColorRect を 2 枚 (乗算・加算) 置き、
-##   shaders/post_effects_mul / _add.gdshader を掛ける (本体は post_effects.gdshaderinc)。
-##   2 枚に分けるのは透過を壊さないため (詳しくは gdshaderinc の冒頭)。
+## 画面効果: メイン画面と出力ビューポートの最前面に全画面の ColorRect を 3 枚 (通常ミックス・乗算・加算) 置き、
+##   shaders/post_effects_mix / _mul / _add.gdshader を掛ける (本体は post_effects.gdshaderinc)。
+##   通常は mix のみ表示し、透過時は背景の透過を壊さないよう mul + add の 2 枚に切り替える (詳しくは gdshaderinc の冒頭)。
 ##   プリセット = シェーダーの値の組み合わせ。細かい値を変えると style は "custom" になる。
-## モデルの陰影: 読み込んだ VRM の MToon マテリアルすべてに vv_* の値を入れる。
+## モデルの陰影: RenderingServer のグローバルシェーダーパラメータ vv_* 経由で全 MToon マテリアルへ一括反映する。
 
 const SHADER_MIX := preload("res://shaders/post_effects_mix.gdshader")
 const SHADER_MUL := preload("res://shaders/post_effects_mul.gdshader")

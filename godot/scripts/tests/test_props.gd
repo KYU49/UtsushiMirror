@@ -64,6 +64,10 @@ func _initialize() -> void:
 		# 胸や服が大きいモデル (体の前の面を 8cm 前へ): アーム付きマイクが体に刺さらない
 		["boom_big_chest", "boom_mic", "right", {}, "big_chest"],
 		["stand_manual", "stand_mic", "right", {}, "", {"stand_auto": false, "stand_height": 1.0, "scale": 1.3}],
+		["can_scale_08", "can", "right", {}, "", {"scale": 0.8}],
+		["can_scale_10", "can", "right", {}, "", {"scale": 1.0}],
+		["can_scale_12", "can", "right", {}, "", {"scale": 1.2}],
+		["stand_snap", "stand_mic", "right", {}, "stand_snap"],
 	]
 
 
@@ -80,6 +84,8 @@ func _process(_d: float) -> bool:
 		_wait -= 1
 		if str(_jobs[_i][4]) == "twist":
 			_twist_step(120 - _wait)
+		elif str(_jobs[_i][4]) == "stand_snap":
+			_stand_snap_step(130 - _wait)
 		if _wait == 0:
 			_finish_job()
 		return false
@@ -110,6 +116,8 @@ func _process(_d: float) -> bool:
 	_twist = {}
 	if str(job[4]) == "twist":
 		_wait = 120
+	elif str(job[4]) == "stand_snap":
+		_wait = 130
 	if str(job[4]) == "drink":
 		_wait = 140
 		_m.prop_action("drink")
@@ -219,6 +227,13 @@ func _finish_job() -> void:
 				var y_diff := absf(float(thumb_local_ys.left) - float(thumb_local_ys.right)) * node.global_transform.basis.get_scale().y
 				print("  two-hand thumb y diff %.4f" % y_diff)
 				_check("%s: 左右の親指の高さが大きくズレない" % job[0], y_diff < 0.035 * sc_g)
+			if str(job[1]) == "can":
+				_check("%s: 缶の親指が面に添う" % job[0], float(thumb_dists.get(h, 1.0)) < 0.022 * sc_g and max_thumb_cost < 0.15)
+		if str(job[0]) == "controller":
+			var mid_p: Vector3 = node.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform("rightMiddleIntermediate").origin
+			var rng_p: Vector3 = node.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform("rightRingIntermediate").origin
+			print("  controller lower grip y mid=%.4f ring=%.4f" % [mid_p.y, rng_p.y])
+			_check("controller: 中指・薬指がグリップ下寄りを握る", mid_p.y < -0.015 and rng_p.y < -0.015)
 		if str(job[4]) == "twist":
 			for s3 in _twist:
 				var e3: Dictionary = _twist[s3]
@@ -307,6 +322,80 @@ func _finish_job() -> void:
 	var img: Image = get_root().get_texture().get_image()
 	img.save_png(_out.path_join(str(job[0]) + ".png"))
 	_shots.append([str(job[0]), img])
+
+
+var _stand_snap := {}
+
+
+func _aim_arm(vrm, side: String, goal_local: Vector3) -> void:
+	var hum = vrm.humanoid
+	var skel: Skeleton3D = hum.skeleton
+	var xf: Transform3D = vrm.global_transform.affine_inverse() * skel.global_transform
+	var sh: Vector3 = xf * skel.get_bone_global_rest(hum.get_bone_idx(side + "UpperArm")).origin
+	var el: Vector3 = xf * skel.get_bone_global_rest(hum.get_bone_idx(side + "LowerArm")).origin
+	var wr: Vector3 = xf * skel.get_bone_global_rest(hum.get_bone_idx(side + "Hand")).origin
+	var lu := sh.distance_to(el)
+	var ll := el.distance_to(wr)
+	var dv := goal_local - sh
+	var dist := clampf(dv.length(), absf(lu - ll) + 0.02, (lu + ll) * 0.98)
+	var n := dv.normalized()
+	var sgn := 1.0 if side == "left" else -1.0
+	var pole := Vector3(sgn * 0.35, -0.85, -0.35).normalized()
+	var b := (pole - n * pole.dot(n)).normalized()
+	var cos_a := clampf((lu * lu + dist * dist - ll * ll) / (2.0 * lu * dist), -1.0, 1.0)
+	var sin_a := sqrt(maxf(0.0, 1.0 - cos_a * cos_a))
+	var new_el := sh + n * (cos_a * lu) + b * (sin_a * lu)
+	var new_wr := sh + n * dist
+	var dq_u: Quaternion = vrm.props._arc(el - sh, new_el - sh)
+	var dq_l: Quaternion = vrm.props._arc(wr - el, new_wr - new_el)
+	vrm.vmc_bone_overrides[side + "UpperArm"] = dq_u
+	vrm.vmc_bone_overrides[side + "LowerArm"] = (dq_u.inverse() * dq_l).normalized()
+	vrm.vmc_bone_overrides[side + "Hand"] = Quaternion.IDENTITY
+
+
+func _stand_snap_step(t: int) -> void:
+	var vrm = _m.current_vrm
+	var props = vrm.props
+	if props._node == null:
+		return
+	var head_n: Node3D = props._node.get_node_or_null("Prop/Head")
+	if head_n == null:
+		return
+	var ri: Transform3D = vrm.global_transform.affine_inverse()
+	var pivot: Vector3 = ri * head_n.global_transform.origin
+	var base: Vector3 = props._stand_base
+	var palm := func() -> Vector3:
+		var pl: Vector3 = props._palm_local(vrm.humanoid, ri, "right")
+		var wr: Vector3 = ri * vrm.humanoid.get_bone_world_transform("rightHand").origin
+		var q: Quaternion = props._chain_rot(vrm.humanoid, vrm.last_composed_bones, "rightHand")
+		return wr + Basis(q) * pl
+	if t == 25:
+		_stand_snap.clear()
+		_aim_arm(vrm, "right", Vector3(base.x - 0.08, pivot.y - 0.14, base.z - 0.06))
+	elif t == 60:
+		var p_hi: Vector3 = palm.call()
+		var h_hi := Vector2(p_hi.x - pivot.x, p_hi.z - pivot.z).length()
+		print("  stand_snap high mode=%s w=%.3f h_dist=%.4f y=%.3f" % [props._pole_mode.right, props._pole_w.right, h_hi, p_hi.y])
+		_check("stand_snap: 棒の上側にスナップする", str(props._pole_mode.right) == "pole" and float(props._pole_w.right) > 0.95 and h_hi < 0.04)
+		_stand_snap["hi_y"] = p_hi.y
+		_aim_arm(vrm, "right", Vector3(base.x - 0.08, pivot.y - 0.34, base.z - 0.06))
+	elif t == 95:
+		var p_lo: Vector3 = palm.call()
+		var h_lo := Vector2(p_lo.x - pivot.x, p_lo.z - pivot.z).length()
+		var dy := float(_stand_snap.get("hi_y", 0.0)) - p_lo.y
+		print("  stand_snap low mode=%s w=%.3f h_dist=%.4f y=%.3f dy=%.3f" % [props._pole_mode.right, props._pole_w.right, h_lo, p_lo.y, dy])
+		_check("stand_snap: 棒に横スナップしたまま上下に動く", str(props._pole_mode.right) == "pole" and float(props._pole_w.right) > 0.95 and h_lo < 0.04 and dy > 0.08)
+		var head_w: Vector3 = ri * (head_n.global_transform * Vector3(0, props.STAND_MIC_GRIP_Y, 0))
+		_aim_arm(vrm, "right", head_w + Vector3(-0.07, 0.0, -0.05))
+	elif t == 130:
+		var head_w2: Vector3 = ri * (head_n.global_transform * Vector3(0, props.STAND_MIC_GRIP_Y, 0))
+		var p_mic: Vector3 = palm.call()
+		var dm := p_mic.distance_to(head_w2)
+		var mic_dir: Vector3 = (ri.basis * head_n.global_transform.basis.y).normalized()
+		var mp: Vector3 = ri * vrm.humanoid.get_bone_world_transform("rightMiddleProximal").origin
+		var mp_perp := mp.distance_to(head_w2 + mic_dir * (mp - head_w2).dot(mic_dir))
+		print("  stand_snap mic mode=%s w=%.3f mic_dist=%.4f mid_perp=%.4f" % [props._pole_mode.right, props._pole_w.right, dm, mp_perp])
+		_check("stand_snap: マイクにスナップする", str(props._pole_mode.right) == "mic" and float(props._pole_w.right) > 0.95 and dm < 0.04 and mp_perp < 0.045)
 
 
 ## 試し用の画像 (上が赤、下が青の縦長。上下・向きを見分けられる)

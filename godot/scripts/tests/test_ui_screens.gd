@@ -6,7 +6,7 @@ extends SceneTree
 
 var _frame := 0
 var _main: Node
-var _pages := ["Model", "Camera", "Light", "Effects", "Pose", "Anim", "Expr", "Tracking", "Window", "Output", "API/Config", "License"]
+var _pages := ["Model", "Tracking", "Expr", "Pose", "Props", "Camera", "Light", "Effects", "Window", "Output", "API/Config"]
 var _page_i := 0
 var _out_dir := ""
 

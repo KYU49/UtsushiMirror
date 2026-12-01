@@ -208,4 +208,27 @@ func _run_tests() -> bool:
 	var hand_direct: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
 	ok = _check("非トラッキング時は腕回避や手コライダーが介入しない", hand_direct.distance_to(hand_pos_off) < 1e-4 and vrm.spring_bone.extra_colliders.is_empty()) and ok
 
+	# 6) 顔正面に手をかざしたとき、顔の前 (+Z) に留まり横へ大きく逸れない
+	var q_up_ff := Quaternion(Vector3(-1.0, 0.0, 0.0), Vector3(-0.30, -0.35, 0.88).normalized()).normalized()
+	var q_lo_world_ff := Quaternion(Vector3(-1.0, 0.0, 0.0), Vector3(0.75, 0.60, 0.28).normalized()).normalized()
+	var q_lo_ff := (q_up_ff.inverse() * q_lo_world_ff).normalized()
+	vrm.avoid_body_enabled = false
+	vrm.vmc_bone_overrides = {
+		"rightUpperArm": q_up_ff,
+		"rightLowerArm": q_lo_ff,
+		"rightHand": Quaternion.IDENTITY,
+	}
+	vrm.step(0.016)
+	var hand_ff_off: Vector3 = vrm.humanoid.get_bone_world_transform("rightHand").origin
+	vrm.arm_avoidance.reset()
+	vrm.avoid_body_enabled = true
+	for _i in 20:
+		vrm.step(0.016)
+	var head_ff: Vector3 = vrm.humanoid.get_bone_world_transform("head").origin
+	var hand_ff: Vector3 = vrm.humanoid.get_bone_world_transform("rightHand").origin
+	var drift_x := absf(hand_ff.x - hand_ff_off.x)
+	ok = _check("顔正面にかざした手は前に押し出され横へ大きく逸れない (off_dx=%.3f -> dx=%.3f, drift=%.3f, dz=%.3f)" % [
+		absf(hand_ff_off.x - head_ff.x), absf(hand_ff.x - head_ff.x), drift_x, hand_ff.z - head_ff.z],
+		absf(hand_ff.x - head_ff.x) < 0.07 and drift_x < 0.04 and (hand_ff.z - head_ff.z) > 0.11 and hand_ff.is_finite()) and ok
+
 	return ok

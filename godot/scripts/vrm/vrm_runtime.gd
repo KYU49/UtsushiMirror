@@ -30,6 +30,7 @@ var arm_avoidance = VrmArmAvoidanceScript.new()
 ## 手に持つ小物と、手の動きの決まり
 var props = VrmPropsScript.new()
 var materials: Array = []
+var model_meshes: Array[MeshInstance3D] = []
 
 # External / Layered pose & animation hooks
 var animation_player = null # VrmaPlayer set in Milestone 3
@@ -67,7 +68,8 @@ func initialize_subsystems(
 	p_lookat,
 	p_constraints,
 	p_spring,
-	p_materials: Array
+	p_materials: Array,
+	p_meshes: Array[MeshInstance3D] = []
 ) -> void:
 	model_path = p_path
 	vrm_version = p_version
@@ -78,6 +80,7 @@ func initialize_subsystems(
 	constraints = p_constraints
 	spring_bone = p_spring
 	materials = p_materials
+	model_meshes = p_meshes if not p_meshes.is_empty() else collect_mesh_instances(self)
 
 
 func _process(delta: float) -> void:
@@ -174,23 +177,8 @@ func step(dt: float) -> void:
 		lookat_exprs = lookat.apply_tracked_eyes(
 			vmc_bone_overrides.get("leftEye", vmc_bone_overrides.get("rightEye", Quaternion.IDENTITY)),
 			vmc_bone_overrides.get("rightEye", vmc_bone_overrides.get("leftEye", Quaternion.IDENTITY)))
-	elif lookat != null and force_camera_gaze:
-		lookat.saccade_offset = idle_saccade
-		var saved_mode: String = lookat.mode
-		lookat.mode = "camera"
-		lookat_exprs = lookat.compute_and_apply(humanoid, lookat_world_target, true, 1.0)
-		lookat.mode = saved_mode
 	elif lookat != null:
-		lookat.saccade_offset = idle_saccade
-		var tgt := lookat_world_target
-		var active := has_lookat_target
-		if lookat.mode == "manual":
-			tgt = lookat.manual_target
-			active = true
-		elif anim_has_lookat and lookat.mode != "off":
-			tgt = anim_lookat_target
-			active = true
-		lookat_exprs = lookat.compute_and_apply(humanoid, tgt, active, 1.0)
+		lookat_exprs = _apply_auto_lookat(anim_has_lookat, anim_lookat_target, idle_saccade, 1.0)
 
 	# Merge any VRMA expression channels without clobbering manual expressions
 	var mouth_locked: bool = expressions != null and expressions.mouth_locked
@@ -207,14 +195,7 @@ func step(dt: float) -> void:
 		# Re-apply bone LookAt attenuated if overrideLookAt blocked/blended eye bones
 		var lookat_mul: float = float(expr_res.get("lookat_mul", 1.0))
 		if lookat != null and lookat.lookat_type == "bone" and lookat_mul < 0.999 and not tracked_eyes:
-			if force_camera_gaze:
-				var saved_mode2: String = lookat.mode
-				lookat.mode = "camera"
-				lookat.compute_and_apply(humanoid, lookat_world_target, true, lookat_mul)
-				lookat.mode = saved_mode2
-			else:
-				var tgt2: Vector3 = lookat.manual_target if lookat.mode == "manual" else lookat_world_target
-				lookat.compute_and_apply(humanoid, tgt2, has_lookat_target or lookat.mode == "manual", lookat_mul)
+			_apply_auto_lookat(anim_has_lookat, anim_lookat_target, idle_saccade, lookat_mul)
 	else:
 		last_effective_expressions.clear()
 
@@ -244,11 +225,27 @@ func get_model_info() -> Dictionary:
 	}
 
 
+func _apply_auto_lookat(anim_has_lookat: bool, anim_lookat_target: Vector3, idle_saccade: Vector3, mul: float) -> Dictionary:
+	lookat.saccade_offset = idle_saccade
+	if force_camera_gaze:
+		return lookat.compute_and_apply(humanoid, lookat_world_target, true, mul, "camera")
+	var tgt := lookat_world_target
+	var active := has_lookat_target
+	if lookat.mode == "manual":
+		tgt = lookat.manual_target
+		active = true
+	elif anim_has_lookat and lookat.mode != "off":
+		tgt = anim_lookat_target
+		active = true
+	return lookat.compute_and_apply(humanoid, tgt, active, mul)
+
+
 func get_approx_bounds() -> AABB:
 	var aabb := AABB(Vector3(-0.35, 0.0, -0.35), Vector3(0.7, 1.65, 0.7))
 	var first := true
-	for mi in _collect_mesh_instances(self):
-		if mi.mesh == null or not mi.visible:
+	var meshes: Array[MeshInstance3D] = model_meshes if not model_meshes.is_empty() else collect_mesh_instances(self)
+	for mi in meshes:
+		if not is_instance_valid(mi) or mi.mesh == null or not mi.visible:
 			continue
 		var m_aabb := mi.global_transform * mi.get_aabb()
 		if first:
@@ -259,10 +256,10 @@ func get_approx_bounds() -> AABB:
 	return aabb
 
 
-static func _collect_mesh_instances(node: Node) -> Array[MeshInstance3D]:
+static func collect_mesh_instances(node: Node) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	if node is MeshInstance3D:
 		out.append(node)
 	for c in node.get_children():
-		out.append_array(_collect_mesh_instances(c))
+		out.append_array(collect_mesh_instances(c))
 	return out

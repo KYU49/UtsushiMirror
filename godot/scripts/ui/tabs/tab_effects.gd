@@ -123,8 +123,8 @@ func build(win, vb: VBoxContainer) -> void:
 		is_sync
 	)
 
-	# ---- 露出・トーンマップ・Bloom (開く)
-	var c_env: Dictionary = UiWidgets.card(vb, "露出・トーンマップ・Bloom")
+	# ---- 露出・トーンマップ・Bloom (たたむ)
+	var c_env: Dictionary = UiWidgets.card(vb, "露出・トーンマップ・Bloom", true, false)
 	_chk_bloom = UiWidgets.check(c_env["body"], "Bloom 有効", false, func(on: bool):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"bloom_enabled": on}), is_sync)
 	_sl_bloom = UiWidgets.slider(c_env["body"], "Bloom 強度", 0.0, 2.0, 0.02, 0.25, func(v: float):
@@ -211,11 +211,13 @@ func build(win, vb: VBoxContainer) -> void:
 	_saved_box.add_theme_constant_override("v_separation", 6)
 	c_sav["body"].add_child(_saved_box)
 
-	# ---- 書き出し・読み込み
-	var c_io: Dictionary = UiWidgets.card(vb, "見た目・効果の書き出し・読み込み")
+	var sav_sep := HSeparator.new()
+	sav_sep.add_theme_constant_override("separation", 4)
+	c_sav["body"].add_child(sav_sep)
+
 	var io_row := HBoxContainer.new()
 	io_row.add_theme_constant_override("separation", 8)
-	c_io["body"].add_child(io_row)
+	c_sav["body"].add_child(io_row)
 
 	_dlg_export = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.umshader ; UtsushiMirror Look/Effect"]), func(p: String):
 		if _win.controller == null:

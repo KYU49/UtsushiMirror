@@ -11,40 +11,38 @@ const TabCameraScript := preload("res://scripts/ui/tabs/tab_camera.gd")
 const TabLightScript := preload("res://scripts/ui/tabs/tab_light.gd")
 const TabEffectsScript := preload("res://scripts/ui/tabs/tab_effects.gd")
 const TabPoseScript := preload("res://scripts/ui/tabs/tab_pose.gd")
-const TabAnimScript := preload("res://scripts/ui/tabs/tab_anim.gd")
+const TabPropsScript := preload("res://scripts/ui/tabs/tab_props.gd")
 const TabExprScript := preload("res://scripts/ui/tabs/tab_expr.gd")
 const TabTrackingScript := preload("res://scripts/ui/tabs/tab_tracking.gd")
 const TabWindowScript := preload("res://scripts/ui/tabs/tab_window.gd")
 const TabOutputScript := preload("res://scripts/ui/tabs/tab_output.gd")
 const TabApiScript := preload("res://scripts/ui/tabs/tab_api.gd")
-const TabLicenseScript := preload("res://scripts/ui/tabs/tab_license.gd")
 
 const NAV_GROUPS := [
 	{
-		"group": "シーン",
+		"group": "アバター・動き",
 		"items": [
 			["Model", "モデル", "読込・配置・揺れもの"],
-			["Camera", "カメラ", "視点・距離・画角"],
-			["Light", "ライト", "方向・3点照明・落ち影"],
-			["Effects", "見た目・効果", "画風・色調・陰影"],
-		],
-	},
-	{
-		"group": "キャラクター",
-		"items": [
-			["Pose", "ポーズ", "プリセット・ボーン調整"],
-			["Anim", "モーション", "VRMA・自然な待機動作"],
-			["Expr", "表情・視線", "表情値・LookAt・キー"],
 			["Tracking", "トラッキング", "Webカメラ・動作追跡"],
+			["Expr", "表情・口パク", "表情・視線・リップシンク"],
+			["Pose", "ポーズ・モーション", "ポーズ・VRMA・待機動作"],
+			["Props", "小物", "手持ち小物・マイク・調整"],
 		],
 	},
 	{
-		"group": "システム",
+		"group": "画面・見た目",
 		"items": [
-			["Window", "ウィンドウ", "背景・透過・マスコット"],
-			["Output", "出力・録画", "OBS・Spout2・スクショ"],
-			["API/Config", "連携・設定", "WS/OSC・設定リセット"],
-			["License", "ライセンス", "OSS・著作権表記"],
+			["Camera", "カメラ", "視点・距離・画角"],
+			["Light", "ライト", "方向・プリセット・影"],
+			["Effects", "見た目・効果", "画風・色調・陰影"],
+			["Window", "背景・ウィンドウ", "背景・透過・マスコット"],
+		],
+	},
+	{
+		"group": "配信・システム",
+		"items": [
+			["Output", "配信・録画", "OBS・解像度・スクショ"],
+			["API/Config", "連携・システム", "WS/OSC・キー・初期化"],
 		],
 	},
 ]
@@ -267,17 +265,16 @@ func _ensure_built() -> void:
 
 	var tab_scripts := {
 		"Model": TabModelScript,
+		"Tracking": TabTrackingScript,
+		"Expr": TabExprScript,
+		"Pose": TabPoseScript,
+		"Props": TabPropsScript,
 		"Camera": TabCameraScript,
 		"Light": TabLightScript,
 		"Effects": TabEffectsScript,
-		"Pose": TabPoseScript,
-		"Anim": TabAnimScript,
-		"Expr": TabExprScript,
-		"Tracking": TabTrackingScript,
 		"Window": TabWindowScript,
 		"Output": TabOutputScript,
 		"API/Config": TabApiScript,
-		"License": TabLicenseScript,
 	}
 
 	var idx := 0
@@ -354,11 +351,12 @@ func _ensure_built() -> void:
 			_dirty_tabs[tid] = true
 			idx += 1
 
-	_tab_anim = _tab_handlers["Anim"]
+	_tab_anim = _tab_handlers["Pose"].anim_tab
 	_tab_expr = _tab_handlers["Expr"]
 	_tab_tracking = _tab_handlers["Tracking"]
+	_tab_tracking.lipsync_card = _tab_expr.lipsync_card
 	_tab_api = _tab_handlers["API/Config"]
-	_tab_license = _tab_handlers["License"]
+	_tab_license = _tab_api.license_tab
 
 	# Tracking テスト互換参照をリンク
 	_trk_install_box = _tab_tracking._install_box
@@ -386,28 +384,30 @@ func _ensure_built() -> void:
 	b_save.pressed.connect(func(): action_save_config())
 	ftr_hb.add_child(b_save)
 
-	var b_rel := Button.new()
-	b_rel.text = "再読込"
-	b_rel.pressed.connect(func():
-		if controller == null:
-			return
-		var r: Dictionary = controller.reload_config()
-		if r.get("ok", false):
-			show_snackbar("設定を再読込しました。")
-		else:
-			show_snackbar("再読込失敗: " + str(r.get("error", "")))
+	var mb_cfg := MenuButton.new()
+	mb_cfg.text = "設定ファイル ▾"
+	mb_cfg.flat = false
+	var cfg_pop := mb_cfg.get_popup()
+	cfg_pop.theme = UiTheme.get_theme()
+	cfg_pop.add_item("設定を再読込", 0)
+	cfg_pop.add_item("別名で書き出し...", 1)
+	cfg_pop.add_item("別ファイルから読込...", 2)
+	cfg_pop.id_pressed.connect(func(pid: int):
+		match pid:
+			0:
+				if controller == null:
+					return
+				var r: Dictionary = controller.reload_config()
+				if r.get("ok", false):
+					show_snackbar("設定を再読込しました。")
+				else:
+					show_snackbar("再読込失敗: " + str(r.get("error", "")))
+			1:
+				action_export_config()
+			2:
+				action_import_config()
 	)
-	ftr_hb.add_child(b_rel)
-
-	var b_exp := Button.new()
-	b_exp.text = "書き出し..."
-	b_exp.pressed.connect(func(): action_export_config())
-	ftr_hb.add_child(b_exp)
-
-	var b_imp := Button.new()
-	b_imp.text = "読込..."
-	b_imp.pressed.connect(func(): action_import_config())
-	ftr_hb.add_child(b_imp)
+	ftr_hb.add_child(mb_cfg)
 
 	_recent_cfg_btn = OptionButton.new()
 	_recent_cfg_btn.custom_minimum_size.x = 156
@@ -465,6 +465,8 @@ func _ensure_built() -> void:
 	_trk_timer.timeout.connect(func():
 		if _active_tab_id == "Tracking" and _tab_tracking != null:
 			_tab_tracking.update_live()
+		elif _active_tab_id == "Expr" and _tab_expr != null:
+			_tab_expr.update_live()
 		elif _active_tab_id == "API/Config" and _tab_api != null:
 			_tab_api.update_live()
 		elif _active_tab_id == "Output" and _tab_handlers.has("Output"):
@@ -478,6 +480,12 @@ func _ensure_built() -> void:
 
 
 func _select_tab(tab_id: String) -> void:
+	var open_lic := false
+	if tab_id == "Anim":
+		tab_id = "Pose"
+	elif tab_id == "License":
+		tab_id = "API/Config"
+		open_lic = true
 	if not _nav_idx.has(tab_id):
 		return
 	_active_tab_id = tab_id
@@ -490,8 +498,8 @@ func _select_tab(tab_id: String) -> void:
 		var nlbl: Label = _nav_titles[tid]
 		nlbl.add_theme_color_override("font_color", UiTheme.TEXT if active else UiTheme.TEXT_DIM)
 
-	if tab_id == "License" and _tab_license != null:
-		_tab_license.ensure_loaded()
+	if open_lic and _tab_license != null:
+		_tab_license.open_and_load()
 
 	_update_active_polling()
 	_sync_active_tab()
@@ -501,7 +509,7 @@ func _update_active_polling() -> void:
 	if _trk_timer == null:
 		return
 	var active_win := visible or DisplayServer.get_name() == "headless"
-	if active_win and _active_tab_id in ["Tracking", "API/Config", "Output"]:
+	if active_win and _active_tab_id in ["Tracking", "Expr", "API/Config", "Output"]:
 		if _trk_timer.is_stopped():
 			_trk_timer.start()
 	else:
@@ -522,7 +530,7 @@ func _process(delta: float) -> void:
 		if _hdr_trk_wait <= 0.0:
 			_hdr_trk_wait = 0.3
 			_refresh_hdr_tracking()
-	if _active_tab_id == "Anim" and visible and _tab_anim != null:
+	if _active_tab_id == "Pose" and visible and _tab_anim != null:
 		_tab_anim.update_scrubber()
 
 

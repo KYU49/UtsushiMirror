@@ -99,6 +99,7 @@ var _last_vmc_msec: int = 0
 var _spring_enabled: bool = true
 var _spring_gravity_scale: float = 1.0
 var _spring_stiffness_scale: float = 1.0
+var _spring_wind: Vector3 = Vector3.ZERO
 var _direct_bone_euler_deg: Dictionary = {}
 var _cfg_settings_visible: bool = true
 
@@ -106,7 +107,10 @@ var _overlay_layer: CanvasLayer = null
 var _toast_layer: CanvasLayer = null
 var _overlay_error_lbl: Label = null
 var _context_menu: PopupMenu = null
+var _ctx_file_menu: PopupMenu = null
 var _ctx_cam_menu: PopupMenu = null
+var _ctx_expr_menu: PopupMenu = null
+var _ctx_prop_menu: PopupMenu = null
 var _ctx_anim_menu: PopupMenu = null
 var _ctx_anim_names: Array[String] = []  # 右クリックの動きの小メニューの id → 名前
 var _ctx_bg_menu: PopupMenu = null
@@ -228,6 +232,7 @@ func _ready() -> void:
 	camera_rig.camera_changed.connect(_emit_state_changed)
 	camera_rig.right_clicked.connect(_on_main_right_clicked)
 	lighting_rig.lighting_changed.connect(_on_lighting_changed)
+	lighting_rig.wind_changed.connect(_on_wind_changed)
 	bg_manager.background_changed.connect(_emit_state_changed)
 	bg_manager.window_changed.connect(_emit_state_changed)
 	bg_manager.background_changed.connect(post_effects.refresh_transparency)
@@ -329,7 +334,7 @@ func set_lipsync_mode(mode: String) -> Dictionary:
 
 
 func _lipsync_mode_error(want: String) -> Dictionary:
-	return {"ok": false, "error": "口の動きが「%s」になっています。「%s」に切り替えると使えます (設定のトラッキング → リップシンク、または vrm_set_lipsync_mode で mode=%s)" % [
+	return {"ok": false, "error": "口の動きが「%s」になっています。「%s」に切り替えると使えます (設定の表情・口パク → リップシンク、または vrm_set_lipsync_mode で mode=%s)" % [
 		LIPSYNC_MODE_NAMES[lipsync_mode], LIPSYNC_MODE_NAMES[want], want]}
 
 
@@ -1191,16 +1196,12 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	unload_vrm(false)  # 差し替え中は窓の状態を戻さない
 	current_vrm = res["runtime"]
 	model_root.add_child(current_vrm)
-	post_effects.apply_shade_to(current_vrm)
 	current_vrm.animation_player = vrma_player
 	current_vrm.procedural_idle = procedural_idle
 	current_vrm.lookat.mode = _last_lookat_mode
 	current_vrm.lookat.manual_target = _last_lookat_manual_target
 	current_vrm.first_person.set_first_person_mode(_last_first_person)
-	current_vrm.spring_bone.enabled = _spring_enabled
-	current_vrm.spring_bone.gravity_scale = _spring_gravity_scale
-	current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
-	current_vrm.spring_bone.external_wind = lighting_rig.wind
+	_apply_spring_bone_to_vrm()
 	_sync_vrm_tracking_flags()
 	current_vrm.props.set_appearance(prop_settings)
 	current_vrm.props.set_prop(str(prop_settings.get("prop", "")), str(prop_settings.get("hand", "right")))
@@ -1636,12 +1637,12 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		_last_lookat_manual_target = Vector3(float(lt[0]), float(lt[1]), float(lt[2]))
 	if cfg.has("model_transform") and typeof(cfg["model_transform"]) == TYPE_DICTIONARY:
 		set_model_transform(cfg["model_transform"])
+	if cfg.has("lighting") and typeof(cfg["lighting"]) == TYPE_DICTIONARY:
+		lighting_rig.apply_params(cfg["lighting"])
 	if cfg.has("spring_bone") and typeof(cfg["spring_bone"]) == TYPE_DICTIONARY:
 		set_spring_bone_params(cfg["spring_bone"])
 	if cfg.has("camera") and typeof(cfg["camera"]) == TYPE_DICTIONARY:
 		camera_rig.apply_params(cfg["camera"])
-	if cfg.has("lighting") and typeof(cfg["lighting"]) == TYPE_DICTIONARY:
-		lighting_rig.apply_params(cfg["lighting"])
 	if typeof(cfg.get("dynamic_lighting", null)) == TYPE_DICTIONARY:
 		dynamic_lighting.apply_config(cfg["dynamic_lighting"])
 	elif dynamic_lighting.is_active():
@@ -1651,7 +1652,6 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		set_prop(str(cfg["prop"].get("prop", "")), str(cfg["prop"].get("hand", "right")), false)
 	if cfg.has("effects") and typeof(cfg["effects"]) == TYPE_DICTIONARY:
 		post_effects.load_dict(cfg["effects"])
-		post_effects.apply_shade_to(current_vrm)
 	if cfg.has("background") and typeof(cfg["background"]) == TYPE_DICTIONARY:
 		bg_manager.apply_background(cfg["background"])
 	if cfg.has("window") and typeof(cfg["window"]) == TYPE_DICTIONARY:
@@ -1719,9 +1719,12 @@ func _on_hotkey_action(action: String) -> void:
 func _on_lighting_changed() -> void:
 	if bg_manager != null:
 		bg_manager.sync_output_environment()
-	if current_vrm != null and current_vrm.spring_bone != null:
-		current_vrm.spring_bone.external_wind = lighting_rig.wind
 	_emit_state_changed()
+
+
+func _on_wind_changed(w: Vector3) -> void:
+	_spring_wind = w
+	_apply_spring_bone_to_vrm()
 
 
 func _get_model_height() -> float:
@@ -1914,6 +1917,11 @@ func _build_context_menu() -> void:
 	_context_menu.id_pressed.connect(_on_context_menu_id)
 	add_child(_context_menu)
 
+	_ctx_file_menu = PopupMenu.new()
+	_ctx_file_menu.theme = th
+	_ctx_file_menu.id_pressed.connect(_on_context_menu_id)
+	_context_menu.add_child(_ctx_file_menu)
+
 	_ctx_cam_menu = PopupMenu.new()
 	_ctx_cam_menu.theme = th
 	var cam_labels := ["全身 (full_body)", "バストアップ (bust)", "顔アップ (face)", "背面 (back)", "左側面 (left)", "右側面 (right)", "俯瞰 (top_down)"]
@@ -1923,6 +1931,21 @@ func _build_context_menu() -> void:
 	_ctx_cam_menu.add_item("オートフレーム", 99)
 	_ctx_cam_menu.id_pressed.connect(_on_ctx_cam_id)
 	_context_menu.add_child(_ctx_cam_menu)
+
+	_ctx_expr_menu = PopupMenu.new()
+	_ctx_expr_menu.theme = th
+	var expr_labels := ["通常", "笑顔", "怒り", "悲しみ", "リラックス", "驚き"]
+	for i in range(expr_labels.size()):
+		_ctx_expr_menu.add_item(expr_labels[i], i)
+	_ctx_expr_menu.add_separator()
+	_ctx_expr_menu.add_item("表情をリセット", 999)
+	_ctx_expr_menu.id_pressed.connect(_on_ctx_expr_id)
+	_context_menu.add_child(_ctx_expr_menu)
+
+	_ctx_prop_menu = PopupMenu.new()
+	_ctx_prop_menu.theme = th
+	_ctx_prop_menu.id_pressed.connect(_on_ctx_prop_id)
+	_context_menu.add_child(_ctx_prop_menu)
 
 	_ctx_anim_menu = PopupMenu.new()
 	_ctx_anim_menu.theme = th
@@ -1937,6 +1960,9 @@ func _build_context_menu() -> void:
 	_ctx_bg_menu.add_item("グラデーション", 3)
 	_ctx_bg_menu.add_item("デスクトップ透過 (マスコット)", 4)
 	_ctx_bg_menu.add_item("通常ウィンドウに戻す", 5)
+	_ctx_bg_menu.add_separator()
+	_ctx_bg_menu.add_check_item("常に最前面", 10)
+	_ctx_bg_menu.add_check_item("クリックスルー (解除はタスクトレイから)", 11)
 	_ctx_bg_menu.id_pressed.connect(_on_ctx_bg_id)
 	_context_menu.add_child(_ctx_bg_menu)
 
@@ -1948,15 +1974,38 @@ func _refresh_context_menu() -> void:
 
 	var sw_vis: bool = settings_window != null and settings_window.visible
 	_context_menu.add_item("設定ウィンドウを閉じる" if sw_vis else "設定ウィンドウを開く", 1)
+	var trk_label := "▶ トラッキング開始"
+	if tracking != null:
+		if tracking.is_running():
+			trk_label = "■ トラッキング停止"
+		elif not tracking.is_installed():
+			trk_label = "⬇ トラッキングをインストール..."
+	_context_menu.add_item(trk_label, 20)
 	_context_menu.add_separator()
-	_context_menu.add_item("VRM を開く...", 2)
-	_context_menu.add_item("VRMA モーションを開く...", 3)
-	_context_menu.add_item("サンプル読込 (Seed-san)", 4)
-	_context_menu.add_item("モデルをアンロード", 5)
-	_context_menu.set_item_disabled(_context_menu.get_item_index(5), current_vrm == null)
+
+	_ctx_file_menu.clear()
+	_ctx_file_menu.add_item("VRM を開く...", 2)
+	_ctx_file_menu.add_item("VRMA モーションを開く...", 3)
+	_ctx_file_menu.add_separator()
+	_ctx_file_menu.add_item("サンプル読込 (Seed-san)", 4)
+	_ctx_file_menu.add_item("モデルをアンロード", 5)
+	_ctx_file_menu.set_item_disabled(_ctx_file_menu.get_item_index(5), current_vrm == null)
+	_context_menu.add_submenu_node_item("モデル・ファイル", _ctx_file_menu, 13)
 	_context_menu.add_separator()
 
 	_context_menu.add_submenu_node_item("カメラ", _ctx_cam_menu, 10)
+	_context_menu.add_submenu_node_item("表情", _ctx_expr_menu, 14)
+
+	_ctx_prop_menu.clear()
+	var cur_prop := str(prop_settings.get("prop", ""))
+	_ctx_prop_menu.add_check_item("なし", 0)
+	_ctx_prop_menu.set_item_checked(_ctx_prop_menu.get_item_index(0), cur_prop == "")
+	for i in range(VrmPropsScript.ORDER.size()):
+		var pid: String = str(VrmPropsScript.ORDER[i])
+		var pname: String = str(VrmPropsScript.PROPS[pid].name)
+		_ctx_prop_menu.add_check_item(pname, i + 1)
+		_ctx_prop_menu.set_item_checked(_ctx_prop_menu.get_item_index(i + 1), cur_prop == pid)
+	_context_menu.add_submenu_node_item("小物", _ctx_prop_menu, 15)
 
 	_ctx_anim_menu.clear()
 	for c in _ctx_anim_menu.get_children():
@@ -1991,16 +2040,14 @@ func _refresh_context_menu() -> void:
 		_ctx_anim_menu.add_submenu_node_item(("● " if any_playing else "") + str(g[0]), sub)
 	_ctx_anim_menu.add_separator()
 	_ctx_anim_menu.add_item("停止 / リセット (Rest Pose)", 999)
-	_context_menu.add_submenu_node_item("ポーズ / アニメーション", _ctx_anim_menu, 11)
+	_context_menu.add_submenu_node_item("モーション", _ctx_anim_menu, 11)
 
-	_context_menu.add_submenu_node_item("背景モード", _ctx_bg_menu, 12)
+	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(10), bg_manager.win_always_on_top)
+	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(11), bg_manager.win_click_through)
+	_context_menu.add_submenu_node_item("背景・ウィンドウ", _ctx_bg_menu, 12)
 	_context_menu.add_separator()
 
 	_context_menu.add_item("スクリーンショット撮影 (F11)", 6)
-	_context_menu.add_check_item("常に最前面", 7)
-	_context_menu.set_item_checked(_context_menu.get_item_index(7), bg_manager.win_always_on_top)
-	_context_menu.add_check_item("クリックスルー (解除はタスクトレイから)", 8)
-	_context_menu.set_item_checked(_context_menu.get_item_index(8), bg_manager.win_click_through)
 	_context_menu.add_separator()
 	_context_menu.add_item("終了", 9)
 
@@ -2036,6 +2083,19 @@ func _on_context_menu_id(id: int) -> void:
 			_shutting_down = true
 			save_config()
 			get_tree().call_deferred("quit", 0)
+		20:
+			if tracking != null:
+				if tracking.is_running():
+					stop_tracking()
+				elif not tracking.is_installed():
+					open_settings_window()
+					if settings_window != null:
+						settings_window._select_tab("Tracking")
+						settings_window._show_tracking_install_dialog()
+				else:
+					var r: Dictionary = start_tracking()
+					if not r.get("ok", false) and settings_window != null:
+						settings_window.show_snackbar("トラッキング開始エラー: " + str(r.get("error", "")))
 
 
 func _on_ctx_cam_id(id: int) -> void:
@@ -2044,6 +2104,22 @@ func _on_ctx_cam_id(id: int) -> void:
 		camera_rig.apply_preset(presets[id], _get_model_height())
 	elif id == 99 and current_vrm != null:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
+
+
+func _on_ctx_expr_id(id: int) -> void:
+	if id == 999:
+		reset_expressions(0.15)
+		return
+	var quick := ["neutral", "happy", "angry", "sad", "relaxed", "surprised"]
+	if id >= 0 and id < quick.size():
+		set_expressions_weights({quick[id]: 1.0}, 0.15, true)
+
+
+func _on_ctx_prop_id(id: int) -> void:
+	if id == 0:
+		set_prop("")
+	elif id >= 1 and id - 1 < VrmPropsScript.ORDER.size():
+		set_prop(str(VrmPropsScript.ORDER[id - 1]))
 
 
 ## カテゴリー → 名前の並び (一覧と同じ順)
@@ -2078,6 +2154,10 @@ func _on_ctx_bg_id(id: int) -> void:
 			bg_manager.apply_window({"transparent": true, "borderless": true, "always_on_top": true})
 		5:
 			bg_manager.restore_normal_window()
+		10:
+			bg_manager.apply_window({"always_on_top": not bg_manager.win_always_on_top})
+		11:
+			bg_manager.apply_window({"click_through": not bg_manager.win_click_through})
 
 
 func _startup_show_settings() -> void:
@@ -2184,6 +2264,14 @@ func get_model_transform_dict() -> Dictionary:
 	}
 
 
+func _apply_spring_bone_to_vrm() -> void:
+	if current_vrm != null and current_vrm.spring_bone != null:
+		current_vrm.spring_bone.enabled = _spring_enabled
+		current_vrm.spring_bone.gravity_scale = _spring_gravity_scale
+		current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
+		current_vrm.spring_bone.external_wind = _spring_wind
+
+
 func set_spring_bone_params(params: Dictionary) -> void:
 	if params.has("enabled") and params["enabled"] != null:
 		_spring_enabled = bool(params["enabled"])
@@ -2192,12 +2280,11 @@ func set_spring_bone_params(params: Dictionary) -> void:
 	if params.has("stiffness_scale") and params["stiffness_scale"] != null:
 		_spring_stiffness_scale = clampf(float(params["stiffness_scale"]), 0.0, 3.0)
 	if params.has("wind") and typeof(params["wind"]) == TYPE_ARRAY and params["wind"].size() >= 3:
-		lighting_rig.apply_params({"wind": params["wind"]})
-	if current_vrm != null and current_vrm.spring_bone != null:
-		current_vrm.spring_bone.enabled = _spring_enabled
-		current_vrm.spring_bone.gravity_scale = _spring_gravity_scale
-		current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
-		current_vrm.spring_bone.external_wind = lighting_rig.wind
+		var w: Array = params["wind"]
+		_spring_wind = Vector3(float(w[0]), float(w[1]), float(w[2]))
+		if lighting_rig != null:
+			lighting_rig.wind = _spring_wind
+	_apply_spring_bone_to_vrm()
 	_emit_state_changed()
 
 
@@ -2206,7 +2293,7 @@ func get_spring_bone_params_dict() -> Dictionary:
 		"enabled": _spring_enabled,
 		"gravity_scale": _spring_gravity_scale,
 		"stiffness_scale": _spring_stiffness_scale,
-		"wind": [lighting_rig.wind.x, lighting_rig.wind.y, lighting_rig.wind.z],
+		"wind": [_spring_wind.x, _spring_wind.y, _spring_wind.z],
 	}
 
 
@@ -2461,11 +2548,9 @@ func apply_pose_preset(preset_name: String, transition_sec: float = 0.0, keep_an
 func reset_all_settings() -> void:
 	reset_model_transform()
 	dynamic_lighting.apply_params({"preset": "", "intensity": 1.0, "speed": 1.0})
-	lighting_rig.apply_preset("studio")
+	lighting_rig.reset_to_defaults()
 	post_effects.apply_preset("none")
 	post_effects.reset_shade()
-	post_effects.apply_shade_to(current_vrm)
-	lighting_rig.apply_params({"exposure": 1.0, "bloom_intensity": 0.25, "wind": [0.0, 0.0, 0.0]})
 	set_spring_bone_params({"enabled": true, "gravity_scale": 1.0, "stiffness_scale": 1.0, "wind": [0.0, 0.0, 0.0]})
 	if current_vrm != null:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
@@ -2729,7 +2814,6 @@ func get_capture_dir(sub: String) -> String:
 ## {"style": "cinema", "strength": 0.8, "vignette": 0.3, "shade_shift": 0.1, ...}
 func apply_effects(d: Dictionary) -> void:
 	post_effects.apply_params(d)
-	post_effects.apply_shade_to(current_vrm)
 	state_changed.emit()
 
 
@@ -2781,7 +2865,6 @@ func import_effects(path: String) -> Dictionary:
 		return {"ok": false, "error": "見た目・効果の設定ファイルではありません"}
 	if typeof(data.get("effects")) == TYPE_DICTIONARY:
 		post_effects.load_dict(data["effects"])
-		post_effects.apply_shade_to(current_vrm)
 	var lt_patch := {}
 	if typeof(data.get("shadow")) == TYPE_DICTIONARY:
 		for k in EFFECTS_SHADOW_KEYS:

@@ -233,6 +233,43 @@ func _restorable(d: Dictionary) -> Dictionary:
 	return out
 
 
+func duplicate_preset_to_user_dir(source_id: String = "") -> Dictionary:
+	var id := source_id
+	if id == "":
+		id = preset_id
+	if id == "" or id == "custom":
+		id = "band"
+	var src := _find_path(id)
+	if src == "":
+		return {"ok": false, "error": "元となるプリセットが見つかりません: " + id}
+	if user_dir == "":
+		return {"ok": false, "error": "保存先フォルダが設定されていません"}
+	DirAccess.make_dir_recursive_absolute(user_dir)
+	var base := id + "_my"
+	var n := 1
+	while FileAccess.file_exists(user_dir.path_join(base + ".yaml")):
+		n += 1
+		base = "%s_my%d" % [id, n]
+	var text := FileAccess.get_file_as_string(src)
+	var parsed = parse_yaml(text)
+	var old_name := str(parsed.get("name", id)) if typeof(parsed) == TYPE_DICTIONARY else id
+	var lines := text.split("\n")
+	for i in range(lines.size()):
+		if lines[i].begins_with("name:"):
+			lines[i] = "name: " + old_name + " (" + base + ")"
+			break
+	text = "\n".join(lines)
+	if not text.contains("動くライティングの書き方"):
+		text = GUIDE + text
+	var dst_path := user_dir.path_join(base + ".yaml")
+	var f := FileAccess.open(dst_path, FileAccess.WRITE)
+	if f == null:
+		return {"ok": false, "error": "書き込めません: " + user_dir}
+	f.store_string(text)
+	f.close()
+	return {"ok": true, "id": base, "path": dst_path}
+
+
 func reload() -> Dictionary:
 	if not is_active() or _src_path == "":
 		return {"ok": true, "state": to_dict()}
@@ -409,18 +446,20 @@ func _update(delta: float) -> void:
 
 
 func _set_ambient(col: Color, energy: float) -> void:
-	RenderingServer.global_shader_parameter_set("vv_ambient_color", Vector3(col.r, col.g, col.b))
-	RenderingServer.global_shader_parameter_set("vv_ambient_energy", energy)
-	var envs: Array = []
-	if world_env != null and world_env.environment != null:
-		envs.append(world_env.environment)
+	var extra_env: Environment = null
 	if output_env_getter.is_valid():
 		var e = output_env_getter.call()
 		if e is Environment:
-			envs.append(e)
-	for e in envs:
-		(e as Environment).ambient_light_color = col
-		(e as Environment).ambient_light_energy = energy
+			extra_env = e
+	if lighting_rig != null:
+		lighting_rig.apply_ambient_override(col, energy, extra_env)
+		return
+	RenderingServer.global_shader_parameter_set("vv_ambient_color", Vector3(col.r, col.g, col.b))
+	RenderingServer.global_shader_parameter_set("vv_ambient_energy", energy)
+	for e in [world_env.environment if world_env != null else null, extra_env]:
+		if e != null:
+			(e as Environment).ambient_light_color = col
+			(e as Environment).ambient_light_energy = energy
 
 
 ## 動きの指定 (辞書) から、今の値を出す。spec が無ければ base のまま。

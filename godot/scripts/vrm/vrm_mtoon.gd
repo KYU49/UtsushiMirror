@@ -80,37 +80,26 @@ static func _get_outline_shader(is_blend: bool, z_write: bool) -> Shader:
 	return sh
 
 
-static func _get_tex(gltf_json: Dictionary, textures: Array, tex_info: Variant) -> Texture2D:
-	if typeof(tex_info) != TYPE_DICTIONARY:
-		return null
-	var idx: int = int(tex_info.get("index", -1))
-	if idx < 0 or idx >= textures.size():
-		return null
-	var gt = textures[idx]
-	if gt is Texture2D:
-		return gt
-	if gt != null and gt.has_method("get_src_image"):
-		return null
-	return null
-
-
-static func _resolve_tex(state: GLTFState, tex_info: Variant) -> Texture2D:
+static func _resolve_tex(textures: Array, images: Array, img_cache: Dictionary, tex_info: Variant) -> Texture2D:
 	if typeof(tex_info) != TYPE_DICTIONARY:
 		return null
 	var tex_idx: int = int(tex_info.get("index", -1))
-	var textures := state.get_textures()
-	var images := state.get_images()
 	if tex_idx < 0 or tex_idx >= textures.size():
 		return null
 	var gt: GLTFTexture = textures[tex_idx]
 	var img_idx: int = gt.src_image
-	if img_idx >= 0 and img_idx < images.size():
-		var img = images[img_idx]
-		if img is Texture2D:
-			return img
-		if img is Image:
-			return ImageTexture.create_from_image(img)
-	return null
+	if img_idx < 0 or img_idx >= images.size():
+		return null
+	if img_cache.has(img_idx):
+		return img_cache[img_idx]
+	var img = images[img_idx]
+	var tex: Texture2D = null
+	if img is Texture2D:
+		tex = img
+	elif img is Image:
+		tex = ImageTexture.create_from_image(img)
+	img_cache[img_idx] = tex
+	return tex
 
 
 static func _vec4_from_arr(arr: Variant, def: Color) -> Color:
@@ -130,6 +119,9 @@ static func _vec3_from_arr(arr: Variant, def: Vector3) -> Vector3:
 static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 	var jmats: Array = gltf_json.get("materials", [])
 	var state_mats := state.get_materials()
+	var textures := state.get_textures()
+	var images := state.get_images()
+	var img_cache: Dictionary = {}
 	var out := []
 	out.resize(jmats.size())
 
@@ -143,6 +135,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 			continue
 
 		var mtoon: Dictionary = exts["VRMC_materials_mtoon"]
+		# VRM 1.0 MToon マテリアルはフォールバック用 KHR_materials_unlit を無視し、トゥーンシェーディングを有効にする
 		var is_unlit := false
 		var alpha_mode: String = str(jm.get("alphaMode", "OPAQUE"))
 		var is_blend := (alpha_mode == "BLEND")
@@ -164,7 +157,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 		mat.set_shader_parameter("u_alpha_cutoff", float(jm.get("alphaCutoff", 0.5)))
 
 		var base_tex_info = pbr.get("baseColorTexture", null)
-		var base_tex := _resolve_tex(state, base_tex_info)
+		var base_tex := _resolve_tex(textures, images, img_cache, base_tex_info)
 		if base_tex != null:
 			mat.set_shader_parameter("u_has_base_tex", true)
 			mat.set_shader_parameter("u_base_tex", base_tex)
@@ -187,7 +180,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 		# Shade
 		var shade_col := _vec3_from_arr(mtoon.get("shadeColorFactor", null), Vector3(0.97, 0.81, 0.86))
 		mat.set_shader_parameter("u_shade_color", shade_col)
-		var shade_tex := _resolve_tex(state, mtoon.get("shadeMultiplyTexture", null))
+		var shade_tex := _resolve_tex(textures, images, img_cache, mtoon.get("shadeMultiplyTexture", null))
 		if shade_tex != null:
 			mat.set_shader_parameter("u_has_shade_tex", true)
 			mat.set_shader_parameter("u_shade_tex", shade_tex)
@@ -195,7 +188,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 		# Shading curve
 		mat.set_shader_parameter("u_shading_shift", float(mtoon.get("shadingShiftFactor", 0.0)))
 		var shift_tex_info = mtoon.get("shadingShiftTexture", null)
-		var shift_tex := _resolve_tex(state, shift_tex_info)
+		var shift_tex := _resolve_tex(textures, images, img_cache, shift_tex_info)
 		if shift_tex != null:
 			mat.set_shader_parameter("u_has_shading_shift_tex", true)
 			mat.set_shader_parameter("u_shading_shift_tex", shift_tex)
@@ -205,7 +198,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 
 		# Normal
 		var norm_info = jm.get("normalTexture", null)
-		var norm_tex := _resolve_tex(state, norm_info)
+		var norm_tex := _resolve_tex(textures, images, img_cache, norm_info)
 		if norm_tex != null:
 			mat.set_shader_parameter("u_has_normal_tex", true)
 			mat.set_shader_parameter("u_normal_tex", norm_tex)
@@ -219,14 +212,14 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 			emissive_mult *= float(exts["VRMC_materials_hdr_emissiveMultiplier"].get("emissiveMultiplier", 1.0))
 		var emissive := _vec3_from_arr(jm.get("emissiveFactor", null), Vector3.ZERO) * emissive_mult
 		mat.set_shader_parameter("u_emissive_color", emissive)
-		var emissive_tex := _resolve_tex(state, jm.get("emissiveTexture", null))
+		var emissive_tex := _resolve_tex(textures, images, img_cache, jm.get("emissiveTexture", null))
 		if emissive_tex != null:
 			mat.set_shader_parameter("u_has_emissive_tex", true)
 			mat.set_shader_parameter("u_emissive_tex", emissive_tex)
 
 		# MatCap
 		mat.set_shader_parameter("u_matcap_color", _vec3_from_arr(mtoon.get("matcapFactor", null), Vector3.ONE))
-		var matcap_tex := _resolve_tex(state, mtoon.get("matcapTexture", null))
+		var matcap_tex := _resolve_tex(textures, images, img_cache, mtoon.get("matcapTexture", null))
 		if matcap_tex != null:
 			mat.set_shader_parameter("u_has_matcap_tex", true)
 			mat.set_shader_parameter("u_matcap_tex", matcap_tex)
@@ -236,13 +229,13 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 		mat.set_shader_parameter("u_rim_fresnel_power", float(mtoon.get("parametricRimFresnelPowerFactor", 5.0)))
 		mat.set_shader_parameter("u_rim_lift", float(mtoon.get("parametricRimLiftFactor", 0.0)))
 		mat.set_shader_parameter("u_rim_lighting_mix", float(mtoon.get("rimLightingMixFactor", 1.0)))
-		var rim_tex := _resolve_tex(state, mtoon.get("rimMultiplyTexture", null))
+		var rim_tex := _resolve_tex(textures, images, img_cache, mtoon.get("rimMultiplyTexture", null))
 		if rim_tex != null:
 			mat.set_shader_parameter("u_has_rim_tex", true)
 			mat.set_shader_parameter("u_rim_tex", rim_tex)
 
 		# UV Animation
-		var anim_mask_tex := _resolve_tex(state, mtoon.get("uvAnimationMaskTexture", null))
+		var anim_mask_tex := _resolve_tex(textures, images, img_cache, mtoon.get("uvAnimationMaskTexture", null))
 		if anim_mask_tex != null:
 			mat.set_shader_parameter("u_has_uv_anim_mask", true)
 			mat.set_shader_parameter("u_uv_anim_mask_tex", anim_mask_tex)
@@ -259,7 +252,7 @@ static func build_materials(gltf_json: Dictionary, state: GLTFState) -> Array:
 			outline_mat.render_priority = clampi(render_offset, -128, 127)
 			outline_mat.set_shader_parameter("u_outline_mode", 2 if outline_mode_str == "screenCoordinates" else 1)
 			outline_mat.set_shader_parameter("u_outline_width", outline_width)
-			var out_tex := _resolve_tex(state, mtoon.get("outlineWidthMultiplyTexture", null))
+			var out_tex := _resolve_tex(textures, images, img_cache, mtoon.get("outlineWidthMultiplyTexture", null))
 			if out_tex != null:
 				outline_mat.set_shader_parameter("u_has_outline_tex", true)
 				outline_mat.set_shader_parameter("u_outline_tex", out_tex)

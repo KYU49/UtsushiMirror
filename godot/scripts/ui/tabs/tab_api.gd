@@ -2,8 +2,12 @@ extends RefCounted
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const TabLicenseScript := preload("res://scripts/ui/tabs/tab_license.gd")
+
+const HOTKEY_KEYS := ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Ctrl+Shift+S"]
 
 var _win
+var license_tab = TabLicenseScript.new()
 var _lbl_srv: Label
 var _sp_ws: SpinBox
 var _sp_osc: SpinBox
@@ -27,6 +31,9 @@ var _chk_send_bones: CheckBox
 var _chk_send_expr: CheckBox
 var _chk_send_cam: CheckBox
 var _chk_send_vrm0: CheckBox
+
+var _chk_global_hk: CheckBox
+var _hk_edits: Dictionary = {} # key -> LineEdit
 
 
 func build(win, vb: VBoxContainer) -> void:
@@ -77,7 +84,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_srv["body"].add_child(b_port)
 
 	# ---- VMC プロトコル (受信)
-	var c_rx: Dictionary = UiWidgets.card(vb, "VMC プロトコル（受信：外部アプリから動かす）")
+	var c_rx: Dictionary = UiWidgets.card(vb, "VMC プロトコル（受信：外部アプリから動かす）", true, false)
 	UiWidgets.note(c_rx["body"], "VSeeFace / VirtualMotionCapture / Waidayo / mocopi / 内蔵トラッキング等からの OSC (UDP) 受信を設定します。")
 
 	_chk_vmc_recv_en = UiWidgets.check(c_rx["body"], "VMC 受信を有効にする", true, func(on: bool):
@@ -132,7 +139,7 @@ func build(win, vb: VBoxContainer) -> void:
 	, is_sync)
 
 	# ---- VMC プロトコル (送信)
-	var c_tx: Dictionary = UiWidgets.card(vb, "VMC プロトコル（送信：他アプリへ送る）")
+	var c_tx: Dictionary = UiWidgets.card(vb, "VMC プロトコル（送信：他アプリへ送る）", true, false)
 	UiWidgets.note(c_tx["body"], "表示中のアバターの姿勢・表情・リップシンク・カメラを他の VMC 対応アプリへ OSC (UDP) 送信します。")
 
 	_chk_vmc_send_en = UiWidgets.check(c_tx["body"], "VMC 送信を有効にする", false, func(on: bool):
@@ -197,39 +204,49 @@ func build(win, vb: VBoxContainer) -> void:
 		apply_vmc.call({"send_vrm0_names": on})
 	, is_sync)
 
-	# ---- 設定の管理
-	var c_cfg: Dictionary = UiWidgets.card(vb, "設定ファイルの管理")
-	var brow := HBoxContainer.new()
-	brow.add_theme_constant_override("separation", 8)
-	c_cfg["body"].add_child(brow)
-
-	var b_save := Button.new()
-	b_save.text = "設定を保存"
-	b_save.pressed.connect(func(): _win.action_save_config())
-	brow.add_child(b_save)
-
-	var b_reload := Button.new()
-	b_reload.text = "設定を再読込"
-	b_reload.pressed.connect(func():
-		if _win.controller == null:
-			return
-		var r: Dictionary = _win.controller.reload_config()
-		if r.get("ok", false):
-			_win.show_snackbar("設定ファイルから再読込しました。")
-		else:
-			_win.show_snackbar("再読込失敗: " + str(r.get("error", "")))
+	# ---- ホットキー設定
+	var c_hk: Dictionary = UiWidgets.card(vb, "ホットキー設定 (F1〜F12)", true, false)
+	_chk_global_hk = UiWidgets.check(c_hk["body"], "グローバルホットキー有効 (他アプリ使用中も反応)", false, func(on: bool):
+		if _win.controller != null:
+			_win.controller.hotkey_manager.apply_params({"global_enabled": on}),
+		is_sync
 	)
-	brow.add_child(b_reload)
+	for hk in HOTKEY_KEYS:
+		var k: String = hk
+		var r := UiWidgets.labeled_row(c_hk["body"], k, 110)
+		var le := LineEdit.new()
+		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		le.text_submitted.connect(func(txt: String): _commit_hotkey(k, txt))
+		le.focus_exited.connect(func(): _commit_hotkey(k, le.text))
+		r.add_child(le)
+		_hk_edits[k] = le
+	UiWidgets.note(c_hk["body"], "書式例: expr:happy / action:screenshot / action:toggle_record / action:toggle_settings")
 
-	var b_exp := Button.new()
-	b_exp.text = "別名で書き出し..."
-	b_exp.pressed.connect(func(): _win.action_export_config())
-	brow.add_child(b_exp)
+	# ---- ショートカット一覧
+	var c_sc: Dictionary = UiWidgets.card(vb, "操作・ショートカット一覧", true, false)
+	var shortcuts := [
+		["ファイル D&D", ".vrm / .vrma / .npz / 画像をメインウィンドウへドロップして読み込み"],
+		["左ドラッグ", "カメラ回転 (オービット)"],
+		["Shift + 左 / 中ドラッグ", "カメラ平行移動 (パン)"],
+		["マウスホイール", "カメラ拡大・縮小 (ズーム)"],
+		["Alt + 左ドラッグ", "枠なしウィンドウ時のウィンドウ移動"],
+		["右クリック", "コンテキストメニュー表示 (設定・トラッキング・表情・小物・背景など)"],
+		["Ctrl + Shift + S", "設定ウィンドウを開く / 閉じる"],
+		["F1 〜 F10", "表情・アクションショートカット (上のホットキー設定で変更可能)"],
+		["F11 / F12", "スクリーンショット撮影 / 録画の開始・停止"],
+	]
+	for pair in shortcuts:
+		var r := UiWidgets.labeled_row(c_sc["body"], str(pair[0]), 175)
+		var l := Label.new()
+		l.text = str(pair[1])
+		l.theme_type_variation = "DimLabel"
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		r.add_child(l)
 
-	var b_imp := Button.new()
-	b_imp.text = "別ファイルから読込..."
-	b_imp.pressed.connect(func(): _win.action_import_config())
-	brow.add_child(b_imp)
+	# ---- 設定のリセット
+	var c_cfg: Dictionary = UiWidgets.card(vb, "設定のリセット")
+	UiWidgets.note(c_cfg["body"], "設定の保存・再読込・書き出し・読み込みは画面下のフッターからいつでも行えます。")
 
 	var b_rst_all := Button.new()
 	b_rst_all.text = "全設定を初期値に戻す"
@@ -250,27 +267,14 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	c_cfg["body"].add_child(b_rst_all)
 
-	# ---- ショートカット一覧
-	var c_sc: Dictionary = UiWidgets.card(vb, "操作・ショートカット一覧")
-	var shortcuts := [
-		["ファイル D&D", ".vrm / .vrma / .npz / 画像をメインウィンドウへドロップして読み込み"],
-		["左ドラッグ", "カメラ回転 (オービット)"],
-		["Shift + 左 / 中ドラッグ", "カメラ平行移動 (パン)"],
-		["マウスホイール", "カメラ拡大・縮小 (ズーム)"],
-		["Alt + 左ドラッグ", "枠なしウィンドウ時のウィンドウ移動"],
-		["右クリック", "コンテキストメニュー表示 (設定・ポーズ・カメラ・背景など)"],
-		["Ctrl + Shift + S", "設定ウィンドウを開く / 閉じる"],
-		["F1 〜 F10", "表情ショートカット (表情タブでカスタマイズ可能)"],
-		["F11 / F12", "スクリーンショット撮影 / 録画の開始・停止"],
-	]
-	for pair in shortcuts:
-		var r := UiWidgets.labeled_row(c_sc["body"], str(pair[0]), 175)
-		var l := Label.new()
-		l.text = str(pair[1])
-		l.theme_type_variation = "DimLabel"
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		r.add_child(l)
+	# ---- ライセンス・OSS クレジット (折りたたみ)
+	license_tab.build(win, vb, true, false)
+
+
+func _commit_hotkey(k: String, txt: String) -> void:
+	if _win.is_syncing or _win.controller == null:
+		return
+	_win.controller.hotkey_manager.apply_params({"bindings": {k: txt.strip_edges()}})
 
 
 func sync(st: Dictionary) -> void:
@@ -308,6 +312,16 @@ func sync(st: Dictionary) -> void:
 		_chk_send_cam.button_pressed = bool(vmc.get("send_camera", false))
 		_chk_send_vrm0.button_pressed = bool(vmc.get("send_vrm0_names", true))
 		_update_vmc_status_labels(vmc)
+
+	var hk: Dictionary = st.get("hotkeys", {})
+	_chk_global_hk.button_pressed = bool(hk.get("global_enabled", false))
+	var binds: Dictionary = hk.get("bindings", {})
+	for k in _hk_edits.keys():
+		var le: LineEdit = _hk_edits[k]
+		if not le.has_focus():
+			le.text = str(binds.get(k, ""))
+
+	license_tab.sync(st)
 
 
 func update_live() -> void:

@@ -30,7 +30,6 @@ static func load_vrm(path: String, bridge: Node = null) -> Dictionary:
 	var gltf_json: Dictionary = glb["json"]
 	var vrm_ver := GlbReaderScript.detect_vrm_version(gltf_json)
 	if vrm_ver == "0.x":
-		# Migrator hook (implemented fully in Milestone 8)
 		gltf_json = Vrm0MigratorScript.migrate_vrm0_to_vrm1(gltf_json)
 	elif vrm_ver != "1.0":
 		return {"ok": false, "error": "File is not a valid VRM model (missing VRMC_vrm/VRM extension)"}
@@ -54,7 +53,7 @@ static func load_vrm(path: String, bridge: Node = null) -> Dictionary:
 	var node_map := _build_node_map(state, gltf_json, generated_root)
 
 	# Build glTF node -> MeshInstance3D mapping
-	var mesh_instances := _collect_mesh_instances(generated_root)
+	var mesh_instances := VrmRuntimeScript.collect_mesh_instances(generated_root)
 	var node_to_mis := _build_node_mesh_map(state, gltf_json, mesh_instances)
 
 	# Build MToon 1.0 ShaderMaterials and replace surfaces on MeshInstance3Ds
@@ -89,7 +88,8 @@ static func load_vrm(path: String, bridge: Node = null) -> Dictionary:
 		lookat,
 		constraints,
 		spring_bone,
-		built_materials
+		built_materials,
+		mesh_instances
 	)
 
 	# Handle VRM 0.x -Z facing normalization if migrated
@@ -205,12 +205,3 @@ static func _apply_materials_to_meshes(
 				var replacement: Material = built_materials[mat_idx]
 				if replacement != null and replacement != orig:
 					mi.set_surface_override_material(s, replacement)
-
-
-static func _collect_mesh_instances(node: Node) -> Array[MeshInstance3D]:
-	var out: Array[MeshInstance3D] = []
-	if node is MeshInstance3D:
-		out.append(node)
-	for c in node.get_children():
-		out.append_array(_collect_mesh_instances(c))
-	return out

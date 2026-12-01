@@ -86,6 +86,7 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.bg_manager.apply_background({"image_path": "", "mode": "solid"})
 	)
 	img_row.add_child(b_iclr)
+	UiWidgets.note(c_bg["body"], "メインウィンドウの背景です。OBS / 録画 / スクショ用の背景は「配信・録画」タブで個別に設定できます。")
 
 	# ---- ウィンドウ状態
 	var c_win: Dictionary = UiWidgets.card(vb, "ウィンドウ状態 (デスクトップマスコット)")

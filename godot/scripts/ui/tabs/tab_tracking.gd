@@ -3,10 +3,10 @@ extends RefCounted
 const TrackingManagerScript := preload("res://scripts/core/tracking_manager.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
-const LipSyncCardScript := preload("res://scripts/ui/tabs/lipsync_card.gd")
 
 var _win
-var lipsync_card = LipSyncCardScript.new()
+# 互換用 (実体は 表情・口パク タブ側の lipsync_card)
+var lipsync_card = null
 
 # テスト契約 (test_tracker_install.gd / test_tracking_ui.gd) 互換フィールド
 var _install_box: VBoxContainer
@@ -135,9 +135,6 @@ func build(win, vb: VBoxContainer) -> void:
 	_calib_lbl.theme_type_variation = "MutedLabel"
 	c_ctl["body"].add_child(_calib_lbl)
 
-	# ---- リップシンク (音声・テキスト)。中身は lipsync_card.gd
-	lipsync_card.build(win, vb)
-
 	# ---- カメラ設定
 	var c_cam: Dictionary = UiWidgets.card(vb, "カメラ設定")
 	var cam_row := UiWidgets.labeled_row(c_cam["body"], "使用カメラ")
@@ -228,7 +225,7 @@ func build(win, vb: VBoxContainer) -> void:
 		_chk_parts[pkey] = cb
 
 	# ---- 目線・まばたき (eyes)
-	var c_eyes: Dictionary = UiWidgets.card(vb, "目線・まばたき")
+	var c_eyes: Dictionary = UiWidgets.card(vb, "目線・まばたき", true, false)
 	_sec["eyes"] = c_eyes["body"]
 	_cards["eyes"] = c_eyes["card"]
 	_checks["gaze"] = UiWidgets.check(c_eyes["body"], "視線トラッキング有効", true, func(on: bool): apply_set.call({"gaze": on}), is_sync)
@@ -246,7 +243,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sliders["blink_sens"] = UiWidgets.slider(c_eyes["body"], "まばたき感度", 0.0, 1.0, 0.02, 0.5, func(v: float): apply_set.call({"blink_sens": v}), is_sync)
 
 	# ---- 表情・口 (expr)
-	var c_expr: Dictionary = UiWidgets.card(vb, "表情・リップシンク")
+	var c_expr: Dictionary = UiWidgets.card(vb, "表情・口の動き (Webカメラ)", true, false)
 	_sec["expr"] = c_expr["body"]
 	_cards["expr"] = c_expr["card"]
 	_checks["expressions"] = UiWidgets.check(c_expr["body"], "表情の自動反映を有効", true, func(on: bool): apply_set.call({"expressions": on}), is_sync)
@@ -259,7 +256,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sliders["surprised_gain"] = UiWidgets.slider(c_expr["body"], "驚きの強さ倍率", 0.0, 2.0, 0.05, 0.8, func(v: float): apply_set.call({"surprised_gain": v}), is_sync)
 
 	# ---- 手・指 (hands)
-	var c_hands: Dictionary = UiWidgets.card(vb, "手・指トラッキング")
+	var c_hands: Dictionary = UiWidgets.card(vb, "手・指トラッキング", true, false)
 	_sec["hands"] = c_hands["body"]
 	_cards["hands"] = c_hands["card"]
 	_checks["fingers"] = UiWidgets.check(c_hands["body"], "指の曲げ伸ばしを反映", true, func(on: bool): apply_set.call({"fingers": on}), is_sync)
@@ -267,7 +264,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sliders["hand_edge"] = UiWidgets.slider(c_hands["body"], "画面端のフェード領域", 0.0, 0.15, 0.005, 0.03, func(v: float): apply_set.call({"hand_edge": v}), is_sync)
 
 	# ---- 上半身・腕・ポーズ (upper)
-	var c_up: Dictionary = UiWidgets.card(vb, "上半身・頭・肩・腕")
+	var c_up: Dictionary = UiWidgets.card(vb, "上半身・頭・肩・腕", true, false)
 	_sec["upper"] = c_up["body"]
 	_cards["upper"] = c_up["card"]
 	_opt_pose_model = UiWidgets.option_row(c_up["body"], "姿勢推定モデル", [
@@ -285,7 +282,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sliders["forearm_twist"] = UiWidgets.slider(c_up["body"], "前腕のねじり配分", 0.0, 1.0, 0.05, 0.7, func(v: float): apply_set.call({"forearm_twist": v}), is_sync)
 
 	# ---- 脚・腰 (legs)
-	var c_legs: Dictionary = UiWidgets.card(vb, "脚・腰の移動")
+	var c_legs: Dictionary = UiWidgets.card(vb, "脚・腰の移動", true, false)
 	_sec["legs"] = c_legs["body"]
 	_cards["legs"] = c_legs["card"]
 	_checks["hips_move"] = UiWidgets.check(c_legs["body"], "腰の前後・左右移動を反映", true, func(on: bool): apply_set.call({"hips_move": on}), is_sync)
@@ -408,7 +405,6 @@ func on_installed(_ok: bool) -> void:
 func update_live() -> void:
 	if _win.controller == null or _win.controller.tracking == null:
 		return
-	lipsync_card.update_live()
 	var trk = _win.controller.tracking
 	var td: Dictionary = trk.to_dict()
 	var running := bool(td.get("running", false))
@@ -445,7 +441,6 @@ func update_live() -> void:
 
 func sync(st: Dictionary) -> void:
 	refresh_install()
-	lipsync_card.sync(st)
 	var tr: Dictionary = st.get("tracking", {})
 	var running := bool(tr.get("running", false))
 	_start_btn.text = "トラッキング停止" if running else "トラッキング開始"

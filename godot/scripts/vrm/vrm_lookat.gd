@@ -43,9 +43,10 @@ func _parse_range(raw: Dictionary, def_in: float, def_out: float) -> Dictionary:
 
 ## Computes yaw/pitch from head bone toward world target and returns expression weights
 ## (if type == "expression") and applies bone eye rotations (if type == "bone").
-func compute_and_apply(humanoid, world_target: Vector3, has_target: bool, lookat_override_mul: float = 1.0) -> Dictionary:
+func compute_and_apply(humanoid, world_target: Vector3, has_target: bool, lookat_override_mul: float = 1.0, override_mode: String = "") -> Dictionary:
 	var expr_out: Dictionary = {}
-	if mode == "off" or not has_target or humanoid == null or not humanoid.has_bone("head"):
+	var eff_mode := override_mode if override_mode != "" else mode
+	if eff_mode == "off" or not has_target or humanoid == null or not humanoid.has_bone("head"):
 		_last_yaw_deg = 0.0
 		_last_pitch_deg = 0.0
 		return expr_out

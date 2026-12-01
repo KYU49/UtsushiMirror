@@ -78,9 +78,9 @@ func apply(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, d
 	})
 	obstacles.append({
 		"type": "sphere",
-		"p0": head_pos + torso_up * (sh_w * 0.14),
+		"p0": head_pos + torso_up * (sh_w * 0.15) - torso_fwd * (sh_w * 0.02),
 		"p1": Vector3.ZERO,
-		"r": clampf(sh_w * 0.50, 0.12, 0.25),
+		"r": clampf(sh_w * 0.40, 0.10, 0.18),
 		"kind": "head",
 	})
 
@@ -117,7 +117,7 @@ func apply(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, d
 		if str(obs.get("kind", "")) == "torso":
 			torso_obstacles.append(obs)
 
-	var hand_pad: float = clampf(sh_w * 0.14, 0.035, 0.075)
+	var hand_pad: float = clampf(sh_w * 0.11, 0.030, 0.055)
 	var ua_pad: float = clampf(sh_w * 0.06, 0.015, 0.032)
 	var alpha: float = (1.0 - exp(-dt * 18.0)) if dt > 0.0 else 1.0
 
@@ -352,14 +352,15 @@ static func _resolve_obstacles(pt: Vector3, pad: float, obstacles: Array, torso_
 				var dist := sqrt(dist_sq)
 				var push_dir := (d_vec / dist) if dist > 1e-5 else torso_fwd
 				var fwd_dot := push_dir.dot(torso_fwd)
+				var front_w := clampf((fwd_dot - 0.35) / 0.45, 0.0, 1.0)
 				if obs["kind"] == "torso":
 					if fwd_dot < 0.35:
 						push_dir += torso_fwd * (0.45 - fwd_dot)
-					push_dir += torso_left * (sign_v * 0.25)
+					push_dir += torso_left * (sign_v * 0.25 * (1.0 - front_w))
 				else:
 					if fwd_dot < 0.20:
 						push_dir += torso_fwd * (0.30 - fwd_dot)
-					push_dir += torso_left * (sign_v * 0.30)
+					push_dir += torso_left * (sign_v * 0.30 * (1.0 - front_w))
 				if push_dir.length_squared() > 1e-8:
 					var u := push_dir.normalized()
 					# バイアス方向へ安全球表面まで厳密に押し出す (めり込み残りを防ぐ)

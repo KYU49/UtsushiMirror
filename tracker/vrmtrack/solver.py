@@ -610,17 +610,19 @@ class Solver:
         if face_c is not None:
             y_w = 1.0 - _ramp(abs(float(hand2d[1] - face_c[1])), sw_safe * 0.25, sw_safe * 0.65)
             out_rel = sign * float(hand2d[0] - face_c[0]) / sw_safe
-            if y_w > 0.0 and out_rel > 0.16:
-                dx += sign * y_w * _ramp(out_rel, 0.16, 0.42) * 0.055
+            if y_w > 0.0 and out_rel > 0.38:
+                dx += sign * y_w * _ramp(out_rel, 0.38, 0.58) * 0.055
         lu, ll = 0.28, 0.26
         reach = (lu + ll) * 0.98
         planar = math.hypot(dx, dy)
         if planar > reach * 0.99:
             s_cl = (reach * 0.99) / planar
             dx, dy, planar = dx * s_cl, dy * s_cl, reach * 0.99
-        base_r = reach * (0.64 - 0.16 * _clamp01(face_near))
+        fn_c = _clamp01(face_near)
+        base_r = reach * (0.64 - 0.04 * fn_c)
         dz_geo = math.sqrt(max(0.02 * 0.02, base_r * base_r - planar * planar * 0.65))
-        dz_est = max(0.02, dz_geo + 0.14 * (palm_scale - 1.0))
+        dz_floor = 0.02 + 0.18 * fn_c
+        dz_est = max(dz_floor, dz_geo + 0.14 * (palm_scale - 1.0))
         t = np.array([dx, dy, dz_est], dtype=float)
         if pose_vec is not None and pose_trust > 0.01:
             p_wr = np.asarray(pose_vec[1], dtype=float)
@@ -630,6 +632,8 @@ class Solver:
             if float(np.linalg.norm(t_p)) > 1e-6:
                 t_p = norm(t_p) * len_p
                 t = t * (1.0 - pose_trust) + t_p * pose_trust
+        if face_near > 0.2 and float(t[2]) < dz_floor:
+            t = np.array([float(t[0]), float(t[1]), dz_floor], dtype=float)
 
         dist = max(0.06, min(reach, float(np.linalg.norm(t))))
         n = norm(t)

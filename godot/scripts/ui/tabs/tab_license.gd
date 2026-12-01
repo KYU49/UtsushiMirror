@@ -5,19 +5,34 @@ const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 
 var _loaded: bool = false
 var _text_edit: TextEdit
+var _set_open: Callable
 
 
-func build(_win, vb: VBoxContainer) -> void:
-	var c: Dictionary = UiWidgets.card(vb, "ライセンス・オープンソースクレジット")
+func build(_win, vb: VBoxContainer, collapsible: bool = false, start_open: bool = true) -> void:
+	var c: Dictionary = UiWidgets.card(vb, "ライセンス・オープンソースクレジット", collapsible, start_open)
+	_set_open = c["set_open"]
 	UiWidgets.note(c["body"], "本ソフトウェアが利用しているエンジン・同梱アセット・OSS ライブラリのライセンス表記です。")
 	_text_edit = TextEdit.new()
 	_text_edit.editable = false
 	_text_edit.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_text_edit.custom_minimum_size = Vector2(0, 560)
+	_text_edit.custom_minimum_size = Vector2(0, 360 if collapsible else 560)
 	_text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_text_edit.text = "（タブを開くとライセンス情報を読み込みます）"
+	_text_edit.text = "（開くとライセンス情報を読み込みます）"
 	c["body"].add_child(_text_edit)
+	if collapsible:
+		for ch in (c["header"] as Node).get_children():
+			if ch is Button:
+				(ch as Button).pressed.connect(func():
+					if c["body"].visible:
+						ensure_loaded()
+				)
+
+
+func open_and_load() -> void:
+	if _set_open.is_valid():
+		_set_open.call(true)
+	ensure_loaded()
 
 
 func ensure_loaded() -> void:
@@ -28,7 +43,8 @@ func ensure_loaded() -> void:
 
 
 func sync(_st: Dictionary) -> void:
-	ensure_loaded()
+	if not _loaded and _text_edit != null and _text_edit.is_visible_in_tree():
+		ensure_loaded()
 
 
 static func _build_license_text() -> String:

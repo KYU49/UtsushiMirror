@@ -157,7 +157,7 @@ func _process(_d: float) -> bool:
 		# ファイルを選んで始めた後に、別のファイルをドロップする
 		_wav2 = _tmp.path_join("tone2.wav")
 		_make_wav(_wav2)
-		var card = _m.settings_window._tab_tracking.lipsync_card
+		var card = _m.settings_window._tab_expr.lipsync_card
 		card._start_audio(_wav)
 		_check("ファイルを選んで始められる", _m.lip_sync.active and _m.lip_sync.path == _wav)
 		_m.settings_window.files_dropped.emit(PackedStringArray([_wav2]))
@@ -166,7 +166,7 @@ func _process(_d: float) -> bool:
 		_m.lip_sync.stop()
 		_check("止めても最後のファイルを覚えている", _m.lip_sync.last_path == _wav2)
 		# 「もう一度」はドロップで始めたファイルを使う
-		var card2 = _m.settings_window._tab_tracking.lipsync_card
+		var card2 = _m.settings_window._tab_expr.lipsync_card
 		for b in card2.audio_box.find_children("*", "Button", true, false):
 			if (b as Button).text == "もう一度":
 				(b as Button).pressed.emit()

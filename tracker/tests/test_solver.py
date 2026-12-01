@@ -847,5 +847,26 @@ r_ns = sv_ns.solve(pose_world=bw_pw, pose_image=im_ns, hands=[(h_ns, pts_back, (
 ok &= check("ノイズ水準(0.66)の誤handednessで反対側の腕へ裏返らない",
             "leftHand" in r_ns.bones and "rightHand" not in r_ns.bones)
 
+# 20) 鼻・口の前へ手をかざしたとき、外へ逃がさず顔の前 (+Z) の中央付近へ届く
+sv_ff = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0, use_face=False))
+sv_ff.aspect = 16.0 / 9.0
+im_ff = [L(x=0.5, y=0.5, z=0.0, visibility=1.0) for _ in range(33)]
+im_ff[0] = L(x=0.50, y=0.45, z=0.0, visibility=1.0)
+im_ff[11] = L(x=0.72, y=0.86, z=0.0, visibility=0.95)  # mirror=True -> モデル右肩
+im_ff[12] = L(x=0.28, y=0.86, z=0.0, visibility=0.95)  # mirror=True -> モデル左肩
+im_ff[13] = L(x=0.70, y=0.88, z=0.0, visibility=0.95)
+im_ff[15] = L(x=0.60, y=0.66, z=0.0, visibility=0.95)  # 右手首が口・顎の下横にある (Fig. 3 相当)
+im_ff[14] = L(x=0.25, y=1.10, z=0.0, visibility=0.10)
+im_ff[16] = L(x=0.25, y=1.20, z=0.0, visibility=0.10)
+bw_ff = body(True)
+bw_ff[13] = L(x=0.18, y=-0.32, z=-0.05, visibility=0.95)
+bw_ff[15] = L(x=0.08, y=-0.45, z=-0.12, visibility=0.95)
+h_ff = [L(x=0.60, y=0.66, z=0.0) for _ in range(21)]
+h_ff[9] = L(x=0.53, y=0.51, z=0.0)
+r_ff = sv_ff.solve(pose_world=bw_ff, pose_image=im_ff, hands=[(h_ff, pts_back, ("Left", 0.92))], t=0.0)
+wr_ff = np.array([-0.15, 0.0, 0.0]) + arm_tip(r_ff, "right")
+ok &= check(f"鼻・口の前にかざした手は外に逃げず顔の前へ届く (x={wr_ff[0]:.3f}, z={wr_ff[2]:.3f})",
+            abs(float(wr_ff[0])) < 0.09 and float(wr_ff[2]) > 0.18)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

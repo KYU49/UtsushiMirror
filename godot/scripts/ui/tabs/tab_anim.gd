@@ -198,7 +198,7 @@ func build(win, vb: VBoxContainer) -> void:
 		meta_row.add_child(ll)
 
 	var list_scroll := ScrollContainer.new()
-	list_scroll.custom_minimum_size = Vector2(0, 300)
+	list_scroll.custom_minimum_size = Vector2(0, 260)
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	c_list["body"].add_child(list_scroll)
 

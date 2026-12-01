@@ -69,43 +69,6 @@ func build(win, vb: VBoxContainer) -> void:
 		)
 		pg.add_child(b)
 
-	# ---- 動くライティング (YAML)
-	var c_dyn: Dictionary = UiWidgets.card(vb, "動くライティング")
-	_opt_dyn = UiWidgets.option_row(c_dyn["body"], "動き", [["", "なし"]], func(id):
-		_dyn_apply({"preset": str(id)}), is_sync)
-	_dyn_desc = UiWidgets.note(c_dyn["body"], "")
-	_sl_dyn_int = UiWidgets.slider(c_dyn["body"], "明るさ", 0.0, 2.0, 0.05, 1.0, func(v: float):
-		_dyn_apply({"intensity": v}), is_sync)
-	_sl_dyn_speed = UiWidgets.slider(c_dyn["body"], "速さ", 0.0, 3.0, 0.05, 1.0, func(v: float):
-		_dyn_apply({"speed": v}), is_sync)
-	_sl_dyn_bpm = UiWidgets.slider(c_dyn["body"], "テンポ (BPM)", 40.0, 240.0, 1.0, 120.0, func(v: float):
-		_dyn_apply({"bpm": v}), is_sync)
-	var dyn_row := HBoxContainer.new()
-	dyn_row.add_theme_constant_override("separation", 8)
-	c_dyn["body"].add_child(dyn_row)
-	var b_dyn_dir := Button.new()
-	b_dyn_dir.text = "フォルダを開く"
-	b_dyn_dir.pressed.connect(func():
-		if _win.controller != null:
-			_win.controller.open_presets_folder("lighting"))
-	dyn_row.add_child(b_dyn_dir)
-	var b_dyn_copy := Button.new()
-	b_dyn_copy.text = "複製して編集"
-	b_dyn_copy.tooltip_text = "選んでいる動きの YAML を自分のフォルダへ写して開きます。保存すると自動で読み込み直します"
-	b_dyn_copy.pressed.connect(_dyn_copy)
-	dyn_row.add_child(b_dyn_copy)
-	var b_dyn_rel := Button.new()
-	b_dyn_rel.text = "読み込み直す"
-	b_dyn_rel.pressed.connect(func():
-		if _win.controller == null:
-			return
-		_fill_dyn_options()
-		_win.controller.dynamic_lighting.reload()
-		_win.show_snackbar("動くライティングを読み込み直しました (%d 件)" % (_dyn_ids.size() - 1)))
-	dyn_row.add_child(b_dyn_rel)
-	UiWidgets.note(c_dyn["body"], "ライトの並び・色・動きを YAML で書いたものです。フォルダに .yaml を置くと、ここに並びます。止めると元のライトに戻ります。")
-	_fill_dyn_options()
-
 	# ---- ライト方向パッド
 	var c_pad: Dictionary = UiWidgets.card(vb, "ライト方向・プレビュー (ドラッグで直感操作)")
 	var pad_center := HBoxContainer.new()
@@ -161,8 +124,45 @@ func build(win, vb: VBoxContainer) -> void:
 		is_sync
 	)
 
+	# ---- 動くライティング (YAML)
+	var c_dyn: Dictionary = UiWidgets.card(vb, "動くライティング", true, false)
+	_opt_dyn = UiWidgets.option_row(c_dyn["body"], "動き", [["", "なし"]], func(id):
+		_dyn_apply({"preset": str(id)}), is_sync)
+	_dyn_desc = UiWidgets.note(c_dyn["body"], "")
+	_sl_dyn_int = UiWidgets.slider(c_dyn["body"], "明るさ", 0.0, 2.0, 0.05, 1.0, func(v: float):
+		_dyn_apply({"intensity": v}), is_sync)
+	_sl_dyn_speed = UiWidgets.slider(c_dyn["body"], "速さ", 0.0, 3.0, 0.05, 1.0, func(v: float):
+		_dyn_apply({"speed": v}), is_sync)
+	_sl_dyn_bpm = UiWidgets.slider(c_dyn["body"], "テンポ (BPM)", 40.0, 240.0, 1.0, 120.0, func(v: float):
+		_dyn_apply({"bpm": v}), is_sync)
+	var dyn_row := HBoxContainer.new()
+	dyn_row.add_theme_constant_override("separation", 8)
+	c_dyn["body"].add_child(dyn_row)
+	var b_dyn_dir := Button.new()
+	b_dyn_dir.text = "フォルダを開く"
+	b_dyn_dir.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.open_presets_folder("lighting"))
+	dyn_row.add_child(b_dyn_dir)
+	var b_dyn_copy := Button.new()
+	b_dyn_copy.text = "複製して編集"
+	b_dyn_copy.tooltip_text = "選んでいる動きの YAML を自分のフォルダへ写して開きます。保存すると自動で読み込み直します"
+	b_dyn_copy.pressed.connect(_dyn_copy)
+	dyn_row.add_child(b_dyn_copy)
+	var b_dyn_rel := Button.new()
+	b_dyn_rel.text = "読み込み直す"
+	b_dyn_rel.pressed.connect(func():
+		if _win.controller == null:
+			return
+		_fill_dyn_options()
+		_win.controller.dynamic_lighting.reload()
+		_win.show_snackbar("動くライティングを読み込み直しました (%d 件)" % (_dyn_ids.size() - 1)))
+	dyn_row.add_child(b_dyn_rel)
+	UiWidgets.note(c_dyn["body"], "ライトの並び・色・動きを YAML で書いたものです。フォルダに .yaml を置くと、ここに並びます。止めると元のライトに戻ります。")
+	_fill_dyn_options()
+
 	# ---- ライト詳細
-	var c_det: Dictionary = UiWidgets.card(vb, "ライト詳細 (Key / Fill / Rim / 環境光)")
+	var c_det: Dictionary = UiWidgets.card(vb, "ライト詳細 (Key / Fill / Rim / 環境光)", true, false)
 	_sl_az = UiWidgets.slider(c_det["body"], "Key 方位角", -180.0, 180.0, 1.0, 35.0, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_azimuth_deg": v}), is_sync)
 	_sl_el = UiWidgets.slider(c_det["body"], "Key 仰角", -60.0, 85.0, 1.0, 30.0, func(v: float):
@@ -188,7 +188,7 @@ func build(win, vb: VBoxContainer) -> void:
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_color": "#" + col.to_html(false)}), is_sync)
 
 	# ---- 落ち影 (キーライトの影)
-	var c_sh: Dictionary = UiWidgets.card(vb, "落ち影 (キーライトの影)")
+	var c_sh: Dictionary = UiWidgets.card(vb, "落ち影 (キーライトの影)", true, false)
 	_chk_sh_en = UiWidgets.check(c_sh["body"], "影を出す", true, func(on: bool):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadows_enabled": on}), is_sync)
 	_sl_sh_opac = UiWidgets.slider(c_sh["body"], "落ち影の濃さ", 0.0, 2.0, 0.02, 1.0, func(v: float):
@@ -260,34 +260,15 @@ func _dyn_copy() -> void:
 	if _win.controller == null:
 		return
 	var dl = _win.controller.dynamic_lighting
-	var id := str(dl.preset_id)
-	if id == "" or id == "custom":
-		id = "band"
-	var src: String = dl._find_path(id)
-	if src == "":
+	var res: Dictionary = dl.duplicate_preset_to_user_dir()
+	if not res.get("ok", false):
+		_win.show_snackbar(str(res.get("error", "")))
 		return
-	var dst_dir: String = _win.controller.presets_dir("lighting")
-	var base := id + "_my"
-	var n := 1
-	while FileAccess.file_exists(dst_dir.path_join(base + ".yaml")):
-		n += 1
-		base = "%s_my%d" % [id, n]
-	var text := FileAccess.get_file_as_string(src)
-	var nm = DynamicLighting.parse_yaml(text)
-	var old_name := str(nm.get("name", id)) if typeof(nm) == TYPE_DICTIONARY else id
-	text = text.replace("name: " + old_name, "name: " + old_name + " (" + base + ")")
-	# 頭に書き方の早見表を付ける (# の行は読み飛ばされる)
-	if not text.contains("動くライティングの書き方"):
-		text = DynamicLighting.GUIDE + text
-	var f := FileAccess.open(dst_dir.path_join(base + ".yaml"), FileAccess.WRITE)
-	if f == null:
-		_win.show_snackbar("書き込めません: " + dst_dir)
-		return
-	f.store_string(text)
-	f.close()
+	var base := str(res["id"])
+	var dst_path := str(res["path"])
 	_fill_dyn_options()
 	dl.apply_params({"preset": base})
-	OS.shell_open(dst_dir.path_join(base + ".yaml"))
+	OS.shell_open(dst_path)
 	_win.show_snackbar("%s.yaml を作りました。書き換えて保存すると、すぐに反映されます" % base)
 
 

@@ -5,6 +5,83 @@ extends Node3D
 ## lighting presets, and SpringBone wind vector.
 
 signal lighting_changed
+signal wind_changed(wind_vec: Vector3)
+
+const DEFAULTS := {
+	"preset": "studio",
+	"key_azimuth_deg": 35.0,
+	"key_elevation_deg": 30.0,
+	"key_energy": 1.15,
+	"key_color": "#fff8f0",
+	"fill_energy": 0.42,
+	"fill_color": "#dce8ff",
+	"rim_energy": 0.55,
+	"rim_color": "#ffffff",
+	"ambient_energy": 0.45,
+	"ambient_color": "#e6ebf5",
+	"shadows_enabled": true,
+	"shadow_opacity": 1.0,
+	"shadow_softness": 0.0,
+	"shadow_blur": 1.0,
+	"shadow_bias": 0.1,
+	"shadow_normal_bias": 2.0,
+	"shadow_distance": 12.0,
+	"shadow_quality": "high",
+	"bloom_enabled": false,
+	"bloom_intensity": 0.25,
+	"exposure": 1.0,
+	"tonemap": "filmic",
+	"wind": Vector3.ZERO,
+	"show_gizmo": false,
+}
+
+const PRESETS := {
+	"studio": {
+		"key_azimuth_deg": 35.0, "key_elevation_deg": 30.0,
+		"key_energy": 1.15, "key_color": "#fff8f0",
+		"fill_energy": 0.42, "fill_color": "#dce8ff",
+		"rim_energy": 0.55, "rim_color": "#ffffff",
+		"ambient_energy": 0.45, "ambient_color": "#e6ebf5",
+		"shadows_enabled": true, "bloom_enabled": false, "bloom_intensity": 0.25,
+		"exposure": 1.0, "tonemap": "filmic",
+	},
+	"daylight": {
+		"key_azimuth_deg": 45.0, "key_elevation_deg": 52.0,
+		"key_energy": 1.35, "key_color": "#fffdf5",
+		"fill_energy": 0.55, "fill_color": "#b8dcff",
+		"rim_energy": 0.35, "rim_color": "#fff7e8",
+		"ambient_energy": 0.6, "ambient_color": "#e6ebf5",
+		"shadows_enabled": true, "bloom_enabled": false, "bloom_intensity": 0.25,
+		"exposure": 1.0, "tonemap": "aces",
+	},
+	"sunset": {
+		"key_azimuth_deg": -65.0, "key_elevation_deg": 12.0,
+		"key_energy": 1.25, "key_color": "#ff9d5c",
+		"fill_energy": 0.35, "fill_color": "#7088c8",
+		"rim_energy": 0.85, "rim_color": "#ffc480",
+		"ambient_energy": 0.35, "ambient_color": "#e6ebf5",
+		"shadows_enabled": true, "bloom_enabled": true, "bloom_intensity": 0.3,
+		"exposure": 1.0, "tonemap": "aces",
+	},
+	"dramatic": {
+		"key_azimuth_deg": 65.0, "key_elevation_deg": 22.0,
+		"key_energy": 1.45, "key_color": "#f5f0ff",
+		"fill_energy": 0.12, "fill_color": "#4a6499",
+		"rim_energy": 1.1, "rim_color": "#7fd6ff",
+		"ambient_energy": 0.18, "ambient_color": "#e6ebf5",
+		"shadows_enabled": true, "bloom_enabled": true, "bloom_intensity": 0.25,
+		"exposure": 1.0, "tonemap": "filmic",
+	},
+	"flat_toon": {
+		"key_azimuth_deg": 10.0, "key_elevation_deg": 25.0,
+		"key_energy": 1.0, "key_color": "#ffffff",
+		"fill_energy": 0.5, "fill_color": "#ffffff",
+		"rim_energy": 0.15, "rim_color": "#ffffff",
+		"ambient_energy": 0.65, "ambient_color": "#e6ebf5",
+		"shadows_enabled": false, "bloom_enabled": false, "bloom_intensity": 0.25,
+		"exposure": 1.0, "tonemap": "linear",
+	},
+}
 
 var key_light: DirectionalLight3D
 var fill_light: DirectionalLight3D
@@ -108,9 +185,18 @@ static func describe_direction(az_deg: float, el_deg: float) -> String:
 	return "%s%s (方位 %.0f°, 仰角 %.0f°)" % [h_txt, v_txt, a, el_deg]
 
 
+static func _parse_color(v: Variant, fallback: Color) -> Color:
+	if typeof(v) == TYPE_COLOR:
+		return v
+	var s := str(v).strip_edges()
+	if s.is_valid_html_color():
+		return Color(s)
+	return Color.from_string(s, fallback)
+
+
 func apply_params(params: Dictionary) -> void:
 	if params.has("preset") and params["preset"] != null:
-		apply_preset(str(params["preset"]))
+		_apply_preset_values(str(params["preset"]))
 	if params.has("key_azimuth_deg") and params["key_azimuth_deg"] != null:
 		key_azimuth_deg = float(params["key_azimuth_deg"])
 	if params.has("key_elevation_deg") and params["key_elevation_deg"] != null:
@@ -118,24 +204,33 @@ func apply_params(params: Dictionary) -> void:
 	if params.has("key_energy") and params["key_energy"] != null:
 		key_energy = maxf(float(params["key_energy"]), 0.0)
 	if params.has("key_color") and params["key_color"] != null:
-		key_color = Color(str(params["key_color"]))
+		key_color = _parse_color(params["key_color"], key_color)
 	if params.has("fill_energy") and params["fill_energy"] != null:
 		fill_energy = maxf(float(params["fill_energy"]), 0.0)
 	if params.has("fill_color") and params["fill_color"] != null:
-		fill_color = Color(str(params["fill_color"]))
+		fill_color = _parse_color(params["fill_color"], fill_color)
 	if params.has("rim_energy") and params["rim_energy"] != null:
 		rim_energy = maxf(float(params["rim_energy"]), 0.0)
 	if params.has("rim_color") and params["rim_color"] != null:
-		rim_color = Color(str(params["rim_color"]))
+		rim_color = _parse_color(params["rim_color"], rim_color)
 	if params.has("ambient_energy") and params["ambient_energy"] != null:
 		ambient_energy = maxf(float(params["ambient_energy"]), 0.0)
 	if params.has("ambient_color") and params["ambient_color"] != null:
-		ambient_color = Color(str(params["ambient_color"]))
+		ambient_color = _parse_color(params["ambient_color"], ambient_color)
 	if params.has("shadows_enabled") and params["shadows_enabled"] != null:
 		shadows_enabled = bool(params["shadows_enabled"])
-	for k in ["shadow_opacity", "shadow_softness", "shadow_blur", "shadow_bias", "shadow_normal_bias", "shadow_distance"]:
-		if params.has(k) and params[k] != null:
-			set(k, maxf(float(params[k]), 0.0))
+	if params.has("shadow_opacity") and params["shadow_opacity"] != null:
+		shadow_opacity = clampf(float(params["shadow_opacity"]), 0.0, 2.0)
+	if params.has("shadow_softness") and params["shadow_softness"] != null:
+		shadow_softness = clampf(float(params["shadow_softness"]), 0.0, 12.0)
+	if params.has("shadow_blur") and params["shadow_blur"] != null:
+		shadow_blur = clampf(float(params["shadow_blur"]), 0.0, 4.0)
+	if params.has("shadow_bias") and params["shadow_bias"] != null:
+		shadow_bias = clampf(float(params["shadow_bias"]), 0.0, 1.0)
+	if params.has("shadow_normal_bias") and params["shadow_normal_bias"] != null:
+		shadow_normal_bias = clampf(float(params["shadow_normal_bias"]), 0.0, 10.0)
+	if params.has("shadow_distance") and params["shadow_distance"] != null:
+		shadow_distance = clampf(float(params["shadow_distance"]), 1.0, 200.0)
 	if params.has("shadow_quality") and params["shadow_quality"] != null:
 		shadow_quality = str(params["shadow_quality"])
 	if params.has("bloom_enabled") and params["bloom_enabled"] != null:
@@ -146,87 +241,74 @@ func apply_params(params: Dictionary) -> void:
 		exposure = clampf(float(params["exposure"]), 0.1, 4.0)
 	if params.has("tonemap") and params["tonemap"] != null:
 		tonemap = str(params["tonemap"])
+	var has_wind := false
 	if params.has("wind") and typeof(params["wind"]) == TYPE_ARRAY and params["wind"].size() >= 3:
 		var w: Array = params["wind"]
 		wind = Vector3(float(w[0]), float(w[1]), float(w[2]))
+		has_wind = true
 	if params.has("show_gizmo") and params["show_gizmo"] != null:
 		show_gizmo = bool(params["show_gizmo"])
 	_apply()
+	if has_wind:
+		wind_changed.emit(wind)
 	lighting_changed.emit()
+
+
+func _apply_preset_values(p_name: String) -> void:
+	preset = p_name
+	if not PRESETS.has(p_name):
+		return
+	var p: Dictionary = PRESETS[p_name]
+	key_azimuth_deg = float(p["key_azimuth_deg"])
+	key_elevation_deg = float(p["key_elevation_deg"])
+	key_energy = float(p["key_energy"])
+	key_color = Color(str(p["key_color"]))
+	fill_energy = float(p["fill_energy"])
+	fill_color = Color(str(p["fill_color"]))
+	rim_energy = float(p["rim_energy"])
+	rim_color = Color(str(p["rim_color"]))
+	ambient_energy = float(p["ambient_energy"])
+	ambient_color = Color(str(p["ambient_color"]))
+	shadows_enabled = bool(p["shadows_enabled"])
+	bloom_enabled = bool(p["bloom_enabled"])
+	bloom_intensity = float(p["bloom_intensity"])
+	exposure = float(p["exposure"])
+	tonemap = str(p["tonemap"])
 
 
 func apply_preset(p_name: String) -> void:
-	preset = p_name
-	match p_name:
-		"studio":
-			key_azimuth_deg = 35.0
-			key_elevation_deg = 30.0
-			key_energy = 1.15
-			key_color = Color("#fff8f0")
-			fill_energy = 0.42
-			fill_color = Color("#dce8ff")
-			rim_energy = 0.55
-			rim_color = Color("#ffffff")
-			ambient_energy = 0.45
-			shadows_enabled = true
-			bloom_enabled = false
-			tonemap = "filmic"
-		"daylight":
-			key_azimuth_deg = 45.0
-			key_elevation_deg = 52.0
-			key_energy = 1.35
-			key_color = Color("#fffdf5")
-			fill_energy = 0.55
-			fill_color = Color("#b8dcff")
-			rim_energy = 0.35
-			rim_color = Color("#fff7e8")
-			ambient_energy = 0.6
-			shadows_enabled = true
-			bloom_enabled = false
-			tonemap = "aces"
-		"sunset":
-			key_azimuth_deg = -65.0
-			key_elevation_deg = 12.0
-			key_energy = 1.25
-			key_color = Color("#ff9d5c")
-			fill_energy = 0.35
-			fill_color = Color("#7088c8")
-			rim_energy = 0.85
-			rim_color = Color("#ffc480")
-			ambient_energy = 0.35
-			shadows_enabled = true
-			bloom_enabled = true
-			bloom_intensity = 0.3
-			tonemap = "aces"
-		"dramatic":
-			key_azimuth_deg = 65.0
-			key_elevation_deg = 22.0
-			key_energy = 1.45
-			key_color = Color("#f5f0ff")
-			fill_energy = 0.12
-			fill_color = Color("#4a6499")
-			rim_energy = 1.1
-			rim_color = Color("#7fd6ff")
-			ambient_energy = 0.18
-			shadows_enabled = true
-			bloom_enabled = true
-			bloom_intensity = 0.25
-			tonemap = "filmic"
-		"flat_toon":
-			key_azimuth_deg = 10.0
-			key_elevation_deg = 25.0
-			key_energy = 1.0
-			key_color = Color("#ffffff")
-			fill_energy = 0.5
-			fill_color = Color("#ffffff")
-			rim_energy = 0.15
-			rim_color = Color("#ffffff")
-			ambient_energy = 0.65
-			shadows_enabled = false
-			bloom_enabled = false
-			tonemap = "linear"
+	_apply_preset_values(p_name)
 	_apply()
 	lighting_changed.emit()
+
+
+func reset_to_defaults() -> void:
+	_apply_preset_values(str(DEFAULTS["preset"]))
+	shadow_opacity = float(DEFAULTS["shadow_opacity"])
+	shadow_softness = float(DEFAULTS["shadow_softness"])
+	shadow_blur = float(DEFAULTS["shadow_blur"])
+	shadow_bias = float(DEFAULTS["shadow_bias"])
+	shadow_normal_bias = float(DEFAULTS["shadow_normal_bias"])
+	shadow_distance = float(DEFAULTS["shadow_distance"])
+	shadow_quality = str(DEFAULTS["shadow_quality"])
+	wind = DEFAULTS["wind"]
+	show_gizmo = bool(DEFAULTS["show_gizmo"])
+	_apply()
+	wind_changed.emit(wind)
+	lighting_changed.emit()
+
+
+## 動くライティング等から環境光色・強さを上書きする (MToon グローバル uniform も同時更新)。
+func apply_ambient_override(col: Color, energy: float, extra_env: Environment = null) -> void:
+	var e := maxf(energy, 0.0)
+	RenderingServer.global_shader_parameter_set("vv_ambient_color", Vector3(col.r, col.g, col.b))
+	RenderingServer.global_shader_parameter_set("vv_ambient_energy", e)
+	if world_env != null and world_env.environment != null:
+		world_env.environment.ambient_light_color = col
+		world_env.environment.ambient_light_energy = e
+	if extra_env != null:
+		extra_env.ambient_light_color = col
+		extra_env.ambient_light_energy = e
 
 
 func to_dict() -> Dictionary:

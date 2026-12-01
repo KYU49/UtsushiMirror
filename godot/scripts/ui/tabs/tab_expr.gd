@@ -2,10 +2,10 @@ extends RefCounted
 
 const VrmExpressionsScript := preload("res://scripts/vrm/vrm_expressions.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
-
-const HOTKEY_KEYS := ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Ctrl+Shift+S"]
+const LipSyncCardScript := preload("res://scripts/ui/tabs/lipsync_card.gd")
 
 var _win
+var lipsync_card = LipSyncCardScript.new()
 var _opt_lookat: OptionButton
 var _sl_lx: HSlider
 var _sl_ly: HSlider
@@ -14,9 +14,6 @@ var _sl_lz: HSlider
 var _expr_box: VBoxContainer
 var _expr_sliders: Dictionary = {} # ename -> HSlider
 var _last_expr_list_key: String = ""
-
-var _chk_global_hk: CheckBox
-var _hk_edits: Dictionary = {} # key -> LineEdit
 
 
 func build(win, vb: VBoxContainer) -> void:
@@ -84,36 +81,15 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	qg.add_child(b_rst)
 
+	# ---- リップシンク (音声・テキスト)
+	lipsync_card.build(win, vb)
+
 	# ---- 個別スライダー
-	var c_sl: Dictionary = UiWidgets.card(vb, "表情ウェイト個別調整")
+	var c_sl: Dictionary = UiWidgets.card(vb, "表情ウェイト個別調整", true, false)
 	_expr_box = VBoxContainer.new()
 	_expr_box.add_theme_constant_override("separation", 6)
 	c_sl["body"].add_child(_expr_box)
 	_rebuild_expr_sliders(VrmExpressionsScript.PRESET_NAMES)
-
-	# ---- ショートカットキー
-	var c_hk: Dictionary = UiWidgets.card(vb, "ホットキー設定 (F1〜F12)")
-	_chk_global_hk = UiWidgets.check(c_hk["body"], "グローバルホットキー有効 (他アプリ使用中も反応)", false, func(on: bool):
-		if _win.controller != null:
-			_win.controller.hotkey_manager.apply_params({"global_enabled": on}),
-		is_sync
-	)
-	for hk in HOTKEY_KEYS:
-		var k: String = hk
-		var r := UiWidgets.labeled_row(c_hk["body"], k, 110)
-		var le := LineEdit.new()
-		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		le.text_submitted.connect(func(txt: String): _commit_hotkey(k, txt))
-		le.focus_exited.connect(func(): _commit_hotkey(k, le.text))
-		r.add_child(le)
-		_hk_edits[k] = le
-	UiWidgets.note(c_hk["body"], "書式例: expr:happy / action:screenshot / action:toggle_record / action:toggle_settings")
-
-
-func _commit_hotkey(k: String, txt: String) -> void:
-	if _win.is_syncing or _win.controller == null:
-		return
-	_win.controller.hotkey_manager.apply_params({"bindings": {k: txt.strip_edges()}})
 
 
 func _rebuild_expr_sliders(names: Array) -> void:
@@ -144,7 +120,12 @@ func on_model_loaded(info: Dictionary) -> void:
 		_rebuild_expr_sliders(VrmExpressionsScript.PRESET_NAMES)
 
 
+func update_live() -> void:
+	lipsync_card.update_live()
+
+
 func sync(st: Dictionary) -> void:
+	lipsync_card.sync(st)
 	UiWidgets.select_option_by_meta(_opt_lookat, str(st.get("lookat_mode", "camera")))
 	var lt: Array = st.get("lookat_target", [0.0, 1.4, 2.0])
 	if lt.size() >= 3:
@@ -165,11 +146,3 @@ func sync(st: Dictionary) -> void:
 			_rebuild_expr_sliders(keys)
 	for k in _expr_sliders.keys():
 		(_expr_sliders[k] as HSlider).value = float(ex.get(k, 0.0))
-
-	var hk: Dictionary = st.get("hotkeys", {})
-	_chk_global_hk.button_pressed = bool(hk.get("global_enabled", false))
-	var binds: Dictionary = hk.get("bindings", {})
-	for k in _hk_edits.keys():
-		var le: LineEdit = _hk_edits[k]
-		if not le.has_focus():
-			le.text = str(binds.get(k, ""))
