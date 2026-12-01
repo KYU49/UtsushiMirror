@@ -22,7 +22,8 @@ const PROPS := {
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
 		"curl": 0.75, "thumb": [0.45, 0.7, 0.6], "thumb_yaw": 0.25,
 		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}, "slide": Vector3(1, 0, 0),
-		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true},
+		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true,
+		"thumb_relax": [0.3, 0.2]},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 0.9, "thumb": [0.35, 0.3, 0.25], "thumb_yaw": 1.2,
 		"thumb_target": {"left": Vector2(-0.040, 0.004), "right": Vector2(0.030, -0.006)}},
@@ -1493,7 +1494,7 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			# 親指の先の骨の腹 (曲げると先が動く向き) を pad_to へ向ける。爪は反対 (画面の手前) を向く
 			var pad := (r * faxis).cross(r * (offs[2] as Vector3)).normalized()
 			c += 0.3 * (1.0 - pad.dot(pad_to))
-		c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
+			c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
 		return [c, angs, root]
 	var best := Vector3(0.0, float(th[0]), 0.0)
 	var best_r: Array = eval.call(best)
@@ -1527,7 +1528,22 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 					if float(rr[0]) < float(best_r[0]):
 						best_r = rr
 						best = v
-	return {"v": best, "root": best_r[2], "angs": best_r[1], "axis": faxis, "cost": best_r[0]}
+	var root_q: Quaternion = best_r[2]
+	var angs_out: Array = (best_r[1] as Array).duplicate()
+	if def.has("thumb_relax"):
+		# 自然な手では親指は伸び切らず、わずかに曲がる: 中と先の関節を少し曲げ、先が下がる分の半分だけ付け根の骨を
+		# 同じ軸で起こす (親指の先は面の上のほぼ同じ所に残り、腹が軽く面に触れる。全部起こすと先が板の縁より上に出る)
+		var rx: Array = def.thumb_relax
+		var l1 := (offs[0] as Vector3).length()
+		var l2 := (offs[1] as Vector3).length()
+		var l3 := (offs[2] as Vector3).length()
+		var d1 := float(rx[0])
+		var d2 := float(rx[1])
+		angs_out[1] = clampf(float(angs_out[1]) + d1, float(ranges[1][0]), float(ranges[1][1]))
+		angs_out[2] = clampf(float(angs_out[2]) + d2, float(ranges[2][0]), float(ranges[2][1]))
+		var lift := (d1 * (l2 + l3) + d2 * l3) / maxf(l1 + l2 + l3, 1e-5) * 0.5
+		root_q = (root_q * Quaternion(faxis, -lift)).normalized()
+	return {"v": best, "root": root_q, "angs": angs_out, "axis": faxis, "cost": best_r[0]}
 
 
 ## 手のひら・指の付け根が小物の面から外に出るための、手の動き (小物はこの逆へ動かす)
