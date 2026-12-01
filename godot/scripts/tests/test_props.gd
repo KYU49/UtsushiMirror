@@ -176,25 +176,49 @@ func _finish_job() -> void:
 			print("  thumb r %.4f / %.4f" % [rr, r0])
 			_check("%s: 親指が筒に沈まない" % job[0], rr > r0)
 		if kind in ["single", "two"]:
-			# 指の関節と指先が、小物の面の外にある (めり込まない)
+			# 指の関節と指先が、小物の面の外にある (めり込まない) ＋ 親指・中指・薬指が面から浮きすぎていない
 			var sdf: Callable = props._node_sdf()
 			var worst := INF
 			var worst_at := ""
+			var thumb_dists := {}
+			var thumb_local_ys := {}
+			var max_grip_d := 0.0
+			var max_thumb_cost := 0.0
+			var root_inv_g: Transform3D = vrm.global_transform.affine_inverse()
+			var node_inv: Transform3D = node.global_transform.affine_inverse()
+			var sc_g := maxf(props.get_scale(), 1.0)
 			for s2 in hands:
+				var sol2: Dictionary = props._grip_for(vrm, vrm.humanoid, props.PROPS[str(job[1])], s2)
+				max_thumb_cost = maxf(max_thumb_cost, float(sol2.get("thumb_cost", 1.0)))
 				for fn in ["Thumb", "Index", "Middle", "Ring", "Little"]:
 					var names := [s2 + "ThumbMetacarpal", s2 + "ThumbProximal", s2 + "ThumbDistal"] if fn == "Thumb" else [s2 + fn + "Proximal", s2 + fn + "Intermediate", s2 + fn + "Distal"]
 					var pts := []
 					for n in names:
-						pts.append(vrm.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform(n).origin)
-					pts.append(pts[2] + (pts[2] - pts[1]) * 0.8)
+						pts.append(root_inv_g * vrm.humanoid.get_bone_world_transform(n).origin)
+					var tip_k := 0.9 if fn == "Thumb" else 0.8
+					pts.append(pts[2] + (pts[2] - pts[1]) * tip_k)
 					for i in range(1, 4):
 						for t in [0.5, 1.0]:
 							var dd := float(sdf.call((pts[i - 1] as Vector3).lerp(pts[i], t)))
 							if dd < worst:
 								worst = dd
 								worst_at = "%s%s%d" % [s2, fn, i]
-			print("  finger-surface min %.4f (%s)" % [worst, worst_at])
+					var tip_d := float(sdf.call(pts[3]))
+					if fn == "Thumb":
+						thumb_dists[s2] = tip_d
+						thumb_local_ys[s2] = (node_inv * (vrm.global_transform * (pts[3] as Vector3))).y
+					elif fn in ["Middle", "Ring"]:
+						max_grip_d = maxf(max_grip_d, tip_d)
+			print("  finger-surface min %.4f (%s), thumb_d=%s, grip_tip_max=%.4f, thumb_cost=%.4f" % [worst, worst_at, str(thumb_dists), max_grip_d, max_thumb_cost])
 			_check("%s: 指が小物にめり込まない" % job[0], worst > 0.002)
+			for s2 in thumb_dists:
+				_check("%s: %s の親指が小物から浮かない" % [job[0], s2], float(thumb_dists[s2]) < 0.026 * sc_g)
+			_check("%s: 中指・薬指が小物から浮かない" % job[0], max_grip_d < 0.035 * sc_g)
+			_check("%s: 親指の探索が収束している" % job[0], max_thumb_cost < 0.25)
+			if kind == "two" and thumb_local_ys.has("left") and thumb_local_ys.has("right"):
+				var y_diff := absf(float(thumb_local_ys.left) - float(thumb_local_ys.right)) * node.global_transform.basis.get_scale().y
+				print("  two-hand thumb y diff %.4f" % y_diff)
+				_check("%s: 左右の親指の高さが大きくズレない" % job[0], y_diff < 0.035 * sc_g)
 		if str(job[4]) == "twist":
 			for s3 in _twist:
 				var e3: Dictionary = _twist[s3]

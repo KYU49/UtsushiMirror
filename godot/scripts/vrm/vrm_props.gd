@@ -14,25 +14,25 @@ extends RefCounted
 
 const PROPS := {
 	"mic": {"name": "マイク", "scene": "res://assets/props/mic.glb", "kind": "single", "grip": "cylinder", "r": 0.019, "gy": 0.0,
-		"curl": 1.25, "thumb": [0.55, 0.55, 0.45], "aim": "mouth", "wrap": "couple", "fit": true,
-		"palm_at": Vector2(0.85, 0.16)},
+		"curl": 1.25, "thumb": [0.55, 0.55, 0.45], "aim": "mouth", "palm_at": Vector2(0.85, 0.16)},
 	"phone": {"name": "スマホ (片手)", "scene": "res://assets/props/phone.glb", "kind": "single", "grip": "phone",
-		"curl": 1.0, "curl_j": [0.0, 0.55, 0.45], "thumb": [0.1, 0.1, 0.05], "aim": "eyes",
-		"thumb_target": {"left": Vector2(-0.012, 0.0), "right": Vector2(0.012, 0.0)}},
+		"curl": 0.95, "curl_j": [0.35, 0.75, 0.65], "thumb": [0.25, 0.25, 0.2], "aim": "eyes",
+		"palm_at": Vector2(0.75, 0.16), "slide": Vector3(1, 0, 0), "thumb_pad": true, "thumb_open": 75.0, "thumb_relax": [0.20, 0.15],
+		"thumb_target": {"left": Vector2(-0.010, -0.006), "right": Vector2(0.010, -0.006)}},
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
-		"curl": 0.75, "thumb": [0.45, 0.7, 0.6], "thumb_yaw": 0.25,
+		"curl": 0.75, "thumb": [0.45, 0.7, 0.6],
 		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}, "slide": Vector3(1, 0, 0),
-		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true, "wrap": "couple",
-		"thumb_relax": [0.3, 0.2]},
+		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true, "thumb_relax": [0.3, 0.2]},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
-		"curl": 0.9, "thumb": [0.35, 0.3, 0.25], "thumb_yaw": 1.2,
-		"thumb_target": {"left": Vector2(-0.040, 0.004), "right": Vector2(0.030, -0.006)}},
+		"curl": 0.95, "curl_j": [0.85, 0.95, 0.55], "thumb": [0.45, 0.45, 0.35],
+		"palm_at": Vector2(0.68, 0.18), "thumb_pad": true, "thumb_open": 75.0, "thumb_relax": [0.20, 0.15],
+		"thumb_target": {"left": Vector2(-0.041, 0.005), "right": Vector2(0.036, 0.004)}},
 	"coffee": {"name": "コーヒー", "scene": "res://assets/props/coffee.glb", "kind": "single", "grip": "cylinder", "r": 0.038, "gy": -0.005,
-		"curl": 0.85, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.076},
+		"curl": 0.85, "curl_j": [0.85, 1.05, 0.65], "thumb": [0.9, 0.45, 0.45], "palm_at": Vector2(0.62, 0.18), "aim": "upright", "top": 0.076},
 	"can": {"name": "缶", "scene": "res://assets/props/can.glb", "kind": "single", "grip": "cylinder", "r": 0.033, "gy": -0.005,
-		"curl": 0.95, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.064},
+		"curl": 0.95, "curl_j": [0.85, 1.05, 0.65], "thumb": [0.9, 0.45, 0.45], "palm_at": Vector2(0.62, 0.18), "aim": "upright", "top": 0.064},
 	"glass": {"name": "コップ", "scene": "res://assets/props/glass.glb", "kind": "single", "grip": "cylinder", "r": 0.036, "gy": -0.008,
-		"curl": 0.9, "curl_j": [0.95, 1.1, 0.45], "thumb": [1.1, 0.45, 0.45], "thumb_yaw": -2.4, "aim": "upright", "top": 0.054},
+		"curl": 0.9, "curl_j": [0.85, 1.05, 0.65], "thumb": [0.9, 0.45, 0.45], "palm_at": Vector2(0.62, 0.18), "aim": "upright", "top": 0.054},
 	"stand_mic": {"name": "スタンドマイク", "scene": "res://assets/props/stand_mic.glb", "kind": "stand",
 		"curl": 1.3, "thumb": [0.55, 0.55, 0.45]},
 	"boom_mic": {"name": "アーム付きマイク", "scene": "res://assets/props/boom_mic.glb", "kind": "boom"},
@@ -153,6 +153,8 @@ func apply(runtime: Node3D, humanoid, composed_bones: Dictionary, dt: float, tra
 		return
 	var def: Dictionary = PROPS[prop_id]
 	_ensure_node(runtime, def)
+	if _node != null:
+		_update_look()
 	if _action != "":
 		_action_t += dt
 		if _action_t > 3.2:
@@ -170,8 +172,7 @@ func apply(runtime: Node3D, humanoid, composed_bones: Dictionary, dt: float, tra
 	elif kind == "boom":
 		_apply_boom(dt, ctx, runtime, humanoid)
 	if _node != null:
-		_node.visible = weight > 0.02
-		_update_look()
+		_node.visible = weight > (0.25 if kind in ["single", "two"] else 0.02)
 
 
 func _ensure_node(runtime: Node3D, def: Dictionary) -> void:
@@ -391,13 +392,15 @@ func _grip_raw(def: Dictionary, side: String) -> Dictionary:
 	match str(def.grip):
 		"cylinder":
 			var r := float(def.get("r", 0.02))
-			return {"g": Vector3(0, float(def.get("gy", 0.0)), -r), "b": _hand_basis(side, Vector3(f, 0, 0), Vector3(0, 0, 1))}
+			var ty := 0.32 if r >= 0.03 else 0.0
+			var F := Vector3(f, ty, 0.0).normalized()
+			return {"g": Vector3(0, float(def.get("gy", 0.0)), -r), "b": _hand_basis(side, F, Vector3(0, 0, 1))}
 		"phone":
 			# 手のひらは背面の、親指の側の縁の近く。指は背面を横切り、反対の縁に掛かる
-			return {"g": Vector3(-f * 0.030, -0.028, -0.0062), "b": _hand_basis(side, Vector3(f * 0.85, 0.45, 0), Vector3(0, 0, 1))}
+			return {"g": Vector3(-f * 0.026, -0.024, -0.0065), "b": _hand_basis(side, Vector3(f * 0.92, 0.22, 0.0), Vector3(0, 0, 1))}
 		"pad":
 			# グリップの外側に手のひらを当て、指はグリップの後ろを回り込む。親指は前の面 (スティック・ボタンの所) へ
-			return {"g": Vector3(-f * 0.069, -0.022, -0.008), "b": _hand_basis(side, Vector3(f * 0.6, 0.05, -0.8), Vector3(f * 0.78, 0.25, 0.58))}
+			return {"g": Vector3(-f * 0.066, -0.008, -0.006), "b": _hand_basis(side, Vector3(f * 0.62, -0.08, -0.78), Vector3(f * 0.74, 0.16, 0.65))}
 		"phone2":
 			# スマホは手の奥 (指の付け根の近く) まで入れ、指は背面に沿って曲げる。親指の付け根が画面より上に来て、親指が曲がる余裕ができる
 			return {"g": Vector3(-f * 0.060, -0.010, 0.015), "b": _hand_basis(side, Vector3(f * 0.35, 0.25, -1.0), Vector3(f * 0.8, 0.0, 0.55))}
@@ -511,22 +514,31 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 		if aim == "upright" and humanoid.has_bone("hips"):
 			# 飲み物は腰より下へは下げない (手を下ろしても、おなかの前で止まる)
 			P.origin.y = maxf(P.origin.y, _pos(humanoid, root_inv, "hips").y + DRINK_MIN_ABOVE_HIPS * k)
-			# 腰から下では、体 (服を含む) の前の面より前に置く
+			# 体 (服を含む) の前の面より前に置く
 			P.origin = _in_front_of_body(runtime, humanoid, ctx, P.origin, float(def.get("r", 0.035)) * get_scale() + 0.03, 0.07)
+		elif humanoid.has_bone("hips"):
+			# マイク・スマホ等も、休めた手が体・衣装に刺さらないよう体の前へ逃がす
+			P.origin = _in_front_of_body(runtime, humanoid, ctx, P.origin, 0.04 * get_scale(), 0.05)
+		P = _clamp_reach_single(humanoid, P, sol, side, ctx)
+		if aim == "upright" and humanoid.has_bone("hips"):
+			P.origin.y = maxf(P.origin.y, _pos(humanoid, root_inv, "hips").y + DRINK_MIN_ABOVE_HIPS * k)
 		P = _smooth_transform("single", P, dt, 16.0)
 	else:
 		P = _default_single(def, side, ctx)
+		if aim == "upright" and humanoid.has_bone("hips") and _action != "drink":
+			P.origin = _in_front_of_body(runtime, humanoid, ctx, P.origin, float(def.get("r", 0.035)) * get_scale() + 0.06, 0.08)
 		if _action == "drink":
 			var s := _drink_curve(_action_t)
 			var top := float(def.get("top", 0.07)) * get_scale()
 			var sip_axis := (up * 0.62 - fwd * 0.78).normalized()
 			var sip_origin: Vector3 = mouth + fwd * (0.02 * k) - sip_axis * (top + 0.005) + up * 0.0
-			var sip := Transform3D(_basis_yz(sip_axis, fwd), sip_origin)
+			var z_hint_drink := (fwd * 0.57 - side_v * 0.82).normalized()
+			var sip := Transform3D(_basis_yz(sip_axis, z_hint_drink), sip_origin)
 			P = _lerp_transform(P, sip, s)
 	_reach_grip(runtime, humanoid, composed, side, P, sol, w, ctx)
 	# 実際に届いた手に、覚えた握りのまま小物を置く
 	_place(_hand_xf(humanoid, root_inv, composed, side) * (sol.hp as Transform3D))
-	_pose_fingers(humanoid, composed, sol, w)
+	_pose_fingers(humanoid, composed, sol, _ss(0.05, 0.55, weight))
 
 
 func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transform3D:
@@ -539,10 +551,10 @@ func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transfor
 	var eyes: Vector3 = ctx.eyes
 	match str(def.get("aim", "")):
 		"mouth":
-			var axis := (up * 0.72 - fwd * 0.69).normalized()
-			var head_pt := mouth + fwd * (0.045 * k)
+			var axis := (up * 0.78 - fwd * 0.62 - side_v * 0.12).normalized()
+			var head_pt := mouth + fwd * (0.085 * k) - up * (0.022 * k) + side_v * (0.015 * k)
 			var origin := head_pt - axis * (0.112 * get_scale())
-			return Transform3D(_basis_yz(axis, fwd + side_v * 0.3), origin + side_v * (0.01 * k))
+			return Transform3D(_basis_yz(axis, fwd + side_v * 0.45), origin)
 		"eyes":
 			var o := chest + fwd * (0.27 * k) + up * (0.11 * k) + side_v * (0.06 * k)
 			var to_eyes := (eyes - o).normalized()
@@ -550,8 +562,9 @@ func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transfor
 			var y := up - to_eyes * up.dot(to_eyes)
 			return Transform3D(Basis(y.cross(to_eyes).normalized(), y.normalized(), to_eyes), o)
 		_:
-			var o2 := chest + fwd * (0.24 * k) - up * (0.13 * k) + side_v * (0.12 * k)
-			return Transform3D(_basis_yz(Vector3.UP, fwd), o2)
+			var o2 := chest + fwd * maxf(0.26 * k, 0.23) - up * (0.11 * k) + side_v * maxf(0.15 * k, 0.13)
+			var z_hint := (fwd * 0.57 - side_v * 0.82).normalized()
+			return Transform3D(_basis_yz(Vector3.UP, z_hint), o2)
 
 
 ## トラッキング中の決まり
@@ -652,13 +665,20 @@ func _apply_two(runtime: Node3D, humanoid, composed: Dictionary, dt: float, trac
 	var B := _basis_xz(x_axis, to_eyes)
 	var mid := ((gl.g as Vector3) + (gr.g as Vector3)) * 0.5
 	var P := Transform3D(B, center - B * mid)
+	var sols := {}
+	for s in ["left", "right"]:
+		sols[s] = _grip_for(runtime, humanoid, def, s)
+	P = _clamp_reach_two(humanoid, P, sols, ctx)
+	if humanoid.has_bone("hips"):
+		P.origin.y = maxf(P.origin.y, _pos(humanoid, root_inv, "hips").y + PAD_MIN_ABOVE_HIPS * k)
 	if bool(tracked.get("left", false)) or bool(tracked.get("right", false)):
 		P = _smooth_transform("two", P, dt, 14.0)
 	_place(P)
+	var wf := _ss(0.05, 0.55, weight)
 	for s in ["left", "right"]:
-		var sol := _grip_for(runtime, humanoid, def, s)
+		var sol: Dictionary = sols[s]
 		_reach_grip(runtime, humanoid, composed, s, P, sol, w, ctx)
-		_pose_fingers(humanoid, composed, sol, w)
+		_pose_fingers(humanoid, composed, sol, wf)
 
 
 # ---------------------------------------------------------------------------
@@ -817,11 +837,11 @@ const BOOM_TILT := 20.0     # マイクを傾ける角度 (度)。上を顔の�
 const BOOM_BASE_SCALE := 0.74  # 大きさ 1 のときの、作ったモデルに対する倍率 (ふつうの人の顔に合う大きさ)
 const BOOM_SIDE := 10.0     # アームの側へずらす角度 (度)
 const BOOM_MOUNT := Vector3(0, -0.20, 0)  # マイクの中での、アームの先の位置
-const BOOM_ARM1 := 0.46    # クランプ側の腕の長さ (大きさ 1 のとき)
-const BOOM_ARM2 := 0.36    # マイク側の腕の長さ
-const BOOM_BASE_SIDE := 0.26  # アームの付け根: マイクの受けから、アームの側へ
-const BOOM_BASE_FWD := 0.30   # 手前へ
-const BOOM_BASE_DOWN := 0.40  # 下へ
+const BOOM_ARM1 := 0.68    # クランプ側の腕の長さ (大きさ 1 のとき)
+const BOOM_ARM2 := 0.38    # マイク側の腕の長さ
+const BOOM_BASE_SIDE := 0.38  # アームの付け根: マイクの受けから、アームの側へ
+const BOOM_BASE_FWD := 0.32   # 手前へ
+const BOOM_BASE_DOWN := 0.64  # 下へ
 
 
 ## 体の前の面 (立った姿勢で、胸の骨から見た前への距離) を、横 2cm・縦 2cm ごとに頂点から一度だけ測る。
@@ -878,13 +898,13 @@ func _front_at(rel: Vector3, rad: float) -> float:
 	return best
 
 
-## 胸より下にある点 p を、胴 (横は ±18cm) の前の面より clear だけ前に出す。half_h: 点の上下の広がり
+## 胸の上部より下にある点 p を、胴 (横は ±18cm) の前の面より clear だけ前に出す。half_h: 点の上下の広がり
 func _in_front_of_body(runtime: Node3D, humanoid, ctx: Dictionary, p: Vector3, clear: float, half_h: float) -> Vector3:
 	_ensure_front(runtime, humanoid)
 	var q: Quaternion = ctx.q_chest
 	var chest: Vector3 = ctx.chest
 	var rel: Vector3 = q.inverse() * (p - chest)
-	if rel.y > -0.05:
+	if rel.y > 0.14:
 		return p
 	var fz := -1000.0
 	var y := rel.y - half_h
@@ -1095,9 +1115,11 @@ func _solve_arm(runtime: Node3D, humanoid, composed: Dictionary, side: String, w
 	var rel := goal - sh
 	var dist := clampf(rel.length(), maxf(0.05, absf(lu - ll) + 0.01), (lu + ll) * 0.999)
 	var n := rel.normalized() if rel.length_squared() > 1e-8 else (el - sh).normalized()
-	# 肘の向き: 今の肘の向きを基にし、体の外・下へ少し寄せて、ねじれの反転を防ぐ
+	# 肘の向き: 体幹基準の下・外・やや後ろの自然な向きに今の肘向きを少し混ぜ、初期Tポーズからの外張りや反転を防ぐ
 	var sign_v := _sgn(side)
-	var pole := (el - sh) + (ctx.left as Vector3) * (sign_v * 0.15 * lu) - (ctx.up as Vector3) * (0.25 * lu)
+	var torso_pole: Vector3 = -(ctx.up as Vector3) * 0.85 + (ctx.left as Vector3) * (sign_v * 0.45) - (ctx.fwd as Vector3) * 0.25
+	var cur_dir: Vector3 = (el - sh).normalized() if el.distance_squared_to(sh) > 1e-6 else torso_pole
+	var pole := (torso_pole * 0.75 + cur_dir * 0.25).normalized()
 	var b := pole - n * pole.dot(n)
 	if b.length_squared() < 1e-6:
 		b = Vector3(sign_v * 0.3, -1.0, -0.2) - n * n.dot(Vector3(sign_v * 0.3, -1.0, -0.2))
@@ -1111,9 +1133,27 @@ func _solve_arm(runtime: Node3D, humanoid, composed: Dictionary, side: String, w
 	var new_up_w := (dq_u * q_up_w).normalized()
 	var new_lo_w := (dq_l * q_lo_w).normalized()
 	var new_hd_w := q_hd_w.slerp(q_hand_goal, w).normalized()
+	var hd_local := (new_lo_w.inverse() * new_hd_w).normalized()
+	# 前腕の長軸に沿ったひねりの 60% を LowerArm へ逃がし、手首のねじれ集中を防ぐ
+	var skel: Skeleton3D = humanoid.skeleton
+	var fa_ax := Vector3(sign_v, 0.0, 0.0)
+	var lo_idx: int = humanoid.get_bone_idx(lo_name)
+	var hd_idx: int = humanoid.get_bone_idx(hd_name)
+	if skel != null and lo_idx >= 0 and hd_idx >= 0:
+		var rest_fa: Vector3 = (root_inv.basis * skel.global_transform.basis) * (skel.get_bone_global_rest(hd_idx).origin - skel.get_bone_global_rest(lo_idx).origin)
+		if rest_fa.length_squared() > 1e-6:
+			fa_ax = rest_fa.normalized()
+	var proj := Vector3(hd_local.x, hd_local.y, hd_local.z).dot(fa_ax) * fa_ax
+	var q_twist := Quaternion(proj.x, proj.y, proj.z, hd_local.w)
+	if q_twist.length_squared() > 1e-8:
+		q_twist = q_twist.normalized()
+		if q_twist.w < 0.0:
+			q_twist = -q_twist
+		var share := Quaternion.IDENTITY.slerp(q_twist, 0.6)
+		new_lo_w = (new_lo_w * share).normalized()
+		hd_local = (new_lo_w.inverse() * new_hd_w).normalized()
 	var up_local := (q_parent.inverse() * new_up_w).normalized()
 	var lo_local := (new_up_w.inverse() * new_lo_w).normalized()
-	var hd_local := (new_lo_w.inverse() * new_hd_w).normalized()
 	composed[up_name] = up_local
 	composed[lo_name] = lo_local
 	composed[hd_name] = hd_local
@@ -1121,6 +1161,69 @@ func _solve_arm(runtime: Node3D, humanoid, composed: Dictionary, side: String, w
 	humanoid.set_normalized_bone_rotation(lo_name, lo_local)
 	humanoid.set_normalized_bone_rotation(hd_name, hd_local)
 	_pin[side] = new_hd_w
+
+
+func _clamp_reach_single(humanoid, P: Transform3D, sol: Dictionary, side: String, ctx: Dictionary) -> Transform3D:
+	var root_inv: Transform3D = ctx.root_inv
+	var sh := _pos(humanoid, root_inv, side + "UpperArm")
+	var el := _pos(humanoid, root_inv, side + "LowerArm")
+	var wr := _pos(humanoid, root_inv, side + "Hand")
+	var max_r := (sh.distance_to(el) + el.distance_to(wr)) * 0.985
+	var wr_goal: Vector3 = (P * (sol.hp as Transform3D).affine_inverse()).origin
+	var delta := wr_goal - sh
+	if delta.length() <= max_r:
+		return P
+	var off := wr_goal - P.origin
+	var new_wr: Vector3
+	if absf(delta.y) <= max_r:
+		var rem := sqrt(maxf(max_r * max_r - delta.y * delta.y, 0.0))
+		var hz := Vector2(delta.x, delta.z)
+		var hdir := hz.normalized() if hz.length_squared() > 1e-8 else Vector2(0.0, 1.0)
+		new_wr = sh + Vector3(hdir.x * rem, delta.y, hdir.y * rem)
+	else:
+		new_wr = sh + delta.normalized() * max_r
+	return Transform3D(P.basis, new_wr - off)
+
+
+func _clamp_reach_two(humanoid, P: Transform3D, sols: Dictionary, ctx: Dictionary) -> Transform3D:
+	var root_inv: Transform3D = ctx.root_inv
+	var sh_pos := {}
+	var max_r := {}
+	var over := false
+	for s in ["left", "right"]:
+		var sh := _pos(humanoid, root_inv, s + "UpperArm")
+		var el := _pos(humanoid, root_inv, s + "LowerArm")
+		var wr := _pos(humanoid, root_inv, s + "Hand")
+		var mr := (sh.distance_to(el) + el.distance_to(wr)) * 0.96
+		sh_pos[s] = sh
+		max_r[s] = mr
+		var sol: Dictionary = sols[s]
+		var wr_g: Vector3 = (P * (sol.hp as Transform3D).affine_inverse()).origin
+		if sh.distance_to(wr_g) > mr:
+			over = true
+	if not over:
+		return P
+	var anchor: Vector3 = (((sh_pos.left as Vector3) + (sh_pos.right as Vector3)) * 0.5) + (ctx.fwd as Vector3) * (0.20 * float(ctx.k))
+	anchor.y = P.origin.y
+	var lo := 0.0
+	var hi := 1.0
+	var best_p := P
+	for _bi in 8:
+		var mid := (lo + hi) * 0.5
+		var cand := Transform3D(P.basis, P.origin.lerp(anchor, mid))
+		var ok := true
+		for s in ["left", "right"]:
+			var sol: Dictionary = sols[s]
+			var wr_g: Vector3 = (cand * (sol.hp as Transform3D).affine_inverse()).origin
+			if (sh_pos[s] as Vector3).distance_to(wr_g) > float(max_r[s]):
+				ok = false
+				break
+		if ok:
+			hi = mid
+			best_p = cand
+		else:
+			lo = mid
+	return best_p
 
 
 const FINGERS := ["Index", "Middle", "Ring", "Little"]
@@ -1146,9 +1249,9 @@ const CURL_MULT := {"Index": 0.92, "Middle": 1.0, "Ring": 1.04, "Little": 1.08}
 var _grip_cache := {}
 var _pin := {}   # 腕を動かした手の、決めた向き (正規化)。制約 (前腕のひねりの骨など) の後で、手をこの向きに戻す
 
-const WRAP_RANGE := [[-0.15, 1.6], [0.0, 1.85], [0.0, 1.45]]   # 指の関節を曲げられる範囲 (付け根・中・先)
+const WRAP_RANGE := [[-0.15, 1.45], [0.0, 1.55], [0.0, 1.15]]   # 指の関節を曲げられる範囲 (付け根・中・先)
 const THUMB_RANGE := [[-0.4, 1.5], [-0.15, 1.25], [0.0, 1.3]]  # 親指 (付け根の曲げ・中・先)
-const THUMB_YAW := [-1.2, 1.2]    # 親指の付け根の、手のひらの面の中での開き (+ で人差し指の側へ)
+const THUMB_YAW := [-1.6, 1.4]    # 親指の付け根の、手のひらの面の中での開き (+ で人差し指の側へ)
 const THUMB_ROLL := [-1.4, 1.4]   # 親指の付け根のひねり
 const WRAP_STEP := 0.16
 
@@ -1326,8 +1429,8 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 		# 握る所: 手首から指の付け根へ向かう長さの割合と、骨の線から手のひらの皮膚までの深さ (どちらも手の長さ L の割合)
 		var pa: Vector2 = def.palm_at
 		hs.palm = Vector3(_sgn(side) * pa.x * float(hs.L), -pa.y * float(hs.L), 0.0)
-	if def.get("fit", false):
-		# 指と親指の太さをモデルから測る (マイクだけ。細い筒に指を巻き付け、親指を反対から当てる)
+	if def.get("fit", true):
+		# 指と親指の太さをモデルから測る。測れない頂点は既定の太さにフォールバック
 		var tthick: Array = [hs.thick, hs.thick, hs.thick]
 		for fn in hs.chains:
 			var th: Array = _chain_thickness(humanoid, hs.chains[fn].names, hs.thick)
@@ -1336,8 +1439,8 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 			else:
 				hs.chains[fn]["thick"] = maxf(float(th[1]), float(th[2]))
 		hs["thumb_thick"] = tthick
-	if def.has("slide") or def.get("fit", false):
-		# 手の皮膚の点 (薄い板が手を貫かないか・手のひらが沈まないか見る)。スマホ両手とマイクだけ
+	if def.has("slide") or def.get("fit", true):
+		# 手の皮膚の点 (薄い板が手を貫かないか・手のひらが沈まないか見る)
 		hs["skin"] = _hand_skin(runtime, humanoid, side)
 	var P := _prop_from_hand(Vector3.ZERO, Quaternion.IDENTITY, grip, hs.palm)
 	var out := {"hp": P, "fq": {}}
@@ -1355,8 +1458,13 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 		var gthick: float = hs.thick
 		# 板を滑らせた分だけ、親指の目当ても戻す (目当ては手に対して同じ所。滑らせると親指が届かなくなる)
 		var goal_fn := func(p: Vector3) -> float: return _goal_dist(goal, (st.inv as Transform3D) * p + (st.slid as Vector3), gthick)
-		# 親指の腹を向ける向き (スマホ両手: 画面の奥へ = 小物の前 +Z の逆)
-		var pad_to: Vector3 = -((st.inv as Transform3D).affine_inverse().basis.z.normalized()) if def.get("thumb_pad", false) else Vector3.ZERO
+		# 親指の腹を向ける向き (画面・ボタン面なら奥へ、筒なら軸の中心方向へ)
+		var pad_b: Basis = (st.inv as Transform3D).affine_inverse().basis
+		var pad_to := Vector3.ZERO
+		if def.get("thumb_pad", false):
+			pad_to = -pad_b.z.normalized()
+		elif goal.has("p") or goal.has("side"):
+			pad_to = (pad_b * Vector3(_sgn(side), 0.0, -0.35)).normalized()
 		thumb = _solve_thumb(hs, def, side, sdf, goal_fn, thumb, fingers, pad_to)
 		if def.has("slide") and it < 5 and _skin_inside(hs, thumb, sdf) > 0.0:
 			# 薄い板の端が手 (手のひらと親指の付け根の間) を貫く: 手の皮膚が板から出るまで、板を手から外へ滑らせる
@@ -1409,7 +1517,7 @@ func _wrap_fingers(hs: Dictionary, def: Dictionary, side: String, sdf: Callable)
 		var pre := [Quaternion(Vector3.UP, f * float(SPREAD[fn])), Quaternion.IDENTITY, Quaternion.IDENTITY]
 		var dflt := [a * float(cj[0]) * m, a * float(cj[1]) * m, a * float(cj[2]) * m]
 		var fth: float = float(ch.get("thick", hs.thick))
-		if str(def.get("wrap", "")) == "couple":
+		if str(def.get("wrap", "couple")) == "couple":
 			out[fn] = _close_chain(Quaternion.IDENTITY, ch.base, ch.offs, pre, Vector3(0, 0, 1), -f, dflt, WRAP_RANGE, sdf, fth)
 		else:
 			out[fn] = _wrap_chain(Quaternion.IDENTITY, ch.base, ch.offs, pre, Vector3(0, 0, 1), -f, dflt, WRAP_RANGE, sdf, fth)
@@ -1449,19 +1557,20 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var axis := _thumb_axis(offs, side)
 	# 先の 2 関節の曲げの軸。thumb_twist (度) は、付け根の曲げの軸から親指の骨のまわりに回す角度。
 	# 親指は他の指より 90° 近くひねれていて、立った姿勢では爪がほぼ横を向く。先の 2 関節は爪と反対の腹の側へ
-	# 曲がるので、80° 回すと腹の側へ曲がる (回さないと、爪に対して横へ折れる)。今はスマホ両手だけ
-	var faxis := (Quaternion(d, _sgn(side) * deg_to_rad(float(def.get("thumb_twist", 0.0)))) * axis).normalized()
+	# 曲がるので、既定 ~78° 回して全小物で自然に腹側へ曲げる
+	var faxis := (Quaternion(d, _sgn(side) * deg_to_rad(float(def.get("thumb_twist", 78.0)))) * axis).normalized()
 	var th: Array = def.get("thumb", [0.4, 0.4, 0.3])
 	var thick: float = hs.thick
 	var fdir := Vector3(_sgn(side), 0, 0)
 	var ranges := [[0.0, 0.0], THUMB_RANGE[1], THUMB_RANGE[2]]
 	var dflt := [0.0, float(th[1]), float(th[2])]
-	# 測った親指の太さ (マイクだけ)。ないときは決まった太さで、離す強さも元のまま
+	# 測った親指の太さ。ないときは決まった太さを使う
 	var fit: bool = hs.has("thumb_thick")
 	var tth: Array = hs.get("thumb_thick", [thick * 0.85, thick * 0.85, thick * 0.85])
 	var wthick: float = (float(tth[1]) + float(tth[2])) * 0.5 if fit else thick
 	var lack_w := 120.0 if fit else 40.0
-	var open_max := deg_to_rad(float(def.get("thumb_open", 0.0)))
+	var open_max := deg_to_rad(float(def.get("thumb_open", 125.0)))
+	var pad_w := 0.3 if bool(def.get("thumb_pad", false)) else 0.15
 	var idx_dir := (hs.chains.Index.base as Vector3).normalized() if (hs.chains as Dictionary).has("Index") else Vector3(_sgn(side), 0, 0)
 	var eval := func(v: Vector3) -> Array:
 		var root := _thumb_root(side, d, axis, v)
@@ -1492,18 +1601,18 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			if rise > 0.0:
 				c += rise * 2.0
 		if pad_to != Vector3.ZERO:
-			# 親指の先の骨の腹 (曲げると先が動く向き) を pad_to へ向ける。爪は反対 (画面の手前) を向く
+			# 親指の先の骨の腹 (曲げると先が動く向き) を pad_to へ向ける。爪は反対を向く
 			var pad := (r * faxis).cross(r * (offs[2] as Vector3)).normalized()
-			c += 0.3 * (1.0 - pad.dot(pad_to))
-			c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
+			c += pad_w * (1.0 - pad.dot(pad_to))
+		c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
 		return [c, angs, root]
 	var best := Vector3(0.0, float(th[0]), 0.0)
 	var best_r: Array = eval.call(best)
-	var step := Vector3(0.3, 0.24, 0.35)
+	var step := Vector3(0.48, 0.38, 0.56)
 	if prev.has("v"):
 		best = prev.v
 		best_r = eval.call(best)
-		step *= 0.5
+		step *= 0.35
 	else:
 		var ny := int(round((THUMB_YAW[1] - THUMB_YAW[0]) / step.x))
 		var nm := int(round((THUMB_RANGE[0][1] - THUMB_RANGE[0][0]) / step.y))
@@ -1532,18 +1641,49 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var root_q: Quaternion = best_r[2]
 	var angs_out: Array = (best_r[1] as Array).duplicate()
 	if def.has("thumb_relax"):
-		# 自然な手では親指は伸び切らず、わずかに曲がる: 中と先の関節を少し曲げ、先が下がる分の半分だけ付け根の骨を
-		# 同じ軸で起こす (親指の先は面の上のほぼ同じ所に残り、腹が軽く面に触れる。全部起こすと先が板の縁より上に出る)
+		# 自然な手では親指は伸び切らず、わずかに曲がる: 衝突判定後に曲げるため、面に沈むなら曲げ量を縮小して貫通を防ぐ
 		var rx: Array = def.thumb_relax
 		var l1 := (offs[0] as Vector3).length()
 		var l2 := (offs[1] as Vector3).length()
 		var l3 := (offs[2] as Vector3).length()
 		var d1 := float(rx[0])
 		var d2 := float(rx[1])
-		angs_out[1] = clampf(float(angs_out[1]) + d1, float(ranges[1][0]), float(ranges[1][1]))
-		angs_out[2] = clampf(float(angs_out[2]) + d2, float(ranges[2][0]), float(ranges[2][1]))
-		var lift := (d1 * (l2 + l3) + d2 * l3) / maxf(l1 + l2 + l3, 1e-5) * 0.5
-		root_q = (root_q * Quaternion(faxis, -lift)).normalized()
+		var check_relax := func(s_rx: float) -> Array:
+			var a1 := clampf(float(angs_out[1]) + d1 * s_rx, float(ranges[1][0]), float(ranges[1][1]))
+			var a2 := clampf(float(angs_out[2]) + d2 * s_rx, float(ranges[2][0]), float(ranges[2][1]))
+			var lift := (d1 * s_rx * (l2 + l3) + d2 * s_rx * l3) / maxf(l1 + l2 + l3, 1e-5) * 0.5
+			var rq := (root_q * Quaternion(faxis, -lift)).normalized()
+			var r_chk := rq
+			var p_chk: Vector3 = p0 + r_chk * (offs[0] as Vector3)
+			var ok_rx := true
+			var ta := [0.0, a1, a2]
+			for j in range(1, 3):
+				r_chk = r_chk * Quaternion(faxis, ta[j])
+				var q_chk: Vector3 = p_chk + r_chk * (offs[j] as Vector3)
+				for pt in [p_chk.lerp(q_chk, 0.5), q_chk]:
+					if float(sdf.call(pt)) < float(tth[j]):
+						ok_rx = false
+						break
+				if not ok_rx:
+					break
+				p_chk = q_chk
+			return [ok_rx, rq, a1, a2]
+		var lo_s := 0.0
+		var hi_s := 1.0
+		var best_rx: Array = check_relax.call(1.0)
+		if not bool(best_rx[0]):
+			best_rx = [true, root_q, angs_out[1], angs_out[2]]
+			for _bi in 5:
+				var mid_s := (lo_s + hi_s) * 0.5
+				var tr: Array = check_relax.call(mid_s)
+				if bool(tr[0]):
+					lo_s = mid_s
+					best_rx = tr
+				else:
+					hi_s = mid_s
+		root_q = best_rx[1]
+		angs_out[1] = float(best_rx[2])
+		angs_out[2] = float(best_rx[3])
 	return {"v": best, "root": root_q, "angs": angs_out, "axis": faxis, "cost": best_r[0]}
 
 
@@ -1688,14 +1828,14 @@ func _hand_skin(runtime: Node3D, humanoid, side: String) -> Array:
 							continue
 						var pa: Vector3 = pos[ia]
 						var pb: Vector3 = pos[ib]
-						var n := int(ceil(pa.distance_to(pb) / 0.004))
+						var n := int(ceil(pa.distance_to(pb) / 0.008))
 						for j in range(1, n):
 							cand.append([pa.lerp(pb, float(j) / n), lerpf(kind[ia], kind[ib], float(j) / n)])
 			for c in cand:
 				var p: Vector3 = c[0]
 				if p.length() > 0.16:
 					continue
-				var cell := Vector3i(floori(p.x / 0.004), floori(p.y / 0.004), floori(p.z / 0.004))
+				var cell := Vector3i(floori(p.x / 0.008), floori(p.y / 0.008), floori(p.z / 0.008))
 				if seen.has(cell):
 					continue
 				seen[cell] = true
@@ -1726,7 +1866,7 @@ func _fixed_finger_q(def: Dictionary, side: String) -> Dictionary:
 
 
 ## 制約 (前腕のひねりの骨など) が動いた後で、腕を動かした手を決めた向きに戻す (手の中で小物がずれないように)
-func pin_hands(runtime: Node3D, humanoid) -> void:
+func pin_hands(runtime: Node3D, humanoid, composed: Dictionary = {}) -> void:
 	if _pin.is_empty() or humanoid == null or humanoid.skeleton == null:
 		return
 	var skel: Skeleton3D = humanoid.skeleton
@@ -1739,6 +1879,16 @@ func pin_hands(runtime: Node3D, humanoid) -> void:
 		var want: Basis = M.inverse() * Basis(_pin[side] as Quaternion) * M * skel.get_bone_global_rest(idx).basis.orthonormalized()
 		var local := skel.get_bone_global_pose(par).basis.orthonormalized().inverse() * want
 		skel.set_bone_pose_rotation(idx, local.orthonormalized().get_rotation_quaternion())
+		if not composed.is_empty():
+			var par_w := _chain_rot(humanoid, composed, side + "LowerArm")
+			composed[side + "Hand"] = (par_w.inverse() * (_pin[side] as Quaternion)).normalized()
+	if _node != null and prop_id != "" and PROPS.has(prop_id) and str(PROPS[prop_id].get("kind", "")) == "single" and _pin.has(hand):
+		var def: Dictionary = PROPS[prop_id]
+		var sol := _grip_for(runtime, humanoid, def, hand)
+		var root_inv := runtime.global_transform.affine_inverse()
+		var wr := _pos(humanoid, root_inv, hand + "Hand")
+		var q_hd: Quaternion = _pin[hand]
+		_place(Transform3D(Basis(q_hd), wr) * (sol.hp as Transform3D))
 
 
 ## 覚えた握りの形に指を合わせる (トラッキングの指より優先)
@@ -1899,8 +2049,8 @@ static func _close_chain(q_hand: Quaternion, p0: Vector3, offs: Array, pre: Arra
 			angs[j] = clampf(float(rate[j]) * lo_t, float(ranges[j][0]), float(ranges[j][1])) if lo_t > t else float(prev[j])
 		t = lo_t
 		free = hit + 1
-		# 一度触れたら、残りの関節は握りの形を越えても、触れるか曲げきるまで曲げる (面に沿わせる)
-		t_max = 3.0
+		# 一度触れたら、残りの関節は握りの形を越えても過度に巻き込まない範囲で面に沿わせる
+		t_max = 1.35
 	return angs
 
 
@@ -2035,13 +2185,13 @@ static func _shape_sd(shp: Dictionary, p: Vector3) -> float:
 
 # ---- コントローラーの形 (tools/props/controller_sdf.py の本体の形と同じ式。くぼみ・トリガーは省く)
 
-const PAD_LO := Vector3(-0.095, -0.085, -0.05)
-const PAD_HI := Vector3(0.095, 0.062, 0.034)
-const PAD_STEP := 0.004
+const PAD_LO := Vector3(-0.096, -0.088, -0.056)
+const PAD_HI := Vector3(0.096, 0.064, 0.040)
+const PAD_STEP := 0.008
 
 
 static func _pad_dims() -> Vector3i:
-	var n := ((PAD_HI - PAD_LO) / PAD_STEP).ceil() + Vector3.ONE
+	var n := ((PAD_HI - PAD_LO) / PAD_STEP).round() + Vector3.ONE
 	return Vector3i(int(n.x), int(n.y), int(n.z))
 
 
@@ -2051,10 +2201,14 @@ static func _ensure_pad_grid() -> void:
 	var n := _pad_dims()
 	var g := PackedFloat32Array()
 	g.resize(n.x * n.y * n.z)
+	var half_x := (n.x - 1) / 2
 	for iz in n.z:
 		for iy in n.y:
-			for ix in n.x:
-				g[(iz * n.y + iy) * n.x + ix] = _pad_body(PAD_LO + Vector3(ix, iy, iz) * PAD_STEP)
+			for ix in range(half_x, n.x):
+				var val := _pad_body(PAD_LO + Vector3(ix, iy, iz) * PAD_STEP)
+				var row := (iz * n.y + iy) * n.x
+				g[row + ix] = val
+				g[row + (n.x - 1 - ix)] = val
 	_pad_grid = g
 
 
@@ -2083,18 +2237,19 @@ static func _pad_sd(p: Vector3) -> float:
 
 
 static func _pad_body(p: Vector3) -> float:
-	var d := _round_box(p, Vector3(0.0, 0.010, -0.002), Vector3(0.034, 0.024, 0.0165), 0.012)
+	var d := _round_box(p, Vector3(0.0, 0.007, -0.002), Vector3(0.032, 0.020, 0.015), 0.013)
+	d = _smin(d, _ellipsoid(p, Vector3(0.0, 0.013, -0.003), Vector3(0.048, 0.021, 0.019)), 0.014)
 	for s in [-1.0, 1.0]:
-		d = _smin(d, _ellipsoid(p, Vector3(s * 0.041, 0.0095, -0.0035), Vector3(0.0365, 0.0300, 0.0215)), 0.016)
+		d = _smin(d, _ellipsoid(p, Vector3(s * 0.0405, 0.009, -0.0035), Vector3(0.0365, 0.0295, 0.0205)), 0.016)
 	for s in [-1.0, 1.0]:
-		var g := _round_cone(Vector3(p.x, p.y, p.z * 1.05), Vector3(s * 0.044, -0.004, -0.010), Vector3(s * 0.0600, -0.050, -0.022), 0.0250, 0.0205)
+		var g := _round_cone(Vector3(p.x, p.y, p.z * 1.06), Vector3(s * 0.0435, -0.004, -0.0095), Vector3(s * 0.0595, -0.051, -0.021), 0.0245, 0.0185)
 		d = _smin(d, g, 0.020)
-	d = _smax(d, -_ellipsoid(p, Vector3(0.0, -0.043, -0.004), Vector3(0.031, 0.030, 0.07)), 0.012)
+	d = _smax(d, -_ellipsoid(p, Vector3(0.0, -0.043, -0.004), Vector3(0.032, 0.031, 0.07)), 0.013)
 	var x := p.x
 	var y := p.y
-	var face := p.z - (0.0165 - 1.15 * x * x - 1.0 * (y - 0.012) * (y - 0.012) + 0.9 * pow(maxf(-0.018 - y, 0.0), 1.5) * 6.0)
+	var face := p.z - (0.0162 - 1.15 * x * x - 1.0 * (y - 0.012) * (y - 0.012) + 0.9 * pow(maxf(-0.018 - y, 0.0), 1.5) * 6.0)
 	d = _smax(d, face, 0.006)
-	var back := -(p.z + 0.0215 + 0.9 * x * x + 1.1 * (y - 0.012) * (y - 0.012) + 0.55 * maxf(-0.004 - y, 0.0))
+	var back := -(p.z + 0.0205 + 0.85 * x * x + 1.05 * (y - 0.012) * (y - 0.012) + 0.55 * maxf(-0.004 - y, 0.0))
 	return _smax(d, back, 0.016)
 
 

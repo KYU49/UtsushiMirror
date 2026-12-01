@@ -157,14 +157,14 @@ func step(dt: float) -> void:
 			"right": vmc_bone_overrides.has("rightLowerArm") or vmc_bone_overrides.has("rightHand"),
 		}
 		props.apply(self, humanoid, composed_bones, dt, tracked)
-	last_composed_bones = composed_bones.duplicate()
 	last_hips_delta = hips_delta
 
 	# 2. NodeConstraints
 	if constraints != null:
 		constraints.update()
 		if props != null and props.is_active():
-			props.pin_hands(self, humanoid)
+			props.pin_hands(self, humanoid, composed_bones)
+	last_composed_bones = composed_bones.duplicate()
 
 	# 3. LookAt
 	var lookat_exprs: Dictionary = {}
