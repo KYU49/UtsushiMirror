@@ -22,7 +22,7 @@ const PROPS := {
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
 		"curl": 0.75, "thumb": [0.45, 0.7, 0.6], "thumb_yaw": 0.25,
 		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}, "slide": Vector3(1, 0, 0),
-		"thumb_open": 50.0},
+		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 0.9, "thumb": [0.35, 0.3, 0.25], "thumb_yaw": 1.2,
 		"thumb_target": {"left": Vector2(-0.040, 0.004), "right": Vector2(0.030, -0.006)}},
@@ -1353,7 +1353,9 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 		var gthick: float = hs.thick
 		# 板を滑らせた分だけ、親指の目当ても戻す (目当ては手に対して同じ所。滑らせると親指が届かなくなる)
 		var goal_fn := func(p: Vector3) -> float: return _goal_dist(goal, (st.inv as Transform3D) * p + (st.slid as Vector3), gthick)
-		thumb = _solve_thumb(hs, def, side, sdf, goal_fn, thumb, fingers)
+		# 親指の腹を向ける向き (スマホ両手: 画面の奥へ = 小物の前 +Z の逆)
+		var pad_to: Vector3 = -((st.inv as Transform3D).affine_inverse().basis.z.normalized()) if def.get("thumb_pad", false) else Vector3.ZERO
+		thumb = _solve_thumb(hs, def, side, sdf, goal_fn, thumb, fingers, pad_to)
 		if def.has("slide") and it < 5 and _skin_inside(hs, thumb, sdf) > 0.0:
 			# 薄い板の端が手 (手のひらと親指の付け根の間) を貫く: 手の皮膚が板から出るまで、板を手から外へ滑らせる
 			var sdir: Vector3 = P.basis * ((def.slide as Vector3) * _sgn(side))
@@ -1413,7 +1415,7 @@ func _wrap_fingers(hs: Dictionary, def: Dictionary, side: String, sdf: Callable)
 
 
 ## 親指: 付け根の向きを探し、先の 2 関節は面に触れるまで曲げる。prev があればその近くだけを細かく探す
-func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callable, goal: Callable, prev: Dictionary, fingers: Dictionary) -> Dictionary:
+func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callable, goal: Callable, prev: Dictionary, fingers: Dictionary, pad_to := Vector3.ZERO) -> Dictionary:
 	# 親指は小物だけでなく、人差し指・中指の上にも乗る (細い筒では指の上から握る)
 	var segs := []
 	var f0 := _sgn(side)
@@ -1443,6 +1445,10 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var p0: Vector3 = ch.base
 	var d := (offs[0] as Vector3).normalized()
 	var axis := _thumb_axis(offs, side)
+	# 先の 2 関節の曲げの軸。thumb_twist (度) は、付け根の曲げの軸から親指の骨のまわりに回す角度。
+	# 親指は他の指より 90° 近くひねれていて、立った姿勢では爪がほぼ横を向く。先の 2 関節は爪と反対の腹の側へ
+	# 曲がるので、80° 回すと腹の側へ曲がる (回さないと、爪に対して横へ折れる)。今はスマホ両手だけ
+	var faxis := (Quaternion(d, _sgn(side) * deg_to_rad(float(def.get("thumb_twist", 0.0)))) * axis).normalized()
 	var th: Array = def.get("thumb", [0.4, 0.4, 0.3])
 	var thick: float = hs.thick
 	var fdir := Vector3(_sgn(side), 0, 0)
@@ -1458,12 +1464,12 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var eval := func(v: Vector3) -> Array:
 		var root := _thumb_root(side, d, axis, v)
 		var pre := [root, Quaternion.IDENTITY, Quaternion.IDENTITY]
-		var angs := _wrap_chain(Quaternion.IDENTITY, p0, offs, pre, axis, 1.0, dflt, ranges, sdf, wthick)
+		var angs := _wrap_chain(Quaternion.IDENTITY, p0, offs, pre, faxis, 1.0, dflt, ranges, sdf, wthick)
 		var r := Quaternion.IDENTITY
 		var p := p0
 		var c := 0.0
 		for i in 3:
-			r = r * (pre[i] as Quaternion) * Quaternion(axis, float(angs[i]))
+			r = r * (pre[i] as Quaternion) * Quaternion(faxis, float(angs[i]))
 			var q: Vector3 = p + r * (offs[i] as Vector3)
 			for pt in [p.lerp(q, 0.5), q]:
 				var lack := float(tth[i]) - float(sdf.call(pt))
@@ -1483,6 +1489,10 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			var rise := dm.y - d.y - 0.17
 			if rise > 0.0:
 				c += rise * 2.0
+		if pad_to != Vector3.ZERO:
+			# 親指の先の骨の腹 (曲げると先が動く向き) を pad_to へ向ける。爪は反対 (画面の手前) を向く
+			var pad := (r * faxis).cross(r * (offs[2] as Vector3)).normalized()
+			c += 0.3 * (1.0 - pad.dot(pad_to))
 		c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
 		return [c, angs, root]
 	var best := Vector3(0.0, float(th[0]), 0.0)
@@ -1517,7 +1527,7 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 					if float(rr[0]) < float(best_r[0]):
 						best_r = rr
 						best = v
-	return {"v": best, "root": best_r[2], "angs": best_r[1], "axis": axis, "cost": best_r[0]}
+	return {"v": best, "root": best_r[2], "angs": best_r[1], "axis": faxis, "cost": best_r[0]}
 
 
 ## 手のひら・指の付け根が小物の面から外に出るための、手の動き (小物はこの逆へ動かす)
