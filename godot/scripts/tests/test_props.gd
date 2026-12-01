@@ -55,6 +55,7 @@ func _initialize() -> void:
 		["phone2_twist", "phone2", "right", {"rightUpperArm": Vector3(0, 0, 70), "rightLowerArm": Vector3(0, 60, 0),
 			"leftUpperArm": Vector3(0, 0, -70), "leftLowerArm": Vector3(0, -60, 0)}, "twist"],
 		["glass_to_mouth", "glass", "right", {"rightUpperArm": Vector3(-35, 25, 55), "rightLowerArm": Vector3(0, 135, 0), "rightHand": Vector3.ZERO}, "near"],
+		["can_drink_offcenter", "can", "right", {"rightUpperArm": Vector3(-35, 16, 52), "rightLowerArm": Vector3(0, 134, 0), "rightHand": Vector3.ZERO}, "near"],
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
 		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
@@ -266,9 +267,13 @@ func _finish_job() -> void:
 			print("  elbow fwd %.3f wrist fwd %.3f" % [(el - sh).dot(fwd_l), (wr2 - el).dot(fwd_l)])
 			_check("%s: 前腕が体の前へ向く (肘が逆に曲がらない)" % job[0], (wr2 - el).dot(fwd_l) > 0.05)
 		if str(job[4]) == "near":
-			var tilt := rad_to_deg(node.basis.y.normalized().angle_to(Vector3.UP))
-			print("  tilt %.1f" % tilt)
-			_check("%s: 口に近づけると口の方へ傾く" % job[0], tilt > 30.0 and node.basis.y.dot(Vector3(0, 0, -1)) > 0.3)
+			var ax_y := node.basis.y.normalized()
+			var ax_z := node.basis.z.normalized()
+			var tilt := rad_to_deg(ax_y.angle_to(Vector3.UP))
+			print("  tilt %.1f y=%s z=%s" % [tilt, str(ax_y), str(ax_z)])
+			_check("%s: 口に近づけると横倒しにならず口正面へ傾く" % job[0], tilt > 30.0 and ax_y.dot(Vector3(0, 0, -1)) > 0.45 and absf(ax_y.x) < 0.15)
+			if str(job[0]) == "can_drink_offcenter":
+				_check("%s: 手が缶の上へ裏返らず外側から握る" % job[0], ax_z.x > 0.4)
 		if str(job[0]) == "coffee_drink":
 			pass
 		if str(job[1]) == "stand_mic":

@@ -503,10 +503,16 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 		# トラッキング: 今の手から小物の場所を出し、決まりに合わせて手のひらの点を中心に回す
 		P = _hand_xf(humanoid, root_inv, composed, side) * (sol.hp as Transform3D)
 		var pivot: Vector3 = P * (grip.g as Vector3)
-		P = _constrain(P, pivot, aim, def, ctx, 1.0)
 		if aim == "upright":
+			# まず垂直に起こした状態で口元への近さを測り、後方傾きと飲みやすい握り向きを決める
+			P = _rotate_about(P, _arc(P.basis.y, Vector3.UP), pivot)
+			var drink_near := _drink_near(P, def, ctx)
+			var hf_h := _horiz_fwd(ctx)
+			var tilt := deg_to_rad(DRINK_TILT_MAX) * drink_near
+			var target := (Vector3.UP * cos(tilt) - hf_h * sin(tilt)).normalized()
+			P = _rotate_about(P, _arc(P.basis.y, target), pivot)
 			# 手は飲み物の周りで、指の向き (手首から指先) が前腕の向きに続くように回す。
-			# 前腕が下を向いている (腕を下ろした) ときは体の前へ。手が後ろを向いたり、肘が逆に曲がったりしない
+			# 前腕が下を向いている (腕を下ろした) ときは体の前へ。口元で傾ける際は飲みやすい側面握りへ滑らかに寄せる
 			var Hn := _hand_xf(humanoid, root_inv, composed, side)
 			var ax := P.basis.y.normalized()
 			var fa := Hn.origin - _pos(humanoid, root_inv, side + "LowerArm")
@@ -514,11 +520,21 @@ func _apply_single(runtime: Node3D, humanoid, composed: Dictionary, dt: float, t
 			var fwd_p := fwd - ax * fwd.dot(ax)
 			var a_fa := clampf(fh.length() / maxf(fa.length(), 1e-5) * 1.5 - 0.3, 0.0, 1.0)
 			var want := (fh.normalized() * a_fa if fh.length_squared() > 1e-8 else Vector3.ZERO) + fwd_p.normalized() * (1.0 - a_fa)
+			if drink_near > 0.001:
+				var h_side := Vector3.UP.cross(hf_h).normalized() * _sgn(side)
+				var z_hint_drink := (hf_h * 0.57 - h_side * 0.82).normalized()
+				var z_d := z_hint_drink - ax * z_hint_drink.dot(ax)
+				if z_d.length_squared() > 1e-6:
+					var want_drink := (ax.cross(z_d.normalized()) * _sgn(side)).normalized()
+					var wn := want.normalized() if want.length_squared() > 1e-6 else want_drink
+					want = Quaternion(ax, wn.signed_angle_to(want_drink, ax) * drink_near) * wn
 			var hb := (P * (sol.hp as Transform3D).affine_inverse()).basis
 			var dist := hb * Vector3(_sgn(side), 0, 0)
 			dist -= ax * dist.dot(ax)
 			if want.length_squared() > 1e-6 and dist.length_squared() > 1e-6:
 				P = _rotate_about(P, Quaternion(ax, dist.normalized().signed_angle_to(want.normalized(), ax)), pivot)
+		else:
+			P = _constrain(P, pivot, aim, def, ctx, 1.0)
 		if aim == "upright" and humanoid.has_bone("hips"):
 			# 飲み物は腰より下へは下げない (手を下ろしても、おなかの前で止まる)
 			P.origin.y = maxf(P.origin.y, _pos(humanoid, root_inv, "hips").y + DRINK_MIN_ABOVE_HIPS * k)
@@ -578,28 +594,42 @@ func _default_single(def: Dictionary, side: String, ctx: Dictionary) -> Transfor
 ## トラッキング中の決まり
 const DRINK_TILT_FAR := 0.35   # 飲み口と口がこれより離れていると、真上を向く
 const DRINK_TILT_NEAR := 0.05  # ここまで近づくと、いちばん傾く
-const DRINK_TILT_MAX := 65.0   # いちばん傾いたときの、縦からの角度 (度)
+const DRINK_TILT_MAX := 58.0   # いちばん傾いたときの、縦からの角度 (度)
 const DRINK_MIN_ABOVE_HIPS := 0.10  # 飲み物を下げられるいちばん下 (腰の骨からの高さ)
 const PAD_MIN_ABOVE_HIPS := 0.12    # コントローラー・横持ちのスマホを下げられるいちばん下 (腰の骨からの高さ)
 
 
-func _constrain(P: Transform3D, pivot: Vector3, aim: String, def: Dictionary, ctx: Dictionary, amount: float) -> Transform3D:
+static func _horiz_fwd(ctx: Dictionary) -> Vector3:
+	var hf: Vector3 = ctx.h_fwd
+	var h := Vector3(hf.x, 0.0, hf.z)
+	if h.length_squared() > 1e-6:
+		return h.normalized()
+	var cf: Vector3 = ctx.fwd
+	var ch := Vector3(cf.x, 0.0, cf.z)
+	return ch.normalized() if ch.length_squared() > 1e-6 else Vector3(0, 0, 1)
+
+
+func _drink_near(P: Transform3D, def: Dictionary, ctx: Dictionary) -> float:
+	var k: float = ctx.k
+	var tk := lerpf(1.0, k, 0.35)
 	var mouth: Vector3 = ctx.mouth
-	var fwd: Vector3 = ctx.fwd
+	var top_pt := P.origin + Vector3.UP * (float(def.get("top", 0.07)) * get_scale())
+	var hf_h := _horiz_fwd(ctx)
+	var head_left := Vector3.UP.cross(hf_h).normalized()
+	var rel := top_pt - mouth
+	var d := top_pt.distance_to(mouth)
+	var fwd_d := rel.dot(hf_h)
+	var lat_d := absf(rel.dot(head_left))
+	var dist_ok := _ss(DRINK_TILT_FAR * tk, DRINK_TILT_NEAR * tk, d)
+	var lat_ok := 1.0 - _ss(0.14 * tk, 0.26 * tk, lat_d)
+	var fwd_ok := _ss(-0.04 * tk, 0.03 * tk, fwd_d)
+	return dist_ok * lat_ok * fwd_ok
+
+
+func _constrain(P: Transform3D, pivot: Vector3, aim: String, _def: Dictionary, ctx: Dictionary, amount: float) -> Transform3D:
+	var mouth: Vector3 = ctx.mouth
 	var k: float = ctx.k
 	match aim:
-		"upright":
-			# 離れているときは飲み口を真上に。口へ近づけるほど、飲み口を口の方へ少しずつ傾ける
-			# (35cm で傾きはじめ、口に付く所で 65 度まで)
-			var top_pt: Vector3 = P * Vector3(0, float(def.get("top", 0.07)) * get_scale(), 0)
-			var d := top_pt.distance_to(mouth)
-			var near := _ss(DRINK_TILT_FAR * k, DRINK_TILT_NEAR * k, d)
-			var to_face := mouth - top_pt
-			to_face.y = 0.0
-			to_face = to_face.normalized() if to_face.length_squared() > 1e-6 else -fwd
-			var tilt := deg_to_rad(DRINK_TILT_MAX) * near
-			var target := (Vector3.UP * cos(tilt) + to_face * sin(tilt)).normalized()
-			return _rotate_about(P, Quaternion.IDENTITY.slerp(_arc(P.basis.y, target), amount), pivot)
 		"mouth":
 			var d2 := pivot.distance_to(mouth)
 			var near2 := _ss(0.5 * k, 0.25 * k, d2) * 0.85
