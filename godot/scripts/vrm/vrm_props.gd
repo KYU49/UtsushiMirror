@@ -22,7 +22,7 @@ const PROPS := {
 	"phone2": {"name": "スマホ (両手・横持ち)", "scene": "res://assets/props/phone.glb", "kind": "two", "grip": "phone2", "landscape": true,
 		"curl": 0.75, "thumb": [0.45, 0.7, 0.6], "thumb_yaw": 0.25,
 		"thumb_target": {"left": Vector2(-0.045, 0.004), "right": Vector2(0.045, 0.004)}, "slide": Vector3(1, 0, 0),
-		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true,
+		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true, "wrap": "couple",
 		"thumb_relax": [0.3, 0.2]},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 0.9, "thumb": [0.35, 0.3, 0.25], "thumb_yaw": 1.2,
@@ -399,7 +399,8 @@ func _grip_raw(def: Dictionary, side: String) -> Dictionary:
 			# グリップの外側に手のひらを当て、指はグリップの後ろを回り込む。親指は前の面 (スティック・ボタンの所) へ
 			return {"g": Vector3(-f * 0.069, -0.022, -0.008), "b": _hand_basis(side, Vector3(f * 0.6, 0.05, -0.8), Vector3(f * 0.78, 0.25, 0.58))}
 		"phone2":
-			return {"g": Vector3(-f * 0.060, -0.010, -0.010), "b": _hand_basis(side, Vector3(f * 0.35, 0.25, -1.0), Vector3(f * 0.8, 0.0, 0.55))}
+			# スマホは手の奥 (指の付け根の近く) まで入れ、指は背面に沿って曲げる。親指の付け根が画面より上に来て、親指が曲がる余裕ができる
+			return {"g": Vector3(-f * 0.060, -0.010, 0.015), "b": _hand_basis(side, Vector3(f * 0.35, 0.25, -1.0), Vector3(f * 0.8, 0.0, 0.55))}
 		"pole":
 			return {"g": Vector3(0, 0, -0.0125), "b": _hand_basis(side, Vector3(f, 0, 0), Vector3(0, 0, 1))}
 	return {"g": Vector3.ZERO, "b": Basis.IDENTITY}
