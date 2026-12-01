@@ -25,7 +25,9 @@ const PROPS := {
 		"thumb_open": 50.0, "thumb_twist": 80.0, "thumb_pad": true, "thumb_relax": [0.3, 0.2]},
 	"controller": {"name": "ゲームのコントローラー", "scene": "res://assets/props/controller.glb", "kind": "two", "grip": "pad",
 		"curl": 0.95, "curl_j": [0.85, 0.95, 0.55], "thumb": [0.45, 0.45, 0.35],
-		"palm_at": Vector2(0.68, 0.18), "thumb_pad": true, "thumb_open": 75.0, "thumb_relax": [0.20, 0.15],
+		"palm_at": Vector2(0.68, 0.18), "thumb_pad": true, "thumb_open": 68.0, "thumb_relax": [0.20, 0.15],
+		"thumb_yaw": [-0.65, 0.70], "thumb_meta": [-0.20, 1.20], "thumb_roll": [-1.40, 0.60],
+		"thumb_prox": [0.0, 0.95], "thumb_dist": [0.0, 1.05],
 		"thumb_target": {"left": Vector2(-0.041, 0.005), "right": Vector2(0.036, 0.004)}},
 	"coffee": {"name": "コーヒー", "scene": "res://assets/props/coffee.glb", "kind": "single", "grip": "cylinder", "r": 0.038, "gy": -0.005,
 		"curl": 0.85, "curl_j": [0.92, 0.90, 0.72], "thumb": [0.9, 0.80, 0.72], "palm_at": Vector2(0.75, 0.16), "aim": "upright", "top": 0.076},
@@ -408,7 +410,22 @@ func _grip_raw(def: Dictionary, side: String) -> Dictionary:
 			return {"g": Vector3(-f * 0.026, -0.024, -0.0065), "b": _hand_basis(side, Vector3(f * 0.92, 0.22, 0.0), Vector3(0, 0, 1))}
 		"pad":
 			# グリップ下部のくびれ付近に手のひらを当て、中指・薬指・小指がグリップ下部へ回り込み、親指は前の面 (スティック・ボタン) へ届く
-			return {"g": Vector3(-f * 0.075, -0.024, -0.011), "b": _hand_basis(side, Vector3(f * 0.62, -0.12, -0.78), Vector3(f * 0.72, 0.22, 0.66))}
+			var sc := get_scale()
+			var gy := -0.024
+			var gz := -0.011
+			var F := Vector3(f * 0.62, -0.12, -0.78)
+			var N := Vector3(f * 0.72, 0.22, 0.66)
+			if sc < 1.0:
+				var u := clampf((1.0 - sc) / 0.5, 0.0, 1.0)
+				gy = lerpf(-0.024, -0.010, u)
+				gz = lerpf(-0.011, -0.008, u)
+			elif sc > 1.0:
+				var u2 := clampf((sc - 1.0) / 0.6, 0.0, 1.0)
+				gy = lerpf(-0.024, -0.010, u2)
+				gz = lerpf(-0.011, 0.002, u2)
+				F = Vector3(f * lerpf(0.62, 0.42, u2), lerpf(-0.12, -0.06, u2), lerpf(-0.78, -0.90, u2))
+				N = Vector3(f * lerpf(0.72, 0.85, u2), lerpf(0.22, 0.14, u2), lerpf(0.66, 0.50, u2))
+			return {"g": Vector3(-f * 0.075, gy, gz), "b": _hand_basis(side, F, N)}
 		"phone2":
 			# スマホは手の奥 (指の付け根の近く) まで入れ、指は背面に沿って曲げる。親指の付け根が画面より上に来て、親指が曲がる余裕ができる
 			return {"g": Vector3(-f * 0.060, -0.010, 0.015), "b": _hand_basis(side, Vector3(f * 0.35, 0.25, -1.0), Vector3(f * 0.8, 0.0, 0.55))}
@@ -1443,7 +1460,22 @@ func _thumb_goal(def: Dictionary, side: String, sdf: Callable) -> Dictionary:
 	if def.has("thumb_target"):
 		# 前の面 (+Z) の決まった所: 前から面まで下りる
 		var tt: Vector2 = (def.thumb_target as Dictionary)[side]
-		var p := Vector3(tt.x * sc, tt.y * sc, 0.06 * sc)
+		var tx := float(tt.x) * sc
+		var ty := float(tt.y) * sc
+		if str(def.get("grip", "")) == "pad":
+			if sc < 1.0:
+				var min_x := 0.018
+				if absf(tx) < min_x and tt.x != 0.0:
+					tx = signf(tt.x) * min_x
+				ty = clampf(ty, 0.003, 0.010)
+			elif sc > 1.0:
+				# 大型コントローラーでも親指が人間の届く範囲 (グリップから約 3.6cm) に収まるよう目標を抑える
+				var grip_x := -f * 0.075 * sc
+				var max_dx := 0.036
+				if absf(tx - grip_x) > max_dx:
+					tx = grip_x + signf(tx - grip_x) * max_dx
+				ty = clampf(ty, -0.008, 0.012)
+		var p := Vector3(tx, ty, 0.06 * sc)
 		if sdf.is_valid():
 			for _i in 80:
 				if float(sdf.call(p)) < 0.0:
@@ -1495,7 +1527,10 @@ func _solve_grip(runtime: Node3D, humanoid, def: Dictionary, side: String, grip:
 	if def.has("palm_at"):
 		# 握る所: 手首から指の付け根へ向かう長さの割合と、骨の線から手のひらの皮膚までの深さ (どちらも手の長さ L の割合)
 		var pa: Vector2 = def.palm_at
-		hs.palm = Vector3(_sgn(side) * pa.x * float(hs.L), -pa.y * float(hs.L), 0.0)
+		var pax := float(pa.x)
+		if str(def.get("grip", "")) == "pad" and get_scale() < 1.0:
+			pax = lerpf(0.80, pax, clampf((get_scale() - 0.5) / 0.5, 0.0, 1.0))
+		hs.palm = Vector3(_sgn(side) * pax * float(hs.L), -pa.y * float(hs.L), 0.0)
 	if def.get("fit", true):
 		# 指と親指の太さをモデルから測る。測れない頂点は既定の太さにフォールバック
 		var tthick: Array = [hs.thick, hs.thick, hs.thick]
@@ -1578,6 +1613,10 @@ func _wrap_fingers(hs: Dictionary, def: Dictionary, side: String, sdf: Callable)
 	var f := _sgn(side)
 	var a := float(def.get("curl", 1.0))
 	var cj: Array = def.get("curl_j", [0.95, 1.1, 0.75])
+	if str(def.get("grip", "")) == "pad" and get_scale() < 1.0:
+		var u := clampf((1.0 - get_scale()) / 0.5, 0.0, 1.0)
+		a = lerpf(a, 1.45, u)
+		cj = [lerpf(float(cj[0]), 1.05, u), lerpf(float(cj[1]), 1.15, u), lerpf(float(cj[2]), 0.75, u)]
 	var out := {}
 	for fn in FINGERS:
 		if not (hs.chains as Dictionary).has(fn):
@@ -1632,7 +1671,12 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var th: Array = def.get("thumb", [0.4, 0.4, 0.3])
 	var thick: float = hs.thick
 	var fdir := Vector3(_sgn(side), 0, 0)
-	var ranges := [[0.0, 0.0], THUMB_RANGE[1], THUMB_RANGE[2]]
+	var tyaw: Array = def.get("thumb_yaw", THUMB_YAW)
+	var tmeta: Array = def.get("thumb_meta", THUMB_RANGE[0])
+	var troll: Array = def.get("thumb_roll", THUMB_ROLL)
+	var tprox: Array = def.get("thumb_prox", THUMB_RANGE[1])
+	var tdist: Array = def.get("thumb_dist", THUMB_RANGE[2])
+	var ranges := [[0.0, 0.0], tprox, tdist]
 	var dflt := [0.0, float(th[1]), float(th[2])]
 	# 測った親指の太さ。ないときは決まった太さを使う
 	var fit: bool = hs.has("thumb_thick")
@@ -1645,6 +1689,7 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 	var pad_w := 0.3 if bool(def.get("thumb_pad", false)) else 0.15
 	var idx_dir := (hs.chains.Index.base as Vector3).normalized() if (hs.chains as Dictionary).has("Index") else Vector3(_sgn(side), 0, 0)
 	var use_close := not bool(def.get("thumb_pad", false))
+	var is_pad := str(def.get("grip", "")) == "pad"
 	var eval := func(v: Vector3) -> Array:
 		var root := _thumb_root(side, d, axis, v)
 		var pre := [root, Quaternion.IDENTITY, Quaternion.IDENTITY]
@@ -1677,23 +1722,27 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			# 親指の先の骨の腹 (曲げると先が動く向き) を pad_to へ向ける。爪は反対を向く
 			var pad := (r * faxis).cross(r * (offs[2] as Vector3)).normalized()
 			c += pad_w * (1.0 - pad.dot(pad_to))
-		c += float(goal.call(p)) + 0.004 * (absf(v.x) + absf(v.z))
+		var reg := 0.012 * (v.x * v.x) + 0.003 * absf(v.z) if is_pad else 0.004 * (absf(v.x) + absf(v.z))
+		c += float(goal.call(p)) + reg
 		return [c, angs, root]
-	var best := Vector3(0.0, float(th[0]), 0.0)
+	var best := Vector3(clampf(0.0, float(tyaw[0]), float(tyaw[1])), clampf(float(th[0]), float(tmeta[0]), float(tmeta[1])), clampf(0.0, float(troll[0]), float(troll[1])))
 	var best_r: Array = eval.call(best)
 	var step := Vector3(0.48, 0.38, 0.56)
 	if prev.has("v"):
-		best = prev.v
+		var pv: Vector3 = prev.v
+		best = Vector3(clampf(pv.x, float(tyaw[0]), float(tyaw[1])), clampf(pv.y, float(tmeta[0]), float(tmeta[1])), clampf(pv.z, float(troll[0]), float(troll[1])))
 		best_r = eval.call(best)
 		step *= 0.35
 	else:
-		var ny := int(round((THUMB_YAW[1] - THUMB_YAW[0]) / step.x))
-		var nm := int(round((THUMB_RANGE[0][1] - THUMB_RANGE[0][0]) / step.y))
-		var nr := int(round((THUMB_ROLL[1] - THUMB_ROLL[0]) / step.z))
+		var ny := int(round((float(tyaw[1]) - float(tyaw[0])) / step.x))
+		var nm := int(round((float(tmeta[1]) - float(tmeta[0])) / step.y))
+		var nr := int(round((float(troll[1]) - float(troll[0])) / step.z))
 		for iy in ny + 1:
 			for im in nm + 1:
 				for ir in nr + 1:
-					var v := Vector3(THUMB_YAW[0] + iy * step.x, THUMB_RANGE[0][0] + im * step.y, THUMB_ROLL[0] + ir * step.z)
+					var v := Vector3(clampf(float(tyaw[0]) + iy * step.x, float(tyaw[0]), float(tyaw[1])),
+						clampf(float(tmeta[0]) + im * step.y, float(tmeta[0]), float(tmeta[1])),
+						clampf(float(troll[0]) + ir * step.z, float(troll[0]), float(troll[1])))
 					var rr: Array = eval.call(v)
 					if float(rr[0]) < float(best_r[0]):
 						best_r = rr
@@ -1706,7 +1755,7 @@ func _solve_thumb(hs: Dictionary, def: Dictionary, side: String, sdf_obj: Callab
 			for dy in [-1, 0, 1]:
 				for dz in [-1, 0, 1]:
 					var v := cur + Vector3(dx * step.x, dy * step.y, dz * step.z)
-					v = Vector3(clampf(v.x, THUMB_YAW[0], THUMB_YAW[1]), clampf(v.y, THUMB_RANGE[0][0], THUMB_RANGE[0][1]), clampf(v.z, THUMB_ROLL[0], THUMB_ROLL[1]))
+					v = Vector3(clampf(v.x, float(tyaw[0]), float(tyaw[1])), clampf(v.y, float(tmeta[0]), float(tmeta[1])), clampf(v.z, float(troll[0]), float(troll[1])))
 					var rr: Array = eval.call(v)
 					if float(rr[0]) < float(best_r[0]):
 						best_r = rr

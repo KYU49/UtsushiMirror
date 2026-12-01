@@ -58,6 +58,8 @@ func _initialize() -> void:
 		["can_drink_offcenter", "can", "right", {"rightUpperArm": Vector3(-35, 16, 52), "rightLowerArm": Vector3(0, 134, 0), "rightHand": Vector3.ZERO}, "near"],
 		# 見た目の設定: [.., 設定]
 		["controller_red", "controller", "right", {}, "", {"pad_color": "#c8323c", "scale": 1.25}],
+		["controller_small", "controller", "right", {}, "", {"scale": 0.6}],
+		["controller_large", "controller", "right", {}, "", {"scale": 1.5}],
 		["glass_green", "glass", "right", {}, "", {"drink_color": "#3fae4a", "scale": 1.2}],
 		["glass_clear", "glass", "right", {}, "", {"drink_color": "#cfe8ff40"}],
 		["phone_image", "phone", "right", {}, "", {"phone_image": _test_image()}],
@@ -230,6 +232,14 @@ func _finish_job() -> void:
 				_check("%s: 左右の親指の高さが大きくズレない" % job[0], y_diff < 0.035 * sc_g)
 			if str(job[1]) == "can":
 				_check("%s: 缶の親指が面に添う" % job[0], float(thumb_dists.get(h, 1.0)) < 0.022 * sc_g and max_thumb_cost < 0.15)
+			if str(job[1]) == "controller":
+				for s2 in hands:
+					var sol2_c: Dictionary = props._grip_for(vrm, vrm.humanoid, props.PROPS["controller"], s2)
+					var tv: Vector3 = sol2_c.get("thumb_v", Vector3.ZERO)
+					_check("%s: %s の親指角度が人間の可動域内" % [job[0], s2],
+						tv.x >= -0.66 and tv.x <= 0.71 and tv.y >= -0.21 and tv.y <= 1.21 and tv.z >= -1.41 and tv.z <= 0.61)
+				if str(job[0]) == "controller_small":
+					_check("controller_small: 小型コントローラーに中指・薬指が追従して沿う", max_grip_d < 0.025)
 		if str(job[0]) == "controller":
 			var mid_p: Vector3 = node.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform("rightMiddleIntermediate").origin
 			var rng_p: Vector3 = node.global_transform.affine_inverse() * vrm.humanoid.get_bone_world_transform("rightRingIntermediate").origin

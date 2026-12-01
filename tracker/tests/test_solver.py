@@ -902,5 +902,57 @@ for case_lbl, has_pose in (("Pose肘欠損", False), ("Pose前Zバイアス(+0.2
     ok &= check(f"顔横({case_lbl})で手は顔横＆浅い奥行きに保たれる (x={wr_fs[0]:.3f}, z={wr_fs[2]:.3f})",
                 float(wr_fs[0]) < -0.15 and 0.03 < float(wr_fs[2]) < z_lim)
 
+# 22) 右手のみでコップ等を口元(正中線付近)へ上げた状態で Pose 一瞬欠損・誤handedness・2重ゴーストが来ても左腕が上がらない
+sv_m22 = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0, use_face=False))
+sv_m22.aspect = 16.0 / 9.0
+im22 = [L(x=0.5, y=0.5, z=0.0, visibility=1.0) for _ in range(33)]
+im22[0] = L(x=1.0 - 0.58, y=0.52, z=0.0, visibility=1.0)
+im22[11] = L(x=1.0 - 0.28, y=0.84, z=0.0, visibility=0.95)   # mirror -> モデル右肩
+im22[12] = L(x=1.0 - 0.84, y=0.86, z=0.0, visibility=0.95)   # mirror -> モデル左肩
+im22[13] = L(x=1.0 - 0.48, y=0.96, z=0.0, visibility=0.95)
+im22[15] = L(x=1.0 - 0.54, y=0.80, z=0.0, visibility=0.95)
+im22[14] = L(x=1.0 - 0.90, y=1.10, z=0.0, visibility=0.90)   # 左肘は下向き
+im22[16] = L(x=1.0 - 0.92, y=1.25, z=0.0, visibility=0.05)   # 左手首は画面下外
+bw22 = body(True)
+bw22[11] = L(x=0.20, y=-0.50, z=0.0, visibility=0.95)
+bw22[12] = L(x=-0.20, y=-0.50, z=0.0, visibility=0.95)
+bw22[13] = L(x=0.05, y=-0.35, z=-0.10, visibility=0.95)
+bw22[15] = L(x=0.01, y=-0.52, z=-0.18, visibility=0.95)
+bw22[14] = L(x=-0.22, y=-0.20, z=0.0, visibility=0.05)
+bw22[16] = L(x=-0.22, y=0.05, z=0.0, visibility=0.05)
+h22_r = [L(x=1.0 - 0.54, y=0.80, z=0.0) for _ in range(21)]
+h22_r[9] = L(x=1.0 - 0.59, y=0.66, z=0.0)
+
+# (a) 安定した右手 -> 1〜3フレーム Pose 欠損 + 誤 handedness ("Left", 0.95)
+sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_r, pts_back, ("Right", 0.92))], t=0.0)
+im22_dip = list(im22)
+im22_dip[13] = L(x=1.0 - 0.48, y=0.96, z=0.0, visibility=0.20)
+im22_dip[15] = L(x=1.0 - 0.54, y=0.80, z=0.0, visibility=0.20)
+bw22_dip = list(bw22)
+bw22_dip[13] = L(x=0.05, y=-0.35, z=-0.10, visibility=0.20)
+bw22_dip[15] = L(x=0.01, y=-0.52, z=-0.18, visibility=0.20)
+h22_mid = [L(x=1.0 - 0.58, y=0.78, z=0.0) for _ in range(21)]
+h22_mid[9] = L(x=1.0 - 0.62, y=0.64, z=0.0)
+dip_left = False
+for k in range(1, 4):
+    r_dip = sv_m22.solve(pose_world=bw22_dip, pose_image=im22_dip, hands=[(h22_mid, pts_back, ("Left", 0.95))], t=k * 0.066)
+    dip_left |= ("leftHand" in r_dip.bones or "leftUpperArm" in r_dip.bones)
+ok &= check("口元右手Pose一時欠損(1-3F)+誤handednessでも左腕が上がらない", not dip_left)
+
+# (b) その後の交互 handedness 反転 20 フレームでも左腕へ乗り換わらない
+alt_left = False
+for k in range(4, 24):
+    lbl = "Left" if k % 2 == 0 else "Right"
+    r_alt = sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_mid, pts_back, (lbl, 0.92))], t=k * 0.066)
+    alt_left |= ("leftHand" in r_alt.bones or "leftUpperArm" in r_alt.bones)
+ok &= check("正中線付近でのhandedness連続反転(20F)でも左腕へピンポンしない", not alt_left)
+
+# (c) 左腕垂れ下げ中に口元コップ付近で1フレーム2重ゴースト手が出ても左腕が上がらない
+h22_ghost = [L(x=1.0 - 0.72, y=0.76, z=0.0) for _ in range(21)]
+h22_ghost[9] = L(x=1.0 - 0.70, y=0.63, z=0.0)
+r_gh = sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_mid, pts_back, ("Right", 0.92)), (h22_ghost, pts_back, ("Left", 0.88))], t=24 * 0.066)
+ok &= check("左腕垂れ下げ中に1Fの2重ゴースト手が出ても左腕が上がらない",
+            "leftHand" not in r_gh.bones and "leftUpperArm" not in r_gh.bones)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
