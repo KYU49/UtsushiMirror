@@ -868,5 +868,39 @@ wr_ff = np.array([-0.15, 0.0, 0.0]) + arm_tip(r_ff, "right")
 ok &= check(f"鼻・口の前にかざした手は外に逃げず顔の前へ届く (x={wr_ff[0]:.3f}, z={wr_ff[2]:.3f})",
             abs(float(wr_ff[0])) < 0.09 and float(wr_ff[2]) > 0.18)
 
+# 21) 顔の横(耳・こめかみ付近)へ手を上げたとき、鼻の前へ大きく飛び出さず頬横の浅い奥行きに保たれる
+for case_lbl, has_pose in (("Pose肘欠損", False), ("Pose前Zバイアス(+0.25)", True)):
+    sv_fs = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0, use_face=False))
+    sv_fs.aspect = 16.0 / 9.0
+    im_fs = [L(x=0.5, y=0.5, z=0.0, visibility=1.0) for _ in range(33)]
+    im_fs[0] = L(x=0.55, y=0.46, z=0.0, visibility=1.0)
+    im_fs[11] = L(x=0.79, y=0.78, z=0.0, visibility=0.95)  # mirror=True -> モデル右肩
+    im_fs[12] = L(x=0.35, y=0.80, z=0.0, visibility=0.95)  # mirror=True -> モデル左肩
+    im_fs[14] = L(x=0.30, y=1.10, z=0.0, visibility=0.05)
+    im_fs[16] = L(x=0.30, y=1.20, z=0.0, visibility=0.05)
+    bw_fs = body(True)
+    bw_fs[11] = L(x=0.20, y=-0.50, z=0.0, visibility=0.95)
+    bw_fs[12] = L(x=-0.20, y=-0.50, z=0.0, visibility=0.95)
+    bw_fs[14] = L(x=-0.20, y=-0.20, z=0.0, visibility=0.05)
+    bw_fs[16] = L(x=-0.20, y=0.05, z=0.0, visibility=0.05)
+    if has_pose:
+        im_fs[13] = L(x=0.84, y=0.92, z=0.0, visibility=0.95)
+        im_fs[15] = L(x=0.83, y=0.57, z=0.0, visibility=0.95)
+        bw_fs[13] = L(x=0.24, y=-0.35, z=-0.05, visibility=0.95)
+        bw_fs[15] = L(x=0.22, y=-0.72, z=-0.25, visibility=0.95)  # _pw で z=+0.25
+        z_lim = 0.15
+    else:
+        im_fs[13] = L(x=0.84, y=1.10, z=0.0, visibility=0.05)
+        im_fs[15] = L(x=0.83, y=1.20, z=0.0, visibility=0.05)
+        bw_fs[13] = L(x=0.20, y=-0.20, z=0.0, visibility=0.05)
+        bw_fs[15] = L(x=0.20, y=0.05, z=0.0, visibility=0.05)
+        z_lim = 0.14
+    h_fs = [L(x=0.83, y=0.57, z=0.0) for _ in range(21)]
+    h_fs[9] = L(x=0.77, y=0.34, z=0.0)
+    r_fs = sv_fs.solve(pose_world=bw_fs, pose_image=im_fs, hands=[(h_fs, pts_back, ("Left", 0.92))], t=0.0)
+    wr_fs = np.array([-0.15, 0.0, 0.0]) + arm_tip(r_fs, "right")
+    ok &= check(f"顔横({case_lbl})で手は顔横＆浅い奥行きに保たれる (x={wr_fs[0]:.3f}, z={wr_fs[2]:.3f})",
+                float(wr_fs[0]) < -0.15 and 0.03 < float(wr_fs[2]) < z_lim)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
