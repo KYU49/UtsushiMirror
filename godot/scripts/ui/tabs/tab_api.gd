@@ -240,7 +240,7 @@ func build(win, vb: VBoxContainer) -> void:
 			return
 		_win.confirm(
 			"全設定を初期値に戻す",
-			"カメラ・ライト・背景・シェーダー・ポーズなど全ての設定を初期値に戻しますか？",
+			"カメラ・ライト・見た目・効果・背景・ポーズなど全ての設定を初期値に戻しますか？",
 			"初期値に戻す",
 			func():
 				if _win.controller != null:

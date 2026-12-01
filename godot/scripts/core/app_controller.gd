@@ -460,7 +460,7 @@ func reload_animation_presets() -> int:
 	return _preset_clip_names.size()
 
 
-## プリセットのフォルダにあるシェーダー設定の一覧 [{name, path}]
+## プリセットのフォルダにある見た目・効果の設定の一覧 [{name, path}]
 func list_shader_presets() -> Array:
 	var out := []
 	var d := presets_dir("shaders")
@@ -473,7 +473,7 @@ func list_shader_presets() -> Array:
 	return out
 
 
-## 今のシェーダー設定を、プリセットのフォルダに「名前.umshader」で保存する
+## 今の見た目・効果の設定を、プリセットのフォルダに「名前.umshader」で保存する
 func save_shader_preset(preset_name: String) -> Dictionary:
 	var nm := preset_name.strip_edges().validate_filename()
 	if nm == "":
@@ -2733,10 +2733,11 @@ func apply_effects(d: Dictionary) -> void:
 	state_changed.emit()
 
 
-## シェーダーページの設定 (画面効果・モデルの陰影・落ち影) だけをファイルへ書き出す。
+## 見た目・効果ページの設定 (画面効果・露出・トーンマップ・Bloom・モデルの陰影) だけをファイルへ書き出す (互換のため shadow も読む)。
 const EFFECTS_FILE_KIND := "utsushimirror-shader"
 const EFFECTS_SHADOW_KEYS := ["shadows_enabled", "shadow_opacity", "shadow_softness", "shadow_blur", "shadow_quality",
 	"shadow_bias", "shadow_normal_bias", "shadow_distance"]
+const EFFECTS_ENV_KEYS := ["bloom_enabled", "bloom_intensity", "exposure", "tonemap"]
 
 
 func effects_file_dict() -> Dictionary:
@@ -2745,7 +2746,11 @@ func effects_file_dict() -> Dictionary:
 	for k in EFFECTS_SHADOW_KEYS:
 		if lt.has(k):
 			shadow[k] = lt[k]
-	return {"kind": EFFECTS_FILE_KIND, "version": 1, "effects": post_effects.to_dict(), "shadow": shadow}
+	var env := {}
+	for k in EFFECTS_ENV_KEYS:
+		if lt.has(k):
+			env[k] = lt[k]
+	return {"kind": EFFECTS_FILE_KIND, "version": 1, "effects": post_effects.to_dict(), "shadow": shadow, "env": env}
 
 
 func export_effects(path: String) -> Dictionary:
@@ -2759,28 +2764,34 @@ func export_effects(path: String) -> Dictionary:
 	return {"ok": true, "path": path}
 
 
-## シェーダー設定のファイル (.umshader) か、設定ファイル (.umset) のシェーダーの部分だけを読み込む。
+## 見た目・効果の設定ファイル (.umshader) か、設定ファイル (.umset) の見た目・効果の部分だけを読み込む。
 func import_effects(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {"ok": false, "error": "ファイルがありません"}
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY:
-		return {"ok": false, "error": "シェーダー設定のファイルではありません"}
+		return {"ok": false, "error": "見た目・効果の設定ファイルではありません"}
 	var kind := str(data.get("kind", ""))
 	if kind == SETTINGS_FILE_KIND or (kind == "" and data.has("version") and data.has("camera")):
-		# 設定ファイル (.umset) からは、シェーダーの部分 (画面効果と落ち影) だけを取り出す
+		# 設定ファイル (.umset) からは、見た目・効果の部分 (画面効果と露出・Bloom 等) だけを取り出す
 		var lt = data.get("lighting", {})
-		data = {"effects": data.get("effects"), "shadow": lt if typeof(lt) == TYPE_DICTIONARY else {}}
+		var lt_d: Dictionary = lt if typeof(lt) == TYPE_DICTIONARY else {}
+		data = {"effects": data.get("effects"), "shadow": lt_d, "env": lt_d}
 	elif kind != EFFECTS_FILE_KIND:
-		return {"ok": false, "error": "シェーダー設定のファイルではありません"}
+		return {"ok": false, "error": "見た目・効果の設定ファイルではありません"}
 	if typeof(data.get("effects")) == TYPE_DICTIONARY:
 		post_effects.load_dict(data["effects"])
 		post_effects.apply_shade_to(current_vrm)
+	var lt_patch := {}
 	if typeof(data.get("shadow")) == TYPE_DICTIONARY:
-		var sh := {}
 		for k in EFFECTS_SHADOW_KEYS:
 			if data["shadow"].has(k):
-				sh[k] = data["shadow"][k]
-		lighting_rig.apply_params(sh)
+				lt_patch[k] = data["shadow"][k]
+	if typeof(data.get("env")) == TYPE_DICTIONARY:
+		for k in EFFECTS_ENV_KEYS:
+			if data["env"].has(k):
+				lt_patch[k] = data["env"][k]
+	if not lt_patch.is_empty():
+		lighting_rig.apply_params(lt_patch)
 	state_changed.emit()
 	return {"ok": true}

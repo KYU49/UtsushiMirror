@@ -15,14 +15,10 @@ var _ef_sliders: Dictionary = {} # key -> HSlider
 var _ef_colors: Dictionary = {}  # key -> ColorPickerButton
 var _opt_letterbox: OptionButton
 
-var _chk_sh_en: CheckBox
-var _sl_sh_opac: HSlider
-var _sl_sh_soft: HSlider
-var _sl_sh_blur: HSlider
-var _opt_sh_qual: OptionButton
-var _sl_sh_dist: HSlider
-var _sl_sh_bias: HSlider
-var _sl_sh_nbias: HSlider
+var _chk_bloom: CheckBox
+var _sl_bloom: HSlider
+var _sl_exp: HSlider
+var _opt_tonemap: OptionButton
 
 var _preset_name_edit: LineEdit
 var _saved_box: GridContainer
@@ -127,6 +123,25 @@ func build(win, vb: VBoxContainer) -> void:
 		is_sync
 	)
 
+	# ---- 露出・トーンマップ・Bloom (開く)
+	var c_env: Dictionary = UiWidgets.card(vb, "露出・トーンマップ・Bloom")
+	_chk_bloom = UiWidgets.check(c_env["body"], "Bloom 有効", false, func(on: bool):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"bloom_enabled": on}), is_sync)
+	_sl_bloom = UiWidgets.slider(c_env["body"], "Bloom 強度", 0.0, 2.0, 0.02, 0.25, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"bloom_intensity": v}), is_sync)
+	_sl_exp = UiWidgets.slider(c_env["body"], "露出 Exposure", 0.2, 2.5, 0.02, 1.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"exposure": v}), is_sync)
+	_opt_tonemap = UiWidgets.option_row(c_env["body"], "トーンマップ", [
+		["filmic", "Filmic (標準・自然なハイライト)"],
+		["aces", "ACES (映画的・高コントラスト)"],
+		["reinhard", "Reinhard (穏やか)"],
+		["linear", "Linear (加工なし・原色)"],
+	], func(tm: String):
+		if _win.controller != null:
+			_win.controller.lighting_rig.apply_params({"tonemap": tm}),
+		is_sync
+	)
+
 	# ---- モデルの陰影 (開く)
 	var c_shade: Dictionary = UiWidgets.card(vb, "モデルの陰影 (トゥーン)")
 	_add_sl(c_shade["body"], "影の範囲", "shade_shift", -1.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
@@ -142,48 +157,6 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.apply_effects(PostEffectsScript.SHADE_DEFAULTS.duplicate())
 	)
 	c_shade["body"].add_child(b_rst_shade)
-
-	# ---- 落ち影 (開く)
-	var c_sh: Dictionary = UiWidgets.card(vb, "落ち影 (キーライトの影)")
-	_chk_sh_en = UiWidgets.check(c_sh["body"], "影を出す", true, func(on: bool):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadows_enabled": on}), is_sync)
-	_sl_sh_opac = UiWidgets.slider(c_sh["body"], "落ち影の濃さ", 0.0, 2.0, 0.02, 1.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_opacity": v}), is_sync)
-	_sl_sh_soft = UiWidgets.slider(c_sh["body"], "影のぼけ (光源の大きさ)", 0.0, 12.0, 0.1, 0.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_softness": v}), is_sync)
-	_sl_sh_blur = UiWidgets.slider(c_sh["body"], "影の縁のなめらかさ", 0.0, 4.0, 0.05, 1.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_blur": v}), is_sync)
-	_opt_sh_qual = UiWidgets.option_row(c_sh["body"], "影の品質", [
-		["low", "低 (軽い)"],
-		["medium", "中"],
-		["high", "高 (標準)"],
-		["ultra", "最高 (くっきり)"],
-	], func(q: String):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_quality": q}), is_sync)
-	_sl_sh_dist = UiWidgets.slider(c_sh["body"], "影を描く距離 (m)", 2.0, 40.0, 0.5, 12.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_distance": v}), is_sync)
-	_sl_sh_bias = UiWidgets.slider(c_sh["body"], "影のずれ", 0.0, 0.5, 0.005, 0.1, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_bias": v}), is_sync)
-	_sl_sh_nbias = UiWidgets.slider(c_sh["body"], "法線方向のずれ", 0.0, 5.0, 0.05, 2.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_normal_bias": v}), is_sync)
-
-	var sh_btns := HBoxContainer.new()
-	sh_btns.add_theme_constant_override("separation", 8)
-	c_sh["body"].add_child(sh_btns)
-	var b_sharp := Button.new()
-	b_sharp.text = "くっきり影にする"
-	b_sharp.pressed.connect(func():
-		if _win.controller != null:
-			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHARP_SHADOW)
-	)
-	sh_btns.add_child(b_sharp)
-	var b_sh_rst := Button.new()
-	b_sh_rst.text = "落ち影を初期値に戻す"
-	b_sh_rst.pressed.connect(func():
-		if _win.controller != null:
-			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHADOW_DEFAULTS)
-	)
-	sh_btns.add_child(b_sh_rst)
 
 	# ---- 保存したプリセット
 	var c_sav: Dictionary = UiWidgets.card(vb, "保存したプリセット")
@@ -209,7 +182,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var res: Dictionary = _win.controller.save_shader_preset(nm)
 		if res.get("ok", false):
 			_preset_name_edit.text = ""
-			_win.show_snackbar("シェーダープリセット「" + nm + "」を保存しました。")
+			_win.show_snackbar("見た目・効果プリセット「" + nm + "」を保存しました。")
 			_win.controller.state_changed.emit()
 		else:
 			_win.show_snackbar("保存失敗: " + str(res.get("error", "")))
@@ -239,30 +212,30 @@ func build(win, vb: VBoxContainer) -> void:
 	c_sav["body"].add_child(_saved_box)
 
 	# ---- 書き出し・読み込み
-	var c_io: Dictionary = UiWidgets.card(vb, "シェーダー設定の書き出し・読み込み")
+	var c_io: Dictionary = UiWidgets.card(vb, "見た目・効果の書き出し・読み込み")
 	var io_row := HBoxContainer.new()
 	io_row.add_theme_constant_override("separation", 8)
 	c_io["body"].add_child(io_row)
 
-	_dlg_export = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.umshader ; UtsushiMirror Shader"]), func(p: String):
+	_dlg_export = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.umshader ; UtsushiMirror Look/Effect"]), func(p: String):
 		if _win.controller == null:
 			return
 		var res: Dictionary = _win.controller.export_effects(p)
 		if res.get("ok", false):
 			var ep := str(res.get("path", p))
-			_win.show_snackbar("シェーダー設定を書き出しました: " + ep.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(ep))
+			_win.show_snackbar("見た目・効果を書き出しました: " + ep.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(ep))
 		else:
 			_win.show_snackbar("書き出し失敗: " + str(res.get("error", "")))
 	, "effects.umshader")
 
-	# 設定ファイル (.umset) も選べる。そのときはシェーダーの部分だけを読み込む
-	_dlg_import = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray(["*.umshader, *.umset ; UtsushiMirror Shader / Settings", "*.umshader ; UtsushiMirror Shader", "*.umset ; UtsushiMirror Settings"]), func(p: String):
+	# 設定ファイル (.umset) も選べる。そのときは見た目・効果の部分だけを読み込む
+	_dlg_import = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray(["*.umshader, *.umset ; UtsushiMirror Look/Effect / Settings", "*.umshader ; UtsushiMirror Look/Effect", "*.umset ; UtsushiMirror Settings"]), func(p: String):
 		if _win.controller == null:
 			return
 		var res: Dictionary = _win.controller.import_effects(p)
 		if res.get("ok", false):
-			var part := " (シェーダーの部分だけ)" if p.to_lower().ends_with(".umset") else ""
-			_win.show_snackbar("シェーダー設定を読み込みました%s: %s" % [part, p.get_file()], "フォルダを開く", func(): UiWidgets.open_in_folder(p))
+			var part := " (見た目・効果の部分だけ)" if p.to_lower().ends_with(".umset") else ""
+			_win.show_snackbar("見た目・効果を読み込みました%s: %s" % [part, p.get_file()], "フォルダを開く", func(): UiWidgets.open_in_folder(p))
 		else:
 			_win.show_snackbar("読み込み失敗: " + str(res.get("error", "")))
 	)
@@ -318,14 +291,10 @@ func sync(st: Dictionary) -> void:
 	UiWidgets.select_option_by_meta(_opt_letterbox, lb_meta)
 
 	var lt: Dictionary = st.get("lighting", {})
-	_chk_sh_en.button_pressed = bool(lt.get("shadows_enabled", true))
-	_sl_sh_opac.value = float(lt.get("shadow_opacity", 1.0))
-	_sl_sh_soft.value = float(lt.get("shadow_softness", 0.0))
-	_sl_sh_blur.value = float(lt.get("shadow_blur", 1.0))
-	UiWidgets.select_option_by_meta(_opt_sh_qual, str(lt.get("shadow_quality", "high")))
-	_sl_sh_dist.value = float(lt.get("shadow_distance", 12.0))
-	_sl_sh_bias.value = float(lt.get("shadow_bias", 0.1))
-	_sl_sh_nbias.value = float(lt.get("shadow_normal_bias", 2.0))
+	_chk_bloom.button_pressed = bool(lt.get("bloom_enabled", false))
+	_sl_bloom.value = float(lt.get("bloom_intensity", 0.25))
+	_sl_exp.value = float(lt.get("exposure", 1.0))
+	UiWidgets.select_option_by_meta(_opt_tonemap, str(lt.get("tonemap", "filmic")))
 
 	var saved: Array = st.get("shader_presets", [])
 	var skey := JSON.stringify(saved)

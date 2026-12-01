@@ -20,11 +20,14 @@ var _cp_rim: ColorPickerButton
 var _sl_amb_e: HSlider
 var _cp_amb: ColorPickerButton
 
-var _chk_shadows: CheckBox
-var _chk_bloom: CheckBox
-var _sl_bloom: HSlider
-var _sl_exp: HSlider
-var _opt_tonemap: OptionButton
+var _chk_sh_en: CheckBox
+var _sl_sh_opac: HSlider
+var _sl_sh_soft: HSlider
+var _sl_sh_blur: HSlider
+var _opt_sh_qual: OptionButton
+var _sl_sh_dist: HSlider
+var _sl_sh_bias: HSlider
+var _sl_sh_nbias: HSlider
 
 var _opt_dyn: OptionButton
 var _dyn_desc: Label
@@ -184,26 +187,47 @@ func build(win, vb: VBoxContainer) -> void:
 	_cp_amb = UiWidgets.color_row(c_det["body"], "環境光色", Color("#e6ebf5"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_color": "#" + col.to_html(false)}), is_sync)
 
-	# ---- シャドウ・ブルーム・露出
-	var c_env: Dictionary = UiWidgets.card(vb, "シャドウ・ブルーム・露出")
-	_chk_shadows = UiWidgets.check(c_env["body"], "シャドウ有効", true, func(on: bool):
+	# ---- 落ち影 (キーライトの影)
+	var c_sh: Dictionary = UiWidgets.card(vb, "落ち影 (キーライトの影)")
+	_chk_sh_en = UiWidgets.check(c_sh["body"], "影を出す", true, func(on: bool):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadows_enabled": on}), is_sync)
-	_chk_bloom = UiWidgets.check(c_env["body"], "Bloom 有効", false, func(on: bool):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"bloom_enabled": on}), is_sync)
-	_sl_bloom = UiWidgets.slider(c_env["body"], "Bloom 強度", 0.0, 2.0, 0.02, 0.25, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"bloom_intensity": v}), is_sync)
-	_sl_exp = UiWidgets.slider(c_env["body"], "露出 Exposure", 0.2, 2.5, 0.02, 1.0, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"exposure": v}), is_sync)
-	_opt_tonemap = UiWidgets.option_row(c_env["body"], "トーンマップ", [
-		["filmic", "Filmic (標準・自然なハイライト)"],
-		["aces", "ACES (映画的・高コントラスト)"],
-		["reinhard", "Reinhard (穏やか)"],
-		["linear", "Linear (加工なし・原色)"],
-	], func(tm: String):
+	_sl_sh_opac = UiWidgets.slider(c_sh["body"], "落ち影の濃さ", 0.0, 2.0, 0.02, 1.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_opacity": v}), is_sync)
+	_sl_sh_soft = UiWidgets.slider(c_sh["body"], "影のぼけ (光源の大きさ)", 0.0, 12.0, 0.1, 0.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_softness": v}), is_sync)
+	_sl_sh_blur = UiWidgets.slider(c_sh["body"], "影の縁のなめらかさ", 0.0, 4.0, 0.05, 1.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_blur": v}), is_sync)
+	_opt_sh_qual = UiWidgets.option_row(c_sh["body"], "影の品質", [
+		["low", "低 (軽い)"],
+		["medium", "中"],
+		["high", "高 (標準)"],
+		["ultra", "最高 (くっきり)"],
+	], func(q: String):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_quality": q}), is_sync)
+	_sl_sh_dist = UiWidgets.slider(c_sh["body"], "影を描く距離 (m)", 2.0, 40.0, 0.5, 12.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_distance": v}), is_sync)
+	_sl_sh_bias = UiWidgets.slider(c_sh["body"], "影のずれ", 0.0, 0.5, 0.005, 0.1, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_bias": v}), is_sync)
+	_sl_sh_nbias = UiWidgets.slider(c_sh["body"], "法線方向のずれ", 0.0, 5.0, 0.05, 2.0, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"shadow_normal_bias": v}), is_sync)
+
+	var sh_btns := HBoxContainer.new()
+	sh_btns.add_theme_constant_override("separation", 8)
+	c_sh["body"].add_child(sh_btns)
+	var b_sharp := Button.new()
+	b_sharp.text = "くっきり影にする"
+	b_sharp.pressed.connect(func():
 		if _win.controller != null:
-			_win.controller.lighting_rig.apply_params({"tonemap": tm}),
-		is_sync
+			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHARP_SHADOW)
 	)
+	sh_btns.add_child(b_sharp)
+	var b_sh_rst := Button.new()
+	b_sh_rst.text = "落ち影を初期値に戻す"
+	b_sh_rst.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHADOW_DEFAULTS)
+	)
+	sh_btns.add_child(b_sh_rst)
 
 
 func _dyn_apply(p: Dictionary) -> void:
@@ -305,8 +329,11 @@ func sync(st: Dictionary) -> void:
 	_sl_amb_e.value = float(lt.get("ambient_energy", 0.45))
 	_cp_amb.color = Color(str(lt.get("ambient_color", "#e6ebf5")))
 
-	_chk_shadows.button_pressed = bool(lt.get("shadows_enabled", true))
-	_chk_bloom.button_pressed = bool(lt.get("bloom_enabled", false))
-	_sl_bloom.value = float(lt.get("bloom_intensity", 0.25))
-	_sl_exp.value = float(lt.get("exposure", 1.0))
-	UiWidgets.select_option_by_meta(_opt_tonemap, str(lt.get("tonemap", "filmic")))
+	_chk_sh_en.button_pressed = bool(lt.get("shadows_enabled", true))
+	_sl_sh_opac.value = float(lt.get("shadow_opacity", 1.0))
+	_sl_sh_soft.value = float(lt.get("shadow_softness", 0.0))
+	_sl_sh_blur.value = float(lt.get("shadow_blur", 1.0))
+	UiWidgets.select_option_by_meta(_opt_sh_qual, str(lt.get("shadow_quality", "high")))
+	_sl_sh_dist.value = float(lt.get("shadow_distance", 12.0))
+	_sl_sh_bias.value = float(lt.get("shadow_bias", 0.1))
+	_sl_sh_nbias.value = float(lt.get("shadow_normal_bias", 2.0))

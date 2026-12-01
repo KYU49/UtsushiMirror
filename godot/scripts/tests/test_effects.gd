@@ -123,20 +123,21 @@ func _check_alpha() -> void:
 			elif k != "grain_fps":
 				same = same and absf(float(reg[k]) - float(cur[k])) < 0.0001
 		_check("アニメ風が登録した値と同じ", same)
-	# シェーダー設定の書き出し・読み込み
+	# 見た目・効果設定の書き出し・読み込み
 	var path := OS.get_temp_dir().path_join("vv_shader_io_test.json")
 	_m.apply_effects({"style": "anime", "kuwahara": 1.5, "shade_strength": 1.6})
-	_m.lighting_rig.apply_params({"shadow_opacity": 1.4})
+	_m.lighting_rig.apply_params({"shadow_opacity": 1.4, "bloom_enabled": true, "bloom_intensity": 0.7, "exposure": 1.3, "tonemap": "aces"})
 	_check("書き出せる", bool(_m.export_effects(path).get("ok", false)))
 	_m.apply_effects({"style": "none", "shade_strength": 1.0})
-	_m.lighting_rig.apply_params({"shadow_opacity": 0.5})
+	_m.lighting_rig.apply_params({"shadow_opacity": 0.5, "bloom_enabled": false, "bloom_intensity": 0.25, "exposure": 1.0, "tonemap": "filmic"})
 	_check("読み込める", bool(_m.import_effects(path).get("ok", false)))
 	_check("画面効果が戻る", _m.post_effects.style == "custom" or _m.post_effects.style == "anime")
 	_check("筆の大きさ 1.5 が戻る", is_equal_approx(float(_m.post_effects.params.kuwahara), 1.5))
 	_check("影の濃さが戻る", is_equal_approx(float(_m.post_effects.shade.shade_strength), 1.6))
 	_check("落ち影の濃さが戻る", is_equal_approx(float(_m.lighting_rig.shadow_opacity), 1.4))
+	_check("Bloom・露出・トーンマップが戻る", _m.lighting_rig.bloom_enabled and is_equal_approx(_m.lighting_rig.bloom_intensity, 0.7) and is_equal_approx(_m.lighting_rig.exposure, 1.3) and _m.lighting_rig.tonemap == "aces")
 	_check("ほかのファイルは読まない", not bool(_m.import_effects(ProjectSettings.globalize_path("res://project.godot")).get("ok", true)))
-	_m.lighting_rig.apply_params({"shadow_opacity": 1.0})
+	_m.lighting_rig.apply_params({"shadow_opacity": 1.0, "bloom_enabled": false, "bloom_intensity": 0.25, "exposure": 1.0, "tonemap": "filmic"})
 	# 背景を真っ黒・真っ白 (透過なし) にすると、メイン画面は不透明のその色になる
 	for col in ["#000000", "#ffffff"]:
 		_m.apply_effects({"style": "none"})
