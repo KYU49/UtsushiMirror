@@ -20,6 +20,7 @@ const TrackingManagerScript := preload("res://scripts/core/tracking_manager.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 const DynamicLightingScript := preload("res://scripts/core/dynamic_lighting.gd")
 const FfmpegManagerScript := preload("res://scripts/core/ffmpeg_manager.gd")
+const UpdateCheckerScript := preload("res://scripts/core/update_checker.gd")
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
@@ -91,6 +92,7 @@ var _last_first_person: bool = false
 var _shutting_down: bool = false
 var tracking = TrackingManagerScript.new()
 var ffmpeg = FfmpegManagerScript.new()
+var updater = UpdateCheckerScript.new()
 var _manual_expr_overrides: Dictionary = {} # ename -> true (UI/hotkey で固定中の表情)
 
 const VMC_AUTO_EMOTION_KEYS := {"happy": true, "angry": true, "surprised": true, "sad": true, "relaxed": true}
@@ -225,6 +227,9 @@ func _ready() -> void:
 	hotkey_manager.setup(bridge)
 	capture_manager.setup(bridge, output_viewport, bg_manager, camera_rig, lighting_rig)
 	ffmpeg.setup(bridge)
+	updater.name = "UpdateChecker"
+	add_child(updater)
+	updater.setup(bridge)
 	capture_manager.lip_sync = lip_sync
 	capture_manager.tracking = tracking
 
@@ -276,6 +281,8 @@ func _ready() -> void:
 	_load_initial_cmdline_model()
 	_build_tray_icon()
 	call_deferred("_ensure_operable_window")
+	updater.update_found.connect(func(_v, _u): _emit_state_changed())
+	updater.call_deferred("check_on_startup")
 
 
 func _load_initial_cmdline_model() -> void:
@@ -1553,6 +1560,7 @@ func build_config_dict() -> Dictionary:
 		"output": out_dict,
 		"idle": procedural_idle.get_params(),
 		"hotkeys": hotkey_manager.to_dict(),
+		"update": updater.to_dict(),
 		"api": {"ws_port": ws_port, "osc_port": osc_port},
 		"vmc": {
 			"recv_enabled": vmc_recv_enabled,
@@ -1608,6 +1616,7 @@ func get_full_state() -> Dictionary:
 		"capture": capture_manager.to_dict(),
 		"vcam_status": capture_manager.get_vcam_status(),
 		"hotkeys": hotkey_manager.to_dict(),
+		"update": {"check_on_start": updater.check_on_start, "current": updater.current_version, "latest": updater.latest_version, "url": updater.latest_url, "available": updater.has_update()},
 		"api": {"ws_port": ws_port, "osc_port": osc_port, "running": bridge.is_servers_running() if bridge != null else false},
 		"vmc": get_vmc_state(),
 		"tracking": tracking.to_dict(),
@@ -1672,6 +1681,8 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		procedural_idle.apply_params(cfg["idle"])
 	if cfg.has("hotkeys") and typeof(cfg["hotkeys"]) == TYPE_DICTIONARY:
 		hotkey_manager.apply_params(cfg["hotkeys"])
+	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY:
+		updater.apply_params(cfg["update"])
 	if cfg.has("api") and typeof(cfg["api"]) == TYPE_DICTIONARY:
 		ws_port = int(cfg["api"].get("ws_port", ws_port))
 		osc_port = int(cfg["api"].get("osc_port", osc_port))

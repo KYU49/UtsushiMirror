@@ -62,6 +62,12 @@ impl INode for VrmBridge {
 
 #[godot_api]
 impl VrmBridge {
+    /// アプリの版 (Cargo.toml の workspace の version。リリースのたびに上げる)
+    #[func]
+    pub fn app_version(&self) -> GString {
+        env!("CARGO_PKG_VERSION").into()
+    }
+
     /// アプリのフォルダを教える (ffmpeg を toolsfmpeg から探すため)
     #[func]
     pub fn set_ffmpeg_app_dir(&self, dir: GString) {

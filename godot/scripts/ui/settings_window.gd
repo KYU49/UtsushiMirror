@@ -78,6 +78,9 @@ var _tab_api
 var _tab_license
 
 var _recent_cfg_btn: OptionButton
+var _ftr_ver_lbl: Label
+var _ftr_update_btn: Button
+var _ftr_update_url := ""
 
 # Tracking テスト互換参照 (test_tracker_install.gd / test_tracking_ui.gd)
 var _trk_install_box: Control
@@ -229,7 +232,7 @@ func _ensure_built() -> void:
 	_hdr_api_lbl.text = "● API"
 	hdr_hb.add_child(_hdr_api_lbl)
 
-	# 右上はトラッキングの開始・停止 (入っていなければインストールの案内)。閉じるのは下の「ウィンドウを閉じる」か枠の ×
+	# 右上はトラッキングの開始・停止 (入っていなければインストールの案内)。閉じるのは枠の ×
 	_hdr_trk_btn = Button.new()
 	_hdr_trk_btn.text = "▶ トラッキング開始"
 	_hdr_trk_btn.theme_type_variation = "AccentButton"
@@ -419,15 +422,19 @@ func _ensure_built() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ftr_hb.add_child(spacer)
 
-	var b_close := Button.new()
-	b_close.text = "ウィンドウを閉じる"
-	b_close.pressed.connect(func():
-		if controller != null:
-			controller.close_settings_window()
-		else:
-			hide()
+	# 右下: 今の版。新しい版が出ていれば、リリースのページを開くボタンにする
+	_ftr_ver_lbl = Label.new()
+	_ftr_ver_lbl.theme_type_variation = "DimLabel"
+	_ftr_ver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ftr_hb.add_child(_ftr_ver_lbl)
+	_ftr_update_btn = Button.new()
+	_ftr_update_btn.theme_type_variation = "AccentButton"
+	_ftr_update_btn.visible = false
+	_ftr_update_btn.pressed.connect(func():
+		if _ftr_update_url != "":
+			OS.shell_open(_ftr_update_url)
 	)
-	ftr_hb.add_child(b_close)
+	ftr_hb.add_child(_ftr_update_btn)
 
 	# ---- ダイアログ / タイマー / スナックバー
 	_dlg_export_cfg = UiWidgets.file_dialog(self, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.umset ; うつしみらー設定ファイル", "*.json ; JSON 設定ファイル"]), func(p: String):
@@ -582,6 +589,18 @@ func _sync_header(st: Dictionary) -> void:
 	var ws := int(api.get("ws_port", 19100))
 	_hdr_api_lbl.text = ("● API :%d" % ws) if running else "● API 停止"
 	_hdr_api_lbl.add_theme_color_override("font_color", UiTheme.STATUS_OK if running else UiTheme.TEXT_MUTED)
+
+	if _ftr_ver_lbl != null:
+		var up: Dictionary = st.get("update", {})
+		var cur := str(up.get("current", ""))
+		_ftr_ver_lbl.text = ("v" + cur) if cur != "" else ""
+		var avail := bool(up.get("available", false))
+		_ftr_update_url = str(up.get("url", ""))
+		_ftr_update_btn.visible = avail
+		_ftr_ver_lbl.visible = not avail
+		if avail:
+			_ftr_update_btn.text = "新しい版 v%s があります" % str(up.get("latest", ""))
+			_ftr_update_btn.tooltip_text = "リリースのページを開きます (今は v%s)" % cur
 
 
 func _sync_active_tab() -> void:

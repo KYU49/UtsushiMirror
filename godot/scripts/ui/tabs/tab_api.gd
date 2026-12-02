@@ -33,6 +33,7 @@ var _chk_send_cam: CheckBox
 var _chk_send_vrm0: CheckBox
 
 var _chk_global_hk: CheckBox
+var _chk_update: CheckBox
 var _hk_edits: Dictionary = {} # key -> LineEdit
 
 
@@ -222,6 +223,15 @@ func build(win, vb: VBoxContainer) -> void:
 		_hk_edits[k] = le
 	UiWidgets.note(c_hk["body"], "書式例: expr:happy / action:screenshot / action:toggle_record / action:toggle_settings")
 
+	# ---- 更新の確認
+	var c_up: Dictionary = UiWidgets.card(vb, "更新の確認", true, false)
+	_chk_update = UiWidgets.check(c_up["body"], "起動時に新しい版が出ていないか確かめる", true, func(on: bool):
+		if _win.controller != null:
+			_win.controller.updater.apply_params({"check_on_start": on}),
+		is_sync
+	)
+	UiWidgets.note(c_up["body"], "起動したときに 1 回だけ、GitHub のリリース (KYU49/UtsushiMirror) に最新の版を問い合わせます。新しい版があれば、設定画面の右下に出ます。送るのはこの問い合わせだけで、入れ替えはしません。")
+
 	# ---- ショートカット一覧
 	var c_sc: Dictionary = UiWidgets.card(vb, "操作・ショートカット一覧", true, false)
 	var shortcuts := [
@@ -315,6 +325,7 @@ func sync(st: Dictionary) -> void:
 
 	var hk: Dictionary = st.get("hotkeys", {})
 	_chk_global_hk.button_pressed = bool(hk.get("global_enabled", false))
+	_chk_update.button_pressed = bool((st.get("update", {}) as Dictionary).get("check_on_start", true))
 	var binds: Dictionary = hk.get("bindings", {})
 	for k in _hk_edits.keys():
 		var le: LineEdit = _hk_edits[k]
