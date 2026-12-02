@@ -862,7 +862,7 @@ class Solver:
 
         e = cfg.hand_edge
         dup_r = max(0.06, sw * 0.35)
-        dup_same_hl_r = min(0.22, max(0.12, sw * 0.55))
+        dup_same_hl_r = min(0.18, max(0.12, sw * 0.45))
         good: list = []  # [(img_lms, world_lms, h2d, p2d, h2a, hand_hl, f_near)]
         for item in hands:
             img_lms, world_lms = item[0], item[1]
@@ -877,8 +877,10 @@ class Solver:
             hl_label = str(hand_hl[0]) if (hand_hl is not None and len(hand_hl) >= 2 and float(hand_hl[1]) >= 0.55) else ""
             hl_score = float(hand_hl[1]) if (hand_hl is not None and len(hand_hl) >= 2) else 0.0
 
-            # 同じ手の二重検出 (手首/掌が近いもの、または同左右判定で近接するゴースト) を抑止
+            # 同じ手の二重検出 (手首/掌が近いもの、または同左右判定で手首・掌位置と向きが重なるゴースト) を抑止
             dup_idx = -1
+            cv = p2d - h2d
+            cv_n = float(np.linalg.norm(cv))
             for gi, existing in enumerate(good):
                 _, _, eh2d, ep2d, _, ehl, _ = existing
                 d_w = float(np.linalg.norm(h2d - eh2d))
@@ -890,7 +892,10 @@ class Solver:
                     and float(ehl[1]) >= 0.55
                     and str(ehl[0]) == hl_label
                 )
-                if d_w < dup_r or d_p < dup_r or (same_hl and d_w < dup_same_hl_r):
+                ev = ep2d - eh2d
+                ev_n = float(np.linalg.norm(ev))
+                same_dir = (cv_n <= 0.01 or ev_n <= 0.01 or float(np.dot(cv, ev)) / (cv_n * ev_n) > -0.2)
+                if d_w < dup_r or d_p < dup_r or (same_hl and d_w < dup_same_hl_r and d_p < dup_same_hl_r and same_dir):
                     dup_idx = gi
                     break
             h2a = self._pa(img_lms[0])
@@ -938,6 +943,15 @@ class Solver:
             for s, w_i in (("left", lw), ("right", rw)):
                 if pose_wrist_ok[s]:
                     self._pose_wrist_mem[s] = (wrist2d[s].copy(), self._t_now)
+            raw_arm_down: dict[str, bool] = {}
+            for s, s_i, e_i, w_i in (("left", ls, le, lw), ("right", rs, re, rw)):
+                raw_arm_down[s] = (
+                    not pose_wrist_ok[s]
+                    and self._vis(pose_image, s_i) >= cfg.min_visibility * 0.3
+                    and self._vis(pose_image, e_i) >= cfg.min_visibility * 0.45
+                    and float(pose_image[e_i].y) > float(pose_image[s_i].y) + 0.04
+                    and float(pose_image[w_i].y) > 0.98
+                )
             eff_pose_ok: dict[str, bool] = {}
             eff_wrist2d: dict[str, np.ndarray] = {}
             for s in ("left", "right"):
@@ -946,7 +960,7 @@ class Solver:
                     eff_wrist2d[s] = wrist2d[s]
                 else:
                     mem = self._pose_wrist_mem.get(s)
-                    if mem is not None and (self._t_now - mem[1]) < 0.30:
+                    if not raw_arm_down[s] and mem is not None and (self._t_now - mem[1]) < 0.30:
                         eff_pose_ok[s] = True
                         eff_wrist2d[s] = mem[0]
                     else:
@@ -961,6 +975,16 @@ class Solver:
                     and float(pose_image[e_i].y) > float(pose_image[s_i].y) + 0.04
                     and float(pose_image[w_i].y) > 0.98
                 )
+
+            def expected_side(label: str) -> str:
+                # 非反転入力の MediaPipe Tasks HandLandmarker は本人の解剖学的左右 ("Left"=本人左手, "Right"=本人右手) を返す
+                if cfg.mirror:
+                    return "right" if label == "Left" else "left"
+                return "left" if label == "Left" else "right"
+
+            def hand_center_a(entry) -> np.ndarray:
+                p2a = (entry[4] + self._pa(entry[0][9])) * 0.5
+                return entry[4] * 0.6 + p2a * 0.4
 
             def assign_cost(entry, side: str) -> float:
                 _il, _wl, h2d, _p2d, h2a, hand_hl, f_near = entry
@@ -978,12 +1002,13 @@ class Solver:
                     for s in ("left", "right")
                 }
                 has_pose_anchor = pose_match["left"] or pose_match["right"]
+                hl_matches = False
                 if hand_hl is not None and len(hand_hl) >= 2 and float(hand_hl[1]) >= 0.72:
                     label = str(hand_hl[0])
                     if label in ("Left", "Right"):
-                        # 非反転入力前提: MediaPipe の "Left" = 本人の物理右手
-                        exp_side = ("left" if label == "Left" else "right") if cfg.mirror else ("right" if label == "Left" else "left")
-                        if exp_side != side:
+                        exp_side = expected_side(label)
+                        hl_matches = (exp_side == side)
+                        if not hl_matches:
                             hl_conf = _ramp(float(hand_hl[1]), 0.65, 0.98)
                             cost += (0.28 if has_pose_anchor else 0.55) * hl_conf
                 w_pw = 1.0 - 0.20 * f_near
@@ -994,15 +1019,19 @@ class Solver:
                     # 姿勢推定でその側の腕が取れていない場合も対称な基準コストを課し、片腕だけ取れている側の手を奪わせない
                     cost += w_pw * 1.1 * 1.15
                 side_sgn = 1.0 if side == "left" else -1.0
-                lat_from_mid = side_sgn * float(h2a[0] - sh_mid_a[0]) / swa  # 正 = 自側, 負 = 反対側
+                hc_a = hand_center_a(entry)
+                lat_from_mid = side_sgn * float(hc_a[0] - sh_mid_a[0]) / swa  # 正 = 自側, 負 = 反対側
                 if lat_from_mid < -0.05 and not pose_match[side]:
                     cost += min(0.95, (-lat_from_mid - 0.05) * 1.35)
-                if pose_arm_down[side] and lat_from_mid < 0.25:
-                    cost += 0.65
+                if pose_arm_down[side]:
+                    if lat_from_mid < 0.08:
+                        cost += 0.65
+                    elif lat_from_mid < 0.25:
+                        cost += 0.15 if hl_matches else 0.35
                 cost += 0.25 * float(np.linalg.norm(sh2d[side] - h2a)) / swa
                 return cost
 
-            def steals_other_pose(entry, target_side: str) -> bool:
+            def steals_other_pose(entry, target_side: str, other_entry=None) -> bool:
                 _il, _wl, h2d_pt, _p2d, h2a_pt, hand_hl, _fn = entry
                 other = "right" if target_side == "left" else "left"
                 if eff_pose_ok[target_side] or not eff_pose_ok[other]:
@@ -1010,11 +1039,27 @@ class Solver:
                 d_other = float(np.linalg.norm(eff_wrist2d[other] - h2d_pt))
                 if d_other > max_d * 1.1:
                     return False
+                if other_entry is not None:
+                    d_other_assigned = float(np.linalg.norm(eff_wrist2d[other] - other_entry[2]))
+                    if d_other > max_d * 0.35 and d_other_assigned <= min(max_d * 1.0, d_other + 0.03):
+                        return False
                 # 相手の Pose 手首がすぐ近くにあり、かつ手も相手側の半身にある (または直上一致) なら奪取禁止
                 other_sgn = 1.0 if other == "left" else -1.0
                 on_other_side = other_sgn * float(h2a_pt[0] - sh_mid_a[0]) > 0.08 * swa
                 if (d_other <= max_d * 0.75 and on_other_side) or d_other <= max_d * 0.35:
                     return True
+                hc_a_pt = hand_center_a(entry)
+                on_target_side = (-other_sgn) * float(hc_a_pt[0] - sh_mid_a[0]) > 0.10 * swa
+                if (
+                    on_target_side
+                    and d_other > max_d * 0.45
+                    and hand_hl is not None
+                    and len(hand_hl) >= 2
+                    and float(hand_hl[1]) >= 0.80
+                ):
+                    lbl_t = str(hand_hl[0])
+                    if lbl_t in ("Left", "Right") and expected_side(lbl_t) == target_side:
+                        return False
                 # 正中線越え中の継続追跡のみ例外許可 (最低 1 フレーム以上有効な追跡がある場合のみ)
                 prev_t = self._last_hand2d.get(target_side)
                 tracked_near = (
@@ -1027,7 +1072,7 @@ class Solver:
                 if tracked_near and hand_hl is not None and len(hand_hl) >= 2 and float(hand_hl[1]) >= hl_req:
                     lbl = str(hand_hl[0])
                     if lbl in ("Left", "Right"):
-                        exp_s = ("left" if lbl == "Left" else "right") if cfg.mirror else ("right" if lbl == "Left" else "left")
+                        exp_s = expected_side(lbl)
                         if exp_s == target_side:
                             return False
                 return True
@@ -1040,13 +1085,25 @@ class Solver:
                 if steals_other_pose(good[0], best_s):
                     best_s = "right" if best_s == "left" else "left"
                 # 同じ位置に留まっている単一の手は、反対腕に Pose アンカーが無い限り元の腕に固定する
+                # ただし高信頼 handedness と幾何位置が両方強く反対腕を示す場合は固定しない
+                hc_one_x = float(hand_center_a(good[0])[0])
+                hl_ok = _hl is not None and len(_hl) >= 2 and float(_hl[1]) >= 0.85 and str(_hl[0]) in ("Left", "Right")
+                hl_exp = expected_side(str(_hl[0])) if hl_ok else ""
                 for act_s in ("left", "right"):
                     oth_s = "right" if act_s == "left" else "left"
                     act_t = self._hand_seen_t.get(act_s, -1e9)
                     oth_t = self._hand_seen_t.get(oth_s, -1e9)
                     act_p = self._last_hand2d.get(act_s)
+                    oth_sgn = 1.0 if oth_s == "left" else -1.0
+                    strong_opposite = (
+                        best_s == oth_s
+                        and not eff_pose_ok[act_s]
+                        and hl_exp == oth_s
+                        and oth_sgn * (hc_one_x - float(sh_mid_a[0])) / swa > 0.14
+                    )
                     if (
-                        act_p is not None
+                        not strong_opposite
+                        and act_p is not None
                         and (self._t_now - act_t) < 0.35
                         and float(np.linalg.norm(h2a - act_p[0])) < swa * 0.45
                         and (self._t_now - oth_t) >= 0.35
@@ -1074,18 +1131,18 @@ class Solver:
                 best_pair = None
                 best_pair_c = float("inf")
                 for i in range(len(pool)):
-                    if steals_other_pose(pool[i], "left"):
-                        continue
                     c_l = assign_cost(pool[i], "left")
-                    if c_l >= 2.85:
+                    if c_l >= 3.05:
                         continue
                     for j in range(len(pool)):
                         if i == j:
                             continue
-                        if steals_other_pose(pool[j], "right"):
+                        if steals_other_pose(pool[i], "left", other_entry=pool[j]):
+                            continue
+                        if steals_other_pose(pool[j], "right", other_entry=pool[i]):
                             continue
                         c_r = assign_cost(pool[j], "right")
-                        if c_r >= 2.85:
+                        if c_r >= 3.05:
                             continue
                         tot = c_l + c_r
                         if tot < best_pair_c:
@@ -1095,11 +1152,8 @@ class Solver:
                 pair_ok = False
                 if best_pair is not None:
                     pair_sep = float(np.linalg.norm(pool[best_pair[0]][4] - pool[best_pair[1]][4]))
-                    pair_margin = 2.75 if pair_sep >= swa * 0.45 else 1.75
+                    pair_margin = 2.75 if pair_sep >= swa * 0.32 else 1.75
                     pair_ok = best_pair_c <= best_single_c + pair_margin
-                    if pair_ok and pair_sep < swa * 0.65:
-                        if (not eff_pose_ok["left"] and pose_arm_down["left"]) or (not eff_pose_ok["right"] and pose_arm_down["right"]):
-                            pair_ok = False
                 if pair_ok:
                     il0, wl0, h2d0, _p0, h2a0, _hl0, fn0 = pool[best_pair[0]]
                     il1, wl1, h2d1, _p1, h2a1, _hl1, fn1 = pool[best_pair[1]]

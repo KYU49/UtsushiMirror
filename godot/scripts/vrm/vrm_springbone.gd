@@ -18,6 +18,12 @@ var gravity_scale: float = 1.0
 var stiffness_scale: float = 1.0
 var enabled: bool = true
 var _accum_dt: float = 0.0
+var _left_arm_bone_indices: Dictionary = {} # bone_idx -> true
+var _right_arm_bone_indices: Dictionary = {} # bone_idx -> true
+var _left_arm_gltf_nodes: Dictionary = {} # gltf_node_idx -> true
+var _right_arm_gltf_nodes: Dictionary = {} # gltf_node_idx -> true
+var _gltf_parent_map: Dictionary = {} # gltf_node_idx -> parent_gltf_node_idx
+var _arm_skeleton: Skeleton3D = null
 
 
 class ColliderDef:
@@ -30,12 +36,15 @@ class ColliderDef:
 	var w_p0: Vector3 = Vector3.ZERO
 	var w_p1: Vector3 = Vector3.ZERO
 	var w_normal: Vector3 = Vector3.UP
+	var source_side: String = "" # "" | "left" | "right"
+	var source_bone_idx: int = -1
 
 
 class JointState:
 	var node_ref: Dictionary
 	var parent_ref: Dictionary
 	var has_parent: bool = false
+	var gltf_node_idx: int = -1
 	var rest_local_rot: Quaternion = Quaternion.IDENTITY
 	var rest_local_pos: Vector3 = Vector3.ZERO
 	var hit_radius: float = 0.0
@@ -63,6 +72,8 @@ class SpringChain:
 	var center_ref: Dictionary
 	var joints: Array = [] # Array[JointState]
 	var collider_indices: Array[int] = []
+	var owner_side: String = "" # "" | "left" | "right"
+	var is_bust: bool = false
 
 
 func setup(gltf_json: Dictionary, node_map: Dictionary) -> void:
@@ -70,8 +81,38 @@ func setup(gltf_json: Dictionary, node_map: Dictionary) -> void:
 	collider_groups.clear()
 	springs.clear()
 	_accum_dt = 0.0
+	_left_arm_bone_indices.clear()
+	_right_arm_bone_indices.clear()
+	_left_arm_gltf_nodes.clear()
+	_right_arm_gltf_nodes.clear()
+	_gltf_parent_map.clear()
+	_arm_skeleton = null
+
+	var jnodes_init: Array = gltf_json.get("nodes", [])
+	for ni in range(jnodes_init.size()):
+		var jn: Dictionary = jnodes_init[ni]
+		for ch in jn.get("children", []):
+			_gltf_parent_map[int(ch)] = ni
 
 	var exts: Dictionary = gltf_json.get("extensions", {})
+	var human_bones: Dictionary = exts.get("VRMC_vrm", {}).get("humanoid", {}).get("humanBones", {})
+	for bname in ["leftUpperArm", "leftLowerArm", "leftHand"]:
+		if human_bones.has(bname):
+			var gi: int = int(human_bones[bname].get("node", -1))
+			if gi >= 0:
+				_left_arm_gltf_nodes[gi] = true
+				if node_map.has(gi) and node_map[gi].get("type", "") == "bone":
+					_left_arm_bone_indices[int(node_map[gi]["bone_idx"])] = true
+					_arm_skeleton = node_map[gi]["skeleton"]
+	for bname in ["rightUpperArm", "rightLowerArm", "rightHand"]:
+		if human_bones.has(bname):
+			var gi: int = int(human_bones[bname].get("node", -1))
+			if gi >= 0:
+				_right_arm_gltf_nodes[gi] = true
+				if node_map.has(gi) and node_map[gi].get("type", "") == "bone":
+					_right_arm_bone_indices[int(node_map[gi]["bone_idx"])] = true
+					_arm_skeleton = node_map[gi]["skeleton"]
+
 	if not exts.has("VRMC_springBone"):
 		return
 	var sb: Dictionary = exts["VRMC_springBone"]
@@ -157,6 +198,7 @@ func setup(gltf_json: Dictionary, node_map: Dictionary) -> void:
 
 			var js := JointState.new()
 			js.node_ref = node_map[gnode]
+			js.gltf_node_idx = gnode
 			var parent_ref := _get_parent_ref(js.node_ref, jnodes, gnode, node_map)
 			js.has_parent = not parent_ref.is_empty()
 			js.parent_ref = parent_ref
@@ -196,7 +238,128 @@ func setup(gltf_json: Dictionary, node_map: Dictionary) -> void:
 		if not chain.joints.is_empty():
 			springs.append(chain)
 
+	_classify_chains()
 	reset_state()
+
+
+func set_humanoid(humanoid) -> void:
+	if humanoid == null:
+		return
+	if humanoid.skeleton != null:
+		_arm_skeleton = humanoid.skeleton
+	var l_map: Dictionary = {}
+	var r_map: Dictionary = {}
+	for bname in ["leftUpperArm", "leftLowerArm", "leftHand"]:
+		var idx: int = humanoid.get_bone_idx(bname)
+		if idx >= 0:
+			l_map[idx] = true
+	for bname in ["rightUpperArm", "rightLowerArm", "rightHand"]:
+		var idx: int = humanoid.get_bone_idx(bname)
+		if idx >= 0:
+			r_map[idx] = true
+	if not l_map.is_empty():
+		_left_arm_bone_indices = l_map
+	if not r_map.is_empty():
+		_right_arm_bone_indices = r_map
+	_classify_chains()
+
+
+func _classify_chains() -> void:
+	for chain: SpringChain in springs:
+		chain.owner_side = _detect_chain_arm_side(chain)
+		chain.is_bust = _detect_chain_is_bust(chain)
+
+
+func _classify_bone_side(skel: Skeleton3D, bone_idx: int) -> String:
+	if skel == null or bone_idx < 0:
+		return ""
+	if _arm_skeleton != null and skel != _arm_skeleton:
+		return ""
+	var cur := bone_idx
+	var guard := 0
+	while cur >= 0 and guard < 256:
+		if _left_arm_bone_indices.has(cur):
+			return "left"
+		if _right_arm_bone_indices.has(cur):
+			return "right"
+		cur = skel.get_bone_parent(cur)
+		guard += 1
+	return ""
+
+
+func _detect_chain_arm_side(chain: SpringChain) -> String:
+	if chain.joints.is_empty():
+		return ""
+	var js: JointState = chain.joints[0]
+	var ref: Dictionary = js.node_ref
+	if ref.get("type", "") == "bone":
+		var side := _classify_bone_side(ref.get("skeleton", null) as Skeleton3D, int(ref.get("bone_idx", -1)))
+		if side != "":
+			return side
+	var cur_g: int = js.gltf_node_idx
+	var guard := 0
+	while cur_g >= 0 and guard < 256:
+		if _left_arm_gltf_nodes.has(cur_g):
+			return "left"
+		if _right_arm_gltf_nodes.has(cur_g):
+			return "right"
+		if not _gltf_parent_map.has(cur_g):
+			break
+		cur_g = int(_gltf_parent_map[cur_g])
+		guard += 1
+	return ""
+
+
+static func _is_bust_label(raw_name: String) -> bool:
+	var s := raw_name.to_lower()
+	if s == "":
+		return false
+	for acc in ["ribbon", "tie", "scarf", "collar", "brooch", "charm", "neck", "hair", "skirt", "sleeve", "bell", "リボン", "ネクタイ", "襟"]:
+		if s.contains(acc):
+			return false
+	for kw in ["bust", "breast", "mune", "oppai", "boob", "胸"]:
+		if s.contains(kw):
+			return true
+	return false
+
+
+func _detect_chain_is_bust(chain: SpringChain) -> bool:
+	if chain.owner_side != "":
+		return false
+	if _is_bust_label(chain.name):
+		return true
+	for js: JointState in chain.joints:
+		var ref: Dictionary = js.node_ref
+		if ref.get("type", "") == "bone":
+			var skel: Skeleton3D = ref.get("skeleton", null)
+			var b_idx: int = int(ref.get("bone_idx", -1))
+			if skel != null and b_idx >= 0 and _is_bust_label(skel.get_bone_name(b_idx)):
+				return true
+		elif ref.get("type", "") == "node":
+			var n: Node = ref.get("node", null)
+			if is_instance_valid(n) and _is_bust_label(n.name):
+				return true
+	return false
+
+
+func _should_apply_extra_collider(chain: SpringChain, cdef: ColliderDef) -> bool:
+	if cdef == null or chain.is_bust:
+		return false
+	var ex_side := cdef.source_side
+	if ex_side == "" and cdef.source_bone_idx >= 0 and _arm_skeleton != null:
+		ex_side = _classify_bone_side(_arm_skeleton, cdef.source_bone_idx)
+	if chain.owner_side != "" and ex_side != "" and chain.owner_side == ex_side:
+		return false
+	return true
+
+
+func _apply_collider_to_tail(cdef: ColliderDef, tail_world: Vector3, head_world: Vector3, hit_radius: float, bone_length: float) -> Vector3:
+	var pushed := _resolve_collider(cdef, tail_world, hit_radius)
+	if pushed != tail_world:
+		var d_w := pushed - head_world
+		if d_w.length_squared() > 1e-10:
+			return head_world + d_w.normalized() * bone_length
+	return tail_world
 
 
 func reset_state() -> void:
@@ -249,6 +412,12 @@ func _step_once(dt: float) -> void:
 		var center_inv := center_xf.affine_inverse()
 		var center_inv_basis := center_inv.basis.orthonormalized()
 		var center_inv_rot := center_inv_basis.get_rotation_quaternion()
+		var chain_has_extra := false
+		if not extra_colliders.is_empty() and not chain.is_bust:
+			for ec in extra_colliders:
+				if _should_apply_extra_collider(chain, ec as ColliderDef):
+					chain_has_extra = true
+					break
 
 		for js: JointState in chain.joints:
 			var parent_world_xf := _get_parent_world_transform(js)
@@ -285,26 +454,20 @@ func _step_once(dt: float) -> void:
 			next_tail = head_center + dir * js.bone_length
 
 			# Colliders in world space -> project back to bone_length sphere after each collider per VRM 1.0 spec
-			if not chain.collider_indices.is_empty() or not extra_colliders.is_empty():
+			# ① フィルタ済み extra_colliders (手・前腕で払う) → ② VRM 固有コライダー (体幹・胸・頭の貫通防止を最終優先)
+			if chain_has_extra or not chain.collider_indices.is_empty():
 				var tail_world := center_xf * next_tail
+				if chain_has_extra:
+					for ec in extra_colliders:
+						var cdef_ex: ColliderDef = ec
+						if not _should_apply_extra_collider(chain, cdef_ex):
+							continue
+						tail_world = _apply_collider_to_tail(cdef_ex, tail_world, head_world, js.hit_radius, js.bone_length)
 				for col_idx in chain.collider_indices:
 					var cdef: ColliderDef = colliders[col_idx]
 					if cdef == null:
 						continue
-					var pushed := _resolve_collider(cdef, tail_world, js.hit_radius)
-					if pushed != tail_world:
-						var d_w := pushed - head_world
-						if d_w.length_squared() > 1e-10:
-							tail_world = head_world + d_w.normalized() * js.bone_length
-				for ec in extra_colliders:
-					var cdef_ex: ColliderDef = ec
-					if cdef_ex == null:
-						continue
-					var pushed_ex := _resolve_collider(cdef_ex, tail_world, js.hit_radius)
-					if pushed_ex != tail_world:
-						var d_wx := pushed_ex - head_world
-						if d_wx.length_squared() > 1e-10:
-							tail_world = head_world + d_wx.normalized() * js.bone_length
+					tail_world = _apply_collider_to_tail(cdef, tail_world, head_world, js.hit_radius, js.bone_length)
 				next_tail = center_inv * tail_world
 
 			# Optional joint angle limit (cone / hinge)

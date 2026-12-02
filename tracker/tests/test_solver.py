@@ -493,7 +493,7 @@ for i in range(30):
     h_fc = [L(x=hx, y=hy, z=0.0) for _ in range(21)]
     h_fc[9] = L(x=hx, y=hy - 0.04, z=0.0)
     rf = sv_fc.solve(pose_world=body_no_left_arm(), pose_image=im_fc,
-                     hands=[(h_fc, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=i / 30.0)
+                     hands=[(h_fc, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95))], t=i / 30.0)
     up_f = q_mul(q_mul(rf.bones["chest"], rf.bones["spine"]), q_mul(rf.bones["leftShoulder"], rf.bones["leftUpperArm"]))
     elbows.append(q_rot(up_f, np.array([1.0, 0.0, 0.0])))
 el_steps = [math.degrees(angle_between(elbows[i], elbows[i - 1])) for i in range(5, len(elbows))]
@@ -506,9 +506,9 @@ for k in (13, 15):
     im_hn[k] = L(x=0.5, y=0.35, z=0.0, visibility=0.1)
 for i, hx in enumerate((0.62, 0.55, 0.44)):
     h_cross = [L(x=hx, y=0.36, z=0.0) for _ in range(21)]
-    # 非反転入力で本人の物理左手 = MediaPipe handedness "Right"
+    # 非反転入力で本人の物理左手 = MediaPipe Tasks HandLandmarker の "Left"
     r_hn = sv_hn.solve(pose_world=body_no_left_arm(), pose_image=im_hn,
-                       hands=[(h_cross, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=i / 30.0)
+                       hands=[(h_cross, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95))], t=i / 30.0)
 ok &= check("正中線を越えても handedness で左手として維持される", "leftHand" in r_hn.bones and "rightHand" not in r_hn.bones)
 
 # 4) 顔付近の 1 フレーム外れ値ジャンプは棄却される
@@ -518,16 +518,16 @@ for k in (13, 15):
     im_o[k] = L(x=0.52, y=0.28, z=0.0, visibility=0.1)
 for i in range(6):
     r_prev = sv_out.solve(pose_world=body_no_left_arm(), pose_image=im_o,
-                          hands=[([L(x=0.52, y=0.28, z=0.0) for _ in range(21)], flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=i / 30.0)
+                          hands=[([L(x=0.52, y=0.28, z=0.0) for _ in range(21)], flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95))], t=i / 30.0)
 tip_before_spike = arm_tip(r_prev)
 r_spike = sv_out.solve(pose_world=body_no_left_arm(), pose_image=im_o,
-                       hands=[([L(x=0.80, y=0.22, z=0.0) for _ in range(21)], flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=6 / 30.0)
+                       hands=[([L(x=0.80, y=0.22, z=0.0) for _ in range(21)], flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95))], t=6 / 30.0)
 tip_on_spike = arm_tip(r_spike)
 spike_deg = math.degrees(angle_between(tip_before_spike, tip_on_spike))
 ok &= check(f"顔付近の1フレーム外れ値テレポートを棄却 (跳ね={spike_deg:.2f}°)", spike_deg < 3.0)
 
 # 5) 片手(右手)だけ見えて左腕がPoseで欠損していても、左腕が右手を奪って崩れない (非ミラー / ミラー両対応)
-for mir, hl_lbl in ((False, "Left"), (True, "Right")):
+for mir, hl_lbl in ((False, "Right"), (True, "Left")):
     sv_one = Solver(SolverConfig(mirror=mir, smooth=0.0, stabilize=0.0))
     bw_one = body_no_left_arm() if not mir else body(True)
     if mir:
@@ -561,8 +561,8 @@ im_dup[13] = L(x=0.62, y=0.45, z=0.0, visibility=0.05)
 h_dup1 = [L(x=0.38, y=0.48, z=0.0) for _ in range(21)]
 h_dup2 = [L(x=0.45, y=0.48, z=0.0) for _ in range(21)]
 r_dup = sv_dup.solve(pose_world=body_no_left_arm(), pose_image=im_dup,
-                     hands=[(h_dup1, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9)),
-                            (h_dup2, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.55))], t=0.0)
+                     hands=[(h_dup1, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9)),
+                            (h_dup2, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.55))], t=0.0)
 ok &= check("右手の二重検出ゴーストで左腕が奪われない",
             "rightHand" in r_dup.bones and "leftHand" not in r_dup.bones and "leftUpperArm" not in r_dup.bones)
 
@@ -577,8 +577,8 @@ for k in (13, 14, 15, 16):
 h_gh1 = [L(x=0.32, y=0.45, z=0.0) for _ in range(21)]
 h_gh2 = [L(x=0.42, y=0.45, z=0.0) for _ in range(21)]
 r_gh = sv_gh.solve(pose_world=bw_none, pose_image=im_none,
-                   hands=[(h_gh1, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.92)),
-                          (h_gh2, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.70))], t=0.0)
+                   hands=[(h_gh1, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.92)),
+                          (h_gh2, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.70))], t=0.0)
 ok &= check("同ラベルの近接ゴースト手があっても右手のみに割り当てる",
             "rightHand" in r_gh.bones and "leftHand" not in r_gh.bones and "leftUpperArm" not in r_gh.bones)
 
@@ -593,7 +593,7 @@ h_gw = [L(x=0.47, y=0.28, z=0.0) for _ in range(21)]
 h_gw[9] = L(x=0.47, y=0.24, z=0.0)
 for i in range(3):
     r_gw = sv_gw.solve(pose_world=body(True), pose_image=im_gw,
-                       hands=[(h_gw, flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9))], t=i / 30.0)
+                       hands=[(h_gw, flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=i / 30.0)
 ok &= check("片手を顔へ上げたとき、見えている手に重なった反対の手首で反対の腕を動かさない",
             "rightHand" in r_gw.bones and "leftUpperArm" not in r_gw.bones)
 
@@ -664,11 +664,11 @@ sv_re = Solver(SolverConfig(mirror=False, smooth=0.0, arms_rest=False))
 im_re = pose_with_face()
 h_re = [L(x=0.60, y=0.65, z=0.0) for _ in range(21)]
 sv_re.solve(pose_world=body(True), pose_image=im_re,
-            hands=[(h_re, flat_hand(np.array([0.0, 0.0, 0.0, 1.0])), ("Right", 0.95))], t=0.0)
+            hands=[(h_re, flat_hand(np.array([0.0, 0.0, 0.0, 1.0])), ("Left", 0.95))], t=0.0)
 sv_re.solve(pose_world=body(True), pose_image=im_re, hands=[], t=0.5)
 # 180度回転した手 (x 軸反転相当の y-flip -> [0, 1, 0, 0])
 r_re = sv_re.solve(pose_world=body(True), pose_image=im_re,
-                   hands=[(h_re, flat_hand(q_axis_angle([1.0, 0.0, 0.0], math.pi)), ("Right", 0.95))], t=0.55)
+                   hands=[(h_re, flat_hand(q_axis_angle([1.0, 0.0, 0.0], math.pi)), ("Left", 0.95))], t=0.55)
 q_lw_re = IDENT = np.array([0.0, 0.0, 0.0, 1.0])
 if "leftHand" in r_re.bones:
     q_lw_re = q_mul(q_mul(r_re.bones["chest"], r_re.bones["spine"]),
@@ -705,9 +705,9 @@ bw_cr1[13] = L(x=0.2, y=-0.2, z=0.0, visibility=0.05)
 bw_cr1[15] = L(x=0.2, y=0.05, z=0.0, visibility=0.05)
 h_cr_l = [L(x=0.28, y=0.58, z=0.0) for _ in range(21)]
 h_cr_l[9] = L(x=0.30, y=0.45, z=0.0)
-# 顔横のエッジ姿勢で誤って handedness=("Right", 0.90) (mirror=True では右腕を主張) が来たケース
+# 顔横のエッジ姿勢で誤って handedness=("Left", 0.90) (mirror=True ではモデル右腕を主張) が来たケース
 r_cr = sv_cross.solve(pose_world=bw_cr1, pose_image=im_cr1,
-                      hands=[(h_cr_l, pts_back, ("Right", 0.90))], t=0.35)
+                      hands=[(h_cr_l, pts_back, ("Left", 0.90))], t=0.35)
 ok &= check("反対手下げ直後の顔横で誤handednessが来てもクロス取り違えしない",
             "leftHand" in r_cr.bones and sv_cross._hand_seen_t.get("right", -1.0) == 0.0)
 
@@ -743,7 +743,7 @@ for k_off in (14, 16):
     pw_y[k_off] = L(x=0.0, y=0.0, z=0.0, visibility=0.05)
 h_y = [L(x=1.0 - 0.28, y=0.62, z=0.0) for _ in range(21)]
 h_y[9] = L(x=1.0 - 0.30, y=0.49, z=0.0)
-r_y = sv_yaw.solve(pose_world=pw_y, pose_image=im_y, hands=[(h_y, pts_back, ("Right", 0.92))], t=0.3)
+r_y = sv_yaw.solve(pose_world=pw_y, pose_image=im_y, hands=[(h_y, pts_back, ("Left", 0.92))], t=0.3)
 wr_y_x = -0.13 + arm_tip(r_y, "right")[0]
 ok &= check(f"こめかみ横の手はキャリブレーション(18°)後も顔外側に保たれる (wr_x={wr_y_x:.3f})", wr_y_x < -0.11)
 
@@ -829,7 +829,7 @@ for k_off in (13, 14, 15, 16):
     bw_pw[k_off] = L(x=bw_pw[k_off].x, y=bw_pw[k_off].y, z=0.0, visibility=0.05)
 h_pw = [L(x=0.28, y=0.94, z=0.0) for _ in range(21)]
 h_pw[9] = L(x=0.32, y=0.76, z=0.0)
-r_pw = sv_pw.solve(pose_world=bw_pw, pose_image=im_pw, hands=[(h_pw, pts_back, ("Right", 0.92))], t=0.0)
+r_pw = sv_pw.solve(pose_world=bw_pw, pose_image=im_pw, hands=[(h_pw, pts_back, ("Left", 0.92))], t=0.0)
 ok &= check("肘が画角外でもPose手首が一致する腕(左手)へ正しく付く",
             "leftHand" in r_pw.bones and "rightHand" not in r_pw.bones)
 
@@ -843,7 +843,7 @@ h_ns = [L(x=0.25, y=0.78, z=0.0) for _ in range(21)]  # _pi=0.75 (モデル左�
 h_ns[9] = L(x=0.26, y=0.62, z=0.0)
 sv_ns = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0))
 sv_ns.aspect = 16.0 / 9.0
-r_ns = sv_ns.solve(pose_world=bw_pw, pose_image=im_ns, hands=[(h_ns, pts_back, ("Right", 0.66))], t=0.0)
+r_ns = sv_ns.solve(pose_world=bw_pw, pose_image=im_ns, hands=[(h_ns, pts_back, ("Left", 0.66))], t=0.0)
 ok &= check("ノイズ水準(0.66)の誤handednessで反対側の腕へ裏返らない",
             "leftHand" in r_ns.bones and "rightHand" not in r_ns.bones)
 
@@ -923,8 +923,8 @@ bw22[16] = L(x=-0.22, y=0.05, z=0.0, visibility=0.05)
 h22_r = [L(x=1.0 - 0.54, y=0.80, z=0.0) for _ in range(21)]
 h22_r[9] = L(x=1.0 - 0.59, y=0.66, z=0.0)
 
-# (a) 安定した右手 -> 1〜3フレーム Pose 欠損 + 誤 handedness ("Left", 0.95)
-sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_r, pts_back, ("Right", 0.92))], t=0.0)
+# (a) 安定した右手 -> 1〜3フレーム Pose 欠損 + 誤 handedness ("Right", 0.95)
+sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_r, pts_back, ("Left", 0.92))], t=0.0)
 im22_dip = list(im22)
 im22_dip[13] = L(x=1.0 - 0.48, y=0.96, z=0.0, visibility=0.20)
 im22_dip[15] = L(x=1.0 - 0.54, y=0.80, z=0.0, visibility=0.20)
@@ -935,7 +935,7 @@ h22_mid = [L(x=1.0 - 0.58, y=0.78, z=0.0) for _ in range(21)]
 h22_mid[9] = L(x=1.0 - 0.62, y=0.64, z=0.0)
 dip_left = False
 for k in range(1, 4):
-    r_dip = sv_m22.solve(pose_world=bw22_dip, pose_image=im22_dip, hands=[(h22_mid, pts_back, ("Left", 0.95))], t=k * 0.066)
+    r_dip = sv_m22.solve(pose_world=bw22_dip, pose_image=im22_dip, hands=[(h22_mid, pts_back, ("Right", 0.95))], t=k * 0.066)
     dip_left |= ("leftHand" in r_dip.bones or "leftUpperArm" in r_dip.bones)
 ok &= check("口元右手Pose一時欠損(1-3F)+誤handednessでも左腕が上がらない", not dip_left)
 
@@ -950,9 +950,79 @@ ok &= check("正中線付近でのhandedness連続反転(20F)でも左腕へピ�
 # (c) 左腕垂れ下げ中に口元コップ付近で1フレーム2重ゴースト手が出ても左腕が上がらない
 h22_ghost = [L(x=1.0 - 0.72, y=0.76, z=0.0) for _ in range(21)]
 h22_ghost[9] = L(x=1.0 - 0.70, y=0.63, z=0.0)
-r_gh = sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_mid, pts_back, ("Right", 0.92)), (h22_ghost, pts_back, ("Left", 0.88))], t=24 * 0.066)
+r_gh = sv_m22.solve(pose_world=bw22, pose_image=im22, hands=[(h22_mid, pts_back, ("Left", 0.92)), (h22_ghost, pts_back, ("Right", 0.88))], t=24 * 0.066)
 ok &= check("左腕垂れ下げ中に1Fの2重ゴースト手が出ても左腕が上がらない",
             "leftHand" not in r_gh.bones and "leftUpperArm" not in r_gh.bones)
+
+# 23) Fig. 1 回帰: 両腕Poseが画面下へ垂れていても、mirror=True + handedness="Right" の顎/頬横手はモデル左腕へ割り当てられる
+for case_lbl, pre_right in (("初見から顎横左手", False), ("直前に胸前で右手を出した後", True)):
+    sv_f1 = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0, use_face=False))
+    sv_f1.aspect = 16.0 / 9.0
+    im_f1 = [L(x=0.5, y=0.5, z=0.0, visibility=1.0) for _ in range(33)]
+    im_f1[0] = L(x=1.0 - 0.45, y=0.46, z=0.0, visibility=1.0)
+    im_f1[11] = L(x=1.0 - 0.25, y=0.84, z=0.0, visibility=0.95)  # mirror=True -> モデル右肩 (_pi=0.25)
+    im_f1[12] = L(x=1.0 - 0.65, y=0.82, z=0.0, visibility=0.95)  # mirror=True -> モデル左肩 (_pi=0.65)
+    im_f1[13] = L(x=1.0 - 0.24, y=0.98, z=0.0, visibility=0.85)  # 両肘・手首は画面下へ垂れ
+    im_f1[15] = L(x=1.0 - 0.24, y=1.18, z=0.0, visibility=0.05)
+    im_f1[14] = L(x=1.0 - 0.67, y=0.98, z=0.0, visibility=0.85)
+    im_f1[16] = L(x=1.0 - 0.68, y=1.18, z=0.0, visibility=0.05)
+    bw_f1 = body(True)
+    for k_off in (13, 14, 15, 16):
+        bw_f1[k_off] = L(x=bw_f1[k_off].x, y=bw_f1[k_off].y, z=0.0, visibility=0.05)
+    t_f1 = 0.0
+    if pre_right:
+        im_f1_pre = list(im_f1)
+        im_f1_pre[13] = L(x=1.0 - 0.25, y=0.95, z=0.0, visibility=0.9)
+        im_f1_pre[15] = L(x=1.0 - 0.36, y=0.82, z=0.0, visibility=0.9)
+        bw_f1_pre = list(bw_f1)
+        bw_f1_pre[13] = L(x=0.18, y=-0.35, z=-0.05, visibility=0.9)
+        bw_f1_pre[15] = L(x=0.08, y=-0.52, z=-0.12, visibility=0.9)
+        h_f1_pre = [L(x=1.0 - 0.36, y=0.82, z=0.0) for _ in range(21)]
+        h_f1_pre[9] = L(x=1.0 - 0.39, y=0.68, z=0.0)
+        sv_f1.solve(pose_world=bw_f1_pre, pose_image=im_f1_pre, hands=[(h_f1_pre, pts_back, ("Left", 0.92))], t=t_f1)
+        t_f1 = 0.05
+    h_f1_l = [L(x=1.0 - 0.505, y=0.775, z=0.0) for _ in range(21)]
+    h_f1_l[9] = L(x=1.0 - 0.565, y=0.62, z=0.0)
+    right_wrong = False
+    for kf1 in range(3):
+        r_f1 = sv_f1.solve(pose_world=bw_f1, pose_image=im_f1, hands=[(h_f1_l, pts_back, ("Right", 0.95))], t=t_f1 + kf1 / 30.0)
+        right_wrong |= ("rightHand" in r_f1.bones or "rightUpperArm" in r_f1.bones)
+    f1_ok = ("leftHand" in r_f1.bones and sv_f1._hand_seen_t.get("right", -1.0) == 0.0) if pre_right else (not right_wrong and "leftHand" in r_f1.bones)
+    ok &= check(f"Fig.1回帰({case_lbl}): 顎横の物理右手('Right')はモデル左腕へ正しく付く", f1_ok)
+
+# 24) Fig. 2 回帰: 右手が胸前で可視Pose、左腕Poseが画面下へ垂れたまま左手を頬横に上げても両手とも落ちない
+sv_f2 = Solver(SolverConfig(mirror=True, smooth=0.0, stabilize=0.0, use_face=False))
+sv_f2.aspect = 16.0 / 9.0
+im_f2 = [L(x=0.5, y=0.5, z=0.0, visibility=1.0) for _ in range(33)]
+im_f2[0] = L(x=1.0 - 0.56, y=0.45, z=0.0, visibility=1.0)
+im_f2[11] = L(x=1.0 - 0.36, y=0.70, z=0.0, visibility=0.95)   # mirror=True -> モデル右肩 (_pi=0.36)
+im_f2[12] = L(x=1.0 - 0.77, y=0.78, z=0.0, visibility=0.95)   # mirror=True -> モデル左肩 (_pi=0.77)
+im_f2[13] = L(x=1.0 - 0.42, y=0.85, z=0.0, visibility=0.95)   # モデル右肘・手首 Pose 可視
+im_f2[15] = L(x=1.0 - 0.49, y=0.81, z=0.0, visibility=0.95)
+im_f2[14] = L(x=1.0 - 0.80, y=1.08, z=0.0, visibility=0.85)   # モデル左腕 Pose は下へ垂れて手首画角外
+im_f2[16] = L(x=1.0 - 0.82, y=1.22, z=0.0, visibility=0.05)
+bw_f2 = body(True)
+bw_f2[11] = L(x=0.20, y=-0.50, z=0.0, visibility=0.95)
+bw_f2[12] = L(x=-0.20, y=-0.50, z=0.0, visibility=0.95)
+bw_f2[13] = L(x=0.14, y=-0.35, z=-0.08, visibility=0.95)
+bw_f2[15] = L(x=0.08, y=-0.52, z=-0.16, visibility=0.95)
+bw_f2[14] = L(x=-0.22, y=-0.20, z=0.0, visibility=0.05)
+bw_f2[16] = L(x=-0.22, y=0.05, z=0.0, visibility=0.05)
+h_f2_r = [L(x=1.0 - 0.44, y=0.72, z=0.0) for _ in range(21)]
+h_f2_r[9] = L(x=1.0 - 0.58, y=0.90, z=0.0)
+h_f2_l = [L(x=1.0 - 0.63, y=0.81, z=0.0) for _ in range(21)]
+h_f2_l[9] = L(x=1.0 - 0.69, y=0.59, z=0.0)
+for kf2 in range(5):
+    r_f2 = sv_f2.solve(pose_world=bw_f2, pose_image=im_f2,
+                       hands=[(h_f2_r, pts_back, ("Left", 0.92)), (h_f2_l, pts_back, ("Right", 0.92))],
+                       t=kf2 / 30.0)
+ok &= check("Fig.2回帰(通常ラベル5F): 胸前右手と顎横左手の両方が上がり落ちない",
+            "rightHand" in r_f2.bones and "leftHand" in r_f2.bones and "leftUpperArm" in r_f2.bones)
+r_f2_same = sv_f2.solve(pose_world=bw_f2, pose_image=im_f2,
+                        hands=[(h_f2_r, pts_back, ("Left", 0.85)), (h_f2_l, pts_back, ("Left", 0.85))],
+                        t=5 / 30.0)
+ok &= check("Fig.2回帰(瞬間同ラベル): 両手が出ている状態で瞬間同handednessでも左手が落ちない",
+            "rightHand" in r_f2_same.bones and "leftHand" in r_f2_same.bones)
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

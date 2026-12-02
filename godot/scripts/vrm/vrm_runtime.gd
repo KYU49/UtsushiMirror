@@ -79,6 +79,8 @@ func initialize_subsystems(
 	lookat = p_lookat
 	constraints = p_constraints
 	spring_bone = p_spring
+	if spring_bone != null and spring_bone.has_method("set_humanoid"):
+		spring_bone.set_humanoid(humanoid)
 	materials = p_materials
 	model_meshes = p_meshes if not p_meshes.is_empty() else collect_mesh_instances(self)
 
@@ -206,6 +208,8 @@ func step(dt: float) -> void:
 		else:
 			spring_bone.extra_colliders.clear()
 		spring_bone.update(dt)
+		if arm_avoidance != null:
+			arm_avoidance.apply_soft_bust_yield(self, humanoid, spring_bone, composed_bones, dt)
 
 
 func get_model_info() -> Dictionary:
