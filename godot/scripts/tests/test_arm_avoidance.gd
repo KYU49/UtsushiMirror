@@ -397,6 +397,18 @@ func _run_tests() -> bool:
 	var soft_ok: bool = _run_soft_bust_and_two_stage_tests(root_node)
 	ok = soft_ok and ok
 
+	# 11) SoftRoot ピボット階層と 12) 前方限定腰・前スカートガードの検証
+	var soft_root_waist_ok: bool = _run_soft_root_and_front_waist_tests(root_node)
+	ok = soft_root_waist_ok and ok
+
+	# 13) SleeveBase 中間ボーン配下の sleeve_pad 計測・StandIdle 開きゼロ・下部コルセット回避の検証
+	var sleeve_base_ok: bool = _run_sleeve_base_and_lower_corset_tests(root_node)
+	ok = sleeve_base_ok and ok
+
+	# 14) ソフト袖回避 (apply_soft_sleeve_yield): 広袖の体幹貫通解消・前腕クリアランス・Bust共存・StandIdleゼロ
+	var soft_sleeve_ok: bool = _run_soft_sleeve_yield_tests(root_node)
+	ok = soft_sleeve_ok and ok
+
 	return ok
 
 
@@ -795,4 +807,703 @@ func _run_soft_bust_and_two_stage_tests(root_node: Node3D) -> bool:
 		and (rib_l_on.z - rib_l_off.z) > 0.04 and absf(rib_l_on.x - rib_l_off.x) < 0.04) and ok
 
 	vrm.free()
+	return ok
+
+
+func _run_soft_root_and_front_waist_tests(root_node: Node3D) -> bool:
+	var ok := true
+
+	# 11) SoftRoot ピボット階層 (js0 が前腕軸上、js1 が径方向オフセット) で _measure_sleeve_pad() > 0.02
+	var runtime = VrmRuntimeScript.new()
+	var gen_root := Node3D.new()
+	runtime.add_child(gen_root)
+	var skel := Skeleton3D.new()
+	gen_root.add_child(skel)
+	root_node.add_child(runtime)
+	runtime.manual_step_only = true
+
+	var add_b := func(bname: String, parent_idx: int, pos: Vector3, rot: Quaternion = Quaternion.IDENTITY) -> int:
+		var bi := skel.add_bone(bname)
+		if parent_idx >= 0:
+			skel.set_bone_parent(bi, parent_idx)
+		skel.set_bone_rest(bi, Transform3D(Basis(rot), pos))
+		return bi
+
+	var b_hips: int = add_b.call("J_Bip_C_Hips", -1, Vector3(0.0, 0.98, 0.0))
+	var b_chest: int = add_b.call("J_Bip_C_Chest", b_hips, Vector3(0.0, 0.14, 0.0))
+	var b_uchest: int = add_b.call("J_Bip_C_UpperChest", b_chest, Vector3(0.0, 0.12, 0.0))
+	var b_head: int = add_b.call("J_Bip_C_Head", b_uchest, Vector3(0.0, 0.18, 0.0))
+	var q_arm_rest := Quaternion(Vector3.FORWARD, -PI * 0.5)
+	var b_lua: int = add_b.call("J_Bip_L_UpperArm", b_uchest, Vector3(0.09, 0.08, -0.02), q_arm_rest)
+	var b_lla: int = add_b.call("J_Bip_L_LowerArm", b_lua, Vector3(0.0, 0.22, 0.0))
+	var b_lh: int = add_b.call("J_Bip_L_Hand", b_lla, Vector3(0.0, 0.20, 0.0))
+	# js0 (Bell0_0) は LowerArm 軸上 (perp_r = 0.0), js1 (Bell0_1) に回転付き径方向オフセット (-0.085 m)
+	var b_bell0: int = add_b.call("J_Sec_L_Bell0_0", b_lla, Vector3(0.0, 0.03, 0.0), Quaternion(Vector3.UP, -PI * 0.5))
+	var b_bell1: int = add_b.call("J_Sec_L_Bell0_1", b_bell0, Vector3(-0.085, 0.0, 0.0))
+	var b_bell2: int = add_b.call("J_Sec_L_Bell0_2", b_bell1, Vector3(0.0, 0.07, 0.0))
+	skel.reset_bone_poses()
+
+	var node_map := {}
+	var jnodes: Array = []
+	for bi in range(skel.get_bone_count()):
+		node_map[bi] = {"type": "bone", "skeleton": skel, "bone_idx": bi}
+		jnodes.append({"name": skel.get_bone_name(bi), "children": []})
+	var gltf_sr := {
+		"nodes": jnodes,
+		"extensions": {
+			"VRMC_vrm": {
+				"humanoid": {
+					"humanBones": {
+						"hips": {"node": b_hips},
+						"chest": {"node": b_chest},
+						"upperChest": {"node": b_uchest},
+						"head": {"node": b_head},
+						"leftUpperArm": {"node": b_lua},
+						"leftLowerArm": {"node": b_lla},
+						"leftHand": {"node": b_lh},
+					}
+				}
+			},
+			"VRMC_springBone": {
+				"colliders": [],
+				"colliderGroups": [],
+				"springs": [
+					{"name": "Sleeve_L0", "joints": [
+						{"node": b_bell0, "hitRadius": 0.012, "stiffness": 1.0},
+						{"node": b_bell1, "hitRadius": 0.020, "stiffness": 1.0},
+						{"node": b_bell2, "hitRadius": 0.020, "stiffness": 1.0},
+					]},
+				],
+			},
+		},
+	}
+	var hum_sr := VrmHumanoidScript.new()
+	hum_sr.setup(gen_root, gltf_sr, node_map)
+	var sb_sr := VrmSpringBoneScript.new()
+	sb_sr.setup(gltf_sr, node_map)
+	runtime.initialize_subsystems("", "1.0", hum_sr, null, null, null, null, sb_sr, [], [])
+	var soft_root_pad: float = VrmArmAvoidanceScript._measure_sleeve_pad(sb_sr, hum_sr)
+	ok = _check("SoftRoot 階層 (js0軸上 -> js1径方向) で _measure_sleeve_pad() > 0.02 (pad=%.5f)" % soft_root_pad,
+		soft_root_pad > 0.02 and soft_root_pad <= 0.035) and ok
+	runtime.free()
+
+	# 12) 前方限定腰・前スカートガード: StandIdle (体側下垂) で押し出し 0.000 を維持し、腰前面アプローチで前方クリアランスを確保
+	var rig := _build_soft_bust_test_vrm(root_node)
+	var vrm = rig["runtime"]
+
+	# 12a) StandIdle (体側下垂) & ArmsClose (真横下垂): 押し出し厳密 0.000
+	var q_hang_l := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(0.22, -0.975, 0.0).normalized()).normalized()
+	var q_hang_r := Quaternion(Vector3(-1.0, 0.0, 0.0), Vector3(-0.22, -0.975, 0.0).normalized()).normalized()
+	var q_close_l := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(0.05, -0.998, 0.0).normalized()).normalized()
+	var q_close_r := Quaternion(Vector3(-1.0, 0.0, 0.0), Vector3(-0.05, -0.998, 0.0).normalized()).normalized()
+	for idle_case in [["StandIdle", q_hang_l, q_hang_r], ["ArmsClose", q_close_l, q_close_r]]:
+		var lbl: String = idle_case[0]
+		vrm.avoid_body_enabled = false
+		vrm.arm_avoidance.reset()
+		vrm.vmc_bone_overrides = {
+			"leftUpperArm": idle_case[1],
+			"leftLowerArm": Quaternion.IDENTITY,
+			"rightUpperArm": idle_case[2],
+			"rightLowerArm": Quaternion.IDENTITY,
+		}
+		vrm.step(0.016)
+		var l_el_off: Vector3 = vrm.humanoid.get_bone_world_transform("leftLowerArm").origin
+		var l_wr_off: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
+		var r_wr_off: Vector3 = vrm.humanoid.get_bone_world_transform("rightHand").origin
+		vrm.avoid_body_enabled = true
+		vrm.arm_avoidance.reset()
+		for _i in 20:
+			vrm.step(0.016)
+		var l_el_on: Vector3 = vrm.humanoid.get_bone_world_transform("leftLowerArm").origin
+		var l_wr_on: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
+		var r_wr_on: Vector3 = vrm.humanoid.get_bone_world_transform("rightHand").origin
+		var max_d: float = maxf(l_el_on.distance_to(l_el_off), maxf(l_wr_on.distance_to(l_wr_off), r_wr_on.distance_to(r_wr_off)))
+		ok = _check("前方腰ガード: %s (体側下垂) で押し出し 0.000 を維持 (max_d=%.6f)" % [lbl, max_d], max_d < 1e-5) and ok
+
+	# 12b) _resolve_obstacles 単体: 腰中心より後方・真横の点では 0.000、腰前面の点では +Z 前方へ逃がす
+	var waist_obs: Array = [{
+		"type": "capsule",
+		"p0": Vector3(0.0, 0.85, 0.045),
+		"p1": Vector3(0.0, 0.93, 0.045),
+		"r": 0.11,
+		"kind": "torso",
+		"front_only": true,
+		"front_ref": Vector3(0.0, 0.90, 0.0),
+		"front_lat_max": 0.077,
+	}]
+	var fwd_dir := Vector3(0.0, 0.0, 1.0)
+	var left_dir := Vector3(1.0, 0.0, 0.0)
+	var push_side: Vector3 = VrmArmAvoidanceScript._resolve_obstacles(Vector3(0.11, 0.90, 0.005), 0.03, waist_obs, fwd_dir, left_dir, 1.0)
+	var push_side_lat: Vector3 = VrmArmAvoidanceScript._resolve_obstacles(Vector3(0.11, 0.90, 0.020), 0.03, waist_obs, fwd_dir, left_dir, 1.0)
+	var push_back: Vector3 = VrmArmAvoidanceScript._resolve_obstacles(Vector3(0.03, 0.90, -0.02), 0.03, waist_obs, fwd_dir, left_dir, 1.0)
+	var push_front_deep: Vector3 = VrmArmAvoidanceScript._resolve_obstacles(Vector3(0.02, 0.90, 0.025), 0.03, waist_obs, fwd_dir, left_dir, 1.0)
+	var push_front: Vector3 = VrmArmAvoidanceScript._resolve_obstacles(Vector3(0.03, 0.90, 0.09), 0.03, waist_obs, fwd_dir, left_dir, 1.0)
+	ok = _check("前方腰ガード: 後方・真横は押し出しゼロ (side=%.6f, side_lat=%.6f, back=%.6f) かつ前方 (+Z) 侵入で前方クリアランス確保 (deep_z=%.4f, front_z=%.4f)" % [
+		push_side.length(), push_side_lat.length(), push_back.length(), push_front_deep.z, push_front.z],
+		push_side.length() < 1e-6 and push_side_lat.length() < 1e-6 and push_back.length() < 1e-6
+		and push_front_deep.z > 0.12 and push_front.z > 0.05) and ok
+
+	# 12c) 腰前面アプローチ (下腹〜前スカート帯) で手首・指先が前方 (+Z) へ押し出される
+	var q_up_fw := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(0.0, -0.88, 0.47).normalized()).normalized()
+	var q_lo_fw_w := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(-0.42, -0.89, -0.18).normalized()).normalized()
+	var q_lo_fw := (q_up_fw.inverse() * q_lo_fw_w).normalized()
+	vrm.avoid_body_enabled = false
+	vrm.arm_avoidance.reset()
+	vrm.vmc_bone_overrides = {
+		"leftUpperArm": q_up_fw,
+		"leftLowerArm": q_lo_fw,
+		"leftHand": Quaternion.IDENTITY,
+	}
+	vrm.step(0.016)
+	var fw_hips: Vector3 = vrm.humanoid.get_bone_world_transform("hips").origin
+	var fw_wr_off: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
+	var fw_tip_off: Vector3 = vrm.humanoid.get_bone_world_transform("leftMiddleDistal").origin
+	vrm.avoid_body_enabled = true
+	vrm.arm_avoidance.reset()
+	for _i in 24:
+		vrm.step(0.016)
+	var fw_wr_on: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
+	var fw_tip_on: Vector3 = vrm.humanoid.get_bone_world_transform("leftMiddleDistal").origin
+	ok = _check("腰前面アプローチで手首・指先が前方 (+Z) へクリアランス確保される (wr_z: %.3f -> %.3f, tip_z: %.3f -> %.3f, dx=%.4f)" % [
+		fw_wr_off.z, fw_wr_on.z, fw_tip_off.z, fw_tip_on.z, fw_wr_on.x - fw_wr_off.x],
+		fw_wr_on.is_finite() and fw_tip_on.is_finite()
+		and fw_wr_on.z > fw_hips.z + 0.13 and (fw_wr_on.z - fw_wr_off.z) > 0.06
+		and (fw_tip_on.z - fw_tip_off.z) > 0.06 and absf(fw_wr_on.x - fw_wr_off.x) < 0.04) and ok
+
+	vrm.free()
+	return ok
+
+
+func _run_sleeve_base_and_lower_corset_tests(root_node: Node3D) -> bool:
+	var ok := true
+
+	# 13a) J_Sec_L/R_SleeveBase (UpperArm 直下・前腕と同軸 rest) 配下の広袖で _measure_sleeve_pad() > 0.02
+	var runtime = VrmRuntimeScript.new()
+	var gen_root := Node3D.new()
+	runtime.add_child(gen_root)
+	var skel := Skeleton3D.new()
+	gen_root.add_child(skel)
+	root_node.add_child(runtime)
+	runtime.manual_step_only = true
+
+	var add_b := func(bname: String, parent_idx: int, pos: Vector3, rot: Quaternion = Quaternion.IDENTITY) -> int:
+		var bi := skel.add_bone(bname)
+		if parent_idx >= 0:
+			skel.set_bone_parent(bi, parent_idx)
+		skel.set_bone_rest(bi, Transform3D(Basis(rot), pos))
+		return bi
+
+	var b_hips: int = add_b.call("J_Bip_C_Hips", -1, Vector3(0.0, 1.00, 0.0))
+	var b_spine: int = add_b.call("J_Bip_C_Spine", b_hips, Vector3(0.0, 0.05, 0.01))
+	var b_chest: int = add_b.call("J_Bip_C_Chest", b_spine, Vector3(0.0, 0.09, 0.0))
+	var b_uchest: int = add_b.call("J_Bip_C_UpperChest", b_chest, Vector3(0.0, 0.10, -0.01))
+	var b_head: int = add_b.call("J_Bip_C_Head", b_uchest, Vector3(0.0, 0.19, -0.03))
+
+	var q_arm_l := Quaternion(Vector3.BACK, -PI * 0.5)
+	var b_lua: int = add_b.call("J_Bip_L_UpperArm", b_uchest, Vector3(0.10, 0.09, -0.02), q_arm_l)
+	var b_lla: int = add_b.call("J_Bip_L_LowerArm", b_lua, Vector3(0.0, 0.225, 0.0))
+	var b_lh: int = add_b.call("J_Bip_L_Hand", b_lla, Vector3(0.0, 0.204, 0.0))
+	var b_lmp: int = add_b.call("J_Bip_L_MiddleProx", b_lh, Vector3(0.0, 0.06, 0.0))
+	var b_lmd: int = add_b.call("J_Bip_L_MiddleDist", b_lmp, Vector3(0.0, 0.05, 0.0))
+	var b_lsb: int = add_b.call("J_Sec_L_SleeveBase", b_lua, Vector3(0.0, 0.225, 0.0))
+	var b_lbell1: int = add_b.call("J_Sec_L_Bell6_1", b_lsb, Vector3(0.085, 0.026, 0.0))
+	var b_lbell2: int = add_b.call("J_Sec_L_Bell6_2", b_lbell1, Vector3(0.0, 0.07, 0.0))
+
+	var q_arm_r := Quaternion(Vector3.BACK, PI * 0.5)
+	var b_rua: int = add_b.call("J_Bip_R_UpperArm", b_uchest, Vector3(-0.10, 0.09, -0.02), q_arm_r)
+	var b_rla: int = add_b.call("J_Bip_R_LowerArm", b_rua, Vector3(0.0, 0.225, 0.0))
+	var b_rh: int = add_b.call("J_Bip_R_Hand", b_rla, Vector3(0.0, 0.204, 0.0))
+	var b_rmp: int = add_b.call("J_Bip_R_MiddleProx", b_rh, Vector3(0.0, 0.06, 0.0))
+	var b_rmd: int = add_b.call("J_Bip_R_MiddleDist", b_rmp, Vector3(0.0, 0.05, 0.0))
+	var b_rsb: int = add_b.call("J_Sec_R_SleeveBase", b_rua, Vector3(0.0, 0.225, 0.0))
+	var b_rbell1: int = add_b.call("J_Sec_R_Bell6_1", b_rsb, Vector3(-0.085, 0.026, 0.0))
+	var b_rbell2: int = add_b.call("J_Sec_R_Bell6_2", b_rbell1, Vector3(0.0, 0.07, 0.0))
+
+	var q_bust_fwd := Quaternion(Vector3.RIGHT, PI * 0.5)
+	var b_lb1: int = add_b.call("J_Sec_L_Bust1", b_uchest, Vector3(0.055, -0.02, 0.063), q_bust_fwd)
+	var b_lb2: int = add_b.call("J_Sec_L_Bust2", b_lb1, Vector3(0.0, 0.04, 0.0))
+	var b_rb1: int = add_b.call("J_Sec_R_Bust1", b_uchest, Vector3(-0.055, -0.02, 0.063), q_bust_fwd)
+	var b_rb2: int = add_b.call("J_Sec_R_Bust2", b_rb1, Vector3(0.0, 0.04, 0.0))
+	skel.reset_bone_poses()
+
+	var node_map := {}
+	var jnodes: Array = []
+	for bi in range(skel.get_bone_count()):
+		node_map[bi] = {"type": "bone", "skeleton": skel, "bone_idx": bi}
+		jnodes.append({"name": skel.get_bone_name(bi), "children": []})
+	jnodes[b_lsb]["extensions"] = {
+		"VRMC_node_constraint": {
+			"constraint": {"aim": {"source": b_lh, "aimAxis": "PositiveY", "weight": 1.0}}
+		}
+	}
+	jnodes[b_rsb]["extensions"] = {
+		"VRMC_node_constraint": {
+			"constraint": {"aim": {"source": b_rh, "aimAxis": "PositiveY", "weight": 1.0}}
+		}
+	}
+	var gltf := {
+		"nodes": jnodes,
+		"extensions": {
+			"VRMC_vrm": {
+				"humanoid": {
+					"humanBones": {
+						"hips": {"node": b_hips},
+						"spine": {"node": b_spine},
+						"chest": {"node": b_chest},
+						"upperChest": {"node": b_uchest},
+						"head": {"node": b_head},
+						"leftUpperArm": {"node": b_lua},
+						"leftLowerArm": {"node": b_lla},
+						"leftHand": {"node": b_lh},
+						"leftMiddleProximal": {"node": b_lmp},
+						"leftMiddleDistal": {"node": b_lmd},
+						"rightUpperArm": {"node": b_rua},
+						"rightLowerArm": {"node": b_rla},
+						"rightHand": {"node": b_rh},
+						"rightMiddleProximal": {"node": b_rmp},
+						"rightMiddleDistal": {"node": b_rmd},
+					}
+				}
+			},
+			"VRMC_springBone": {
+				"colliders": [],
+				"colliderGroups": [],
+				"springs": [
+					{"name": "Bust_L", "joints": [{"node": b_lb1, "hitRadius": 0.024, "stiffness": 1.0}, {"node": b_lb2, "hitRadius": 0.0}]},
+					{"name": "Bust_R", "joints": [{"node": b_rb1, "hitRadius": 0.024, "stiffness": 1.0}, {"node": b_rb2, "hitRadius": 0.0}]},
+					{"name": "Sleeve_L6", "joints": [{"node": b_lbell1, "hitRadius": 0.02, "stiffness": 1.0}, {"node": b_lbell2, "hitRadius": 0.0}]},
+					{"name": "Sleeve_R6", "joints": [{"node": b_rbell1, "hitRadius": 0.02, "stiffness": 1.0}, {"node": b_rbell2, "hitRadius": 0.0}]},
+				],
+			},
+		},
+	}
+	var hum := VrmHumanoidScript.new()
+	hum.setup(gen_root, gltf, node_map)
+	var sb := VrmSpringBoneScript.new()
+	sb.setup(gltf, node_map)
+	var constraints := VrmRuntimeScript.VrmConstraintsScript.new()
+	constraints.setup(gltf, node_map)
+	runtime.initialize_subsystems("", "1.0", hum, null, null, null, constraints, sb, [], [])
+
+	var sb_pad: float = VrmArmAvoidanceScript._measure_sleeve_pad(sb, hum)
+	ok = _check("SleeveBase 中間ボーン配下でも _measure_sleeve_pad() > 0.02 (pad=%.5f)" % sb_pad,
+		sb_pad > 0.02 and sb_pad <= 0.035) and ok
+
+	# 13a-2) 最大 3 ホップ走査境界 (3ホップは計測、4ホップは無視) & 前腕折れ曲がり時の誤計測防止
+	var skel_hop := Skeleton3D.new()
+	root_node.add_child(skel_hop)
+	var add_bh := func(bname: String, parent_idx: int, pos: Vector3, rot: Quaternion = Quaternion.IDENTITY) -> int:
+		var bi := skel_hop.add_bone(bname)
+		if parent_idx >= 0:
+			skel_hop.set_bone_parent(bi, parent_idx)
+		skel_hop.set_bone_rest(bi, Transform3D(Basis(rot), pos))
+		return bi
+	var h_ua: int = add_bh.call("L_UA", -1, Vector3(0.1, 1.3, 0.0), Quaternion(Vector3.BACK, -PI * 0.5))
+	var q_elbow_bend := Quaternion(Vector3.RIGHT, deg_to_rad(30.0))
+	var h_la: int = add_bh.call("L_LA", h_ua, Vector3(0.0, 0.22, 0.0), q_elbow_bend)
+	var h_hd: int = add_bh.call("L_H", h_la, Vector3(0.0, 0.20, 0.0))
+	var h_s1: int = add_bh.call("H1", h_ua, Vector3(0.0, 0.22, 0.0), q_elbow_bend)
+	var h_s2: int = add_bh.call("H2", h_s1, Vector3(0.0, 0.02, 0.0))
+	var h_s3: int = add_bh.call("H3", h_s2, Vector3(0.0, 0.02, 0.0))
+	var h_s4: int = add_bh.call("H4", h_s3, Vector3(0.0, 0.02, 0.0))
+	var h_b3_1: int = add_bh.call("Bell3_1", h_s3, Vector3(0.085, 0.01, 0.0))
+	var h_b3_2: int = add_bh.call("Bell3_2", h_b3_1, Vector3(0.0, 0.06, 0.0))
+	var h_b4_1: int = add_bh.call("Bell4_1", h_s4, Vector3(0.085, 0.01, 0.0))
+	var h_b4_2: int = add_bh.call("Bell4_2", h_b4_1, Vector3(0.0, 0.06, 0.0))
+	var h_tight1: int = add_bh.call("Tight_1", h_s1, Vector3(0.01, 0.14, 0.0))
+	var h_tight2: int = add_bh.call("Tight_2", h_tight1, Vector3(0.0, 0.06, 0.0))
+	skel_hop.reset_bone_poses()
+
+	var nm_h := {}
+	var jn_h: Array = []
+	for bi in range(skel_hop.get_bone_count()):
+		nm_h[bi] = {"type": "bone", "skeleton": skel_hop, "bone_idx": bi}
+		jn_h.append({"name": skel_hop.get_bone_name(bi), "children": []})
+	var make_hop_sb := func(springs_arr: Array) -> float:
+		var g_h := {
+			"nodes": jn_h,
+			"extensions": {
+				"VRMC_vrm": {"humanoid": {"humanBones": {
+					"leftUpperArm": {"node": h_ua},
+					"leftLowerArm": {"node": h_la},
+					"leftHand": {"node": h_hd},
+				}}},
+				"VRMC_springBone": {"colliders": [], "colliderGroups": [], "springs": springs_arr},
+			},
+		}
+		var hum_h := VrmHumanoidScript.new()
+		hum_h.setup(skel_hop, g_h, nm_h)
+		var sb_h := VrmSpringBoneScript.new()
+		sb_h.setup(g_h, nm_h)
+		return VrmArmAvoidanceScript._measure_sleeve_pad(sb_h, hum_h)
+
+	var pad_3hop: float = make_hop_sb.call([{"name": "S3", "joints": [{"node": h_b3_1}, {"node": h_b3_2}]}])
+	var pad_4hop: float = make_hop_sb.call([{"name": "S4", "joints": [{"node": h_b4_1}, {"node": h_b4_2}]}])
+	var pad_tight: float = make_hop_sb.call([{"name": "Tight", "joints": [{"node": h_tight1}, {"node": h_tight2}]}])
+	ok = _check("親ボーン走査 3ホップ対応・4ホップ打切り・肘屈曲rest細袖誤検出なし (3hop=%.5f, 4hop=%.5f, tight=%.5f)" % [
+		pad_3hop, pad_4hop, pad_tight],
+		pad_3hop > 0.02 and pad_4hop < 1e-6 and pad_tight < 1e-6) and ok
+	skel_hop.free()
+
+	# 13b) SleeveBase モデル + chest_core 延長でも StandIdle で腕開きゼロ & Bust1 圧迫ゼロを維持
+	var q_hang_l := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(0.22, -0.975, 0.0).normalized()).normalized()
+	var q_hang_r := Quaternion(Vector3(-1.0, 0.0, 0.0), Vector3(-0.22, -0.975, 0.0).normalized()).normalized()
+	var rest_lb1: Vector3 = skel.get_bone_rest(b_lb1).origin
+	var rest_rb1: Vector3 = skel.get_bone_rest(b_rb1).origin
+	runtime.avoid_body_enabled = false
+	runtime.arm_avoidance.reset()
+	runtime.vmc_bone_overrides = {
+		"leftUpperArm": q_hang_l,
+		"leftLowerArm": Quaternion.IDENTITY,
+		"rightUpperArm": q_hang_r,
+		"rightLowerArm": Quaternion.IDENTITY,
+	}
+	runtime.step(0.016)
+	var idle_el_off: Vector3 = hum.get_bone_world_transform("leftLowerArm").origin
+	var idle_wr_off: Vector3 = hum.get_bone_world_transform("leftHand").origin
+	var idle_r_wr_off: Vector3 = hum.get_bone_world_transform("rightHand").origin
+	runtime.avoid_body_enabled = true
+	runtime.arm_avoidance.reset()
+	for _i in 20:
+		runtime.step(0.016)
+	var idle_el_on: Vector3 = hum.get_bone_world_transform("leftLowerArm").origin
+	var idle_wr_on: Vector3 = hum.get_bone_world_transform("leftHand").origin
+	var idle_r_wr_on: Vector3 = hum.get_bone_world_transform("rightHand").origin
+	var idle_max_d: float = maxf(idle_el_on.distance_to(idle_el_off), maxf(idle_wr_on.distance_to(idle_wr_off), idle_r_wr_on.distance_to(idle_r_wr_off)))
+	var idle_bust_d: float = maxf(skel.get_bone_pose_position(b_lb1).distance_to(rest_lb1), skel.get_bone_pose_position(b_rb1).distance_to(rest_rb1))
+	ok = _check("SleeveBase + chest_core 延長でも StandIdle で腕開きゼロ & Bust1 圧迫ゼロを維持 (arm_d=%.6f, bust_d=%.6f)" % [idle_max_d, idle_bust_d],
+		idle_max_d < 1e-5 and idle_bust_d < 1e-6) and ok
+
+	# 13c) 下部コルセット高さ (chest_pos.lerp(hips_pos, 0.25) 付近) へ胸前寄せ + 手首ひねり (±130°) でも前方へ回避される
+	var q_up_l_cor := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(0.20, -0.91, 0.36).normalized()).normalized()
+	var q_lo_l_cor_w := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(-0.92, -0.24, -0.31).normalized()).normalized()
+	var q_lo_l_cor := (q_up_l_cor.inverse() * q_lo_l_cor_w).normalized()
+	var q_tw_l := Quaternion(Vector3.UP, deg_to_rad(130.0)).normalized()
+	runtime.avoid_body_enabled = false
+	runtime.arm_avoidance.reset()
+	runtime.vmc_bone_overrides = {
+		"leftUpperArm": q_up_l_cor,
+		"leftLowerArm": q_lo_l_cor,
+		"leftHand": q_tw_l,
+	}
+	runtime.step(0.016)
+	var corset_ref: Vector3 = hum.get_bone_world_transform("chest").origin.lerp(hum.get_bone_world_transform("hips").origin, 0.25)
+	var cor_wr_off: Vector3 = hum.get_bone_world_transform("leftHand").origin
+	runtime.avoid_body_enabled = true
+	runtime.arm_avoidance.reset()
+	for _i in 24:
+		runtime.step(0.016)
+	var cor_wr_on: Vector3 = hum.get_bone_world_transform("leftHand").origin
+	var l_sb_xf: Transform3D = skel.global_transform * skel.get_bone_global_pose(b_lsb)
+	var l_h_xf: Transform3D = skel.global_transform * skel.get_bone_global_pose(b_lh)
+	var aim_dot: float = l_sb_xf.basis.y.normalized().dot((l_h_xf.origin - l_sb_xf.origin).normalized())
+	ok = _check("下部コルセット高さへの胸前寄せ+手首ひねり130°でも前方 (+Z) 回避 & SleeveBase aim追従 (corset_y=%.3f, wr_y=%.3f, off_z=%.3f -> on_z=%.3f, aim_dot=%.5f)" % [
+		corset_ref.y, cor_wr_off.y, cor_wr_off.z, cor_wr_on.z, aim_dot],
+		cor_wr_on.is_finite() and cor_wr_on.z > corset_ref.z + 0.09
+		and (cor_wr_on.z - cor_wr_off.z) > 0.04 and absf(cor_wr_on.x - cor_wr_off.x) < 0.05
+		and aim_dot > 0.999) and ok
+
+	runtime.free()
+	return ok
+
+
+func _measure_sleeve_yield_metrics(vrm, side: String) -> Dictionary:
+	var skel: Skeleton3D = vrm.humanoid.skeleton
+	var frame: Dictionary = VrmArmAvoidanceScript._compute_torso_frame(vrm, vrm.humanoid, vrm.last_composed_bones)
+	var root_inv: Transform3D = frame["root_inv"]
+	var spine_pos: Vector3 = VrmArmAvoidanceScript._bone_local(vrm.humanoid, root_inv, "spine") if vrm.humanoid.has_bone("spine") else frame["hips_pos"].lerp(frame["chest_pos"], 0.5)
+	var caps: Array = VrmArmAvoidanceScript._build_sleeve_torso_caps(
+		frame["hips_pos"], spine_pos, frame["chest_pos"], frame["up_chest_pos"],
+		frame["body_w"], frame["torso_fwd"], frame["torso_left"], frame["torso_up"]
+	)
+	var skel_to_rt: Transform3D = root_inv * VrmArmAvoidanceScript._safe_skel_world(skel)
+	var el_p: Vector3 = VrmArmAvoidanceScript._bone_local(vrm.humanoid, root_inv, side + "LowerArm")
+	var wr_p: Vector3 = VrmArmAvoidanceScript._bone_local(vrm.humanoid, root_inv, side + "Hand")
+	var fa_vec: Vector3 = wr_p - el_p
+	var fa_dir: Vector3 = fa_vec.normalized() if fa_vec.length() > 1e-4 else frame["torso_fwd"]
+	var tip_p: Vector3 = wr_p + fa_dir * 0.08
+
+	var max_pen := -999.0
+	var min_arm := 999.0
+	var max_off := 0.0
+	var min_aim_dot := 1.0
+	var finite_ok := true
+	var checked_bones := 0
+
+	for sc in vrm.spring_bone.springs:
+		if sc == null or str(sc.owner_side) != side or sc.joints.is_empty():
+			continue
+		var chain_pts: Array[Vector3] = []
+		var chain_rots: Array[Quaternion] = []
+		var chain_hrs: Array[float] = []
+		for ji in range(sc.joints.size()):
+			var js = sc.joints[ji]
+			var bi: int = int(js.node_ref.get("bone_idx", -1))
+			if bi < 0:
+				continue
+			var xf: Transform3D = skel_to_rt * skel.get_bone_global_pose(bi)
+			chain_pts.append(xf.origin)
+			chain_rots.append(xf.basis.orthonormalized().get_rotation_quaternion())
+			chain_hrs.append(maxf(float(js.hit_radius), 0.015))
+			var off_v: Vector3 = vrm.arm_avoidance._sleeve_offsets.get(bi, Vector3.ZERO)
+			max_off = maxf(max_off, off_v.length())
+			if ji == sc.joints.size() - 1:
+				var ch: PackedInt32Array = skel.get_bone_children(bi)
+				if ch.size() == 1 and skel.get_bone_children(int(ch[0])).is_empty():
+					var leaf_i: int = int(ch[0])
+					var xfe: Transform3D = skel_to_rt * skel.get_bone_global_pose(leaf_i)
+					chain_pts.append(xfe.origin)
+					chain_rots.append(xfe.basis.orthonormalized().get_rotation_quaternion())
+					chain_hrs.append(0.015)
+					var off_e: Vector3 = vrm.arm_avoidance._sleeve_offsets.get(leaf_i, Vector3.ZERO)
+					max_off = maxf(max_off, off_e.length())
+
+		for k in range(chain_pts.size()):
+			var p: Vector3 = chain_pts[k]
+			if not p.is_finite():
+				finite_ok = false
+				continue
+			checked_bones += 1
+			var arm_d: float = p.distance_to(VrmArmAvoidanceScript._closest_pt_seg(p, el_p, tip_p))
+			min_arm = minf(min_arm, arm_d)
+			var hr: float = chain_hrs[k]
+			for cap in caps:
+				var c: Vector3 = VrmArmAvoidanceScript._closest_pt_seg(p, cap["p0"], cap["p1"])
+				max_pen = maxf(max_pen, (float(cap["r"]) + hr) - p.distance_to(c))
+			if k + 1 < chain_pts.size():
+				var seg: Vector3 = chain_pts[k + 1] - p
+				if seg.length_squared() > 1e-8:
+					var y_ax: Vector3 = (chain_rots[k] * Vector3.UP).normalized()
+					min_aim_dot = minf(min_aim_dot, y_ax.dot(seg.normalized()))
+
+	return {
+		"max_pen": max_pen,
+		"min_arm": min_arm,
+		"max_off": max_off,
+		"min_aim_dot": min_aim_dot,
+		"finite_ok": finite_ok,
+		"checked_bones": checked_bones,
+	}
+
+
+func _run_soft_sleeve_yield_tests(root_node: Node3D) -> bool:
+	var ok := true
+
+	# 14a) 合成広袖モデル: 胸前ひねり姿勢での袖圧縮・体幹貫通解消・前腕距離 >= 0.034m・減衰・reset
+	var runtime = VrmRuntimeScript.new()
+	var gen_root := Node3D.new()
+	runtime.add_child(gen_root)
+	var skel := Skeleton3D.new()
+	gen_root.add_child(skel)
+	root_node.add_child(runtime)
+	runtime.manual_step_only = true
+
+	var add_b := func(bname: String, parent_idx: int, pos: Vector3, rot: Quaternion = Quaternion.IDENTITY) -> int:
+		var bi := skel.add_bone(bname)
+		if parent_idx >= 0:
+			skel.set_bone_parent(bi, parent_idx)
+		skel.set_bone_rest(bi, Transform3D(Basis(rot), pos))
+		return bi
+
+	var b_hips: int = add_b.call("J_Bip_C_Hips", -1, Vector3(0.0, 0.999, 0.004))
+	var b_spine: int = add_b.call("J_Bip_C_Spine", b_hips, Vector3(0.0, 0.047, 0.006))
+	var b_chest: int = add_b.call("J_Bip_C_Chest", b_spine, Vector3(0.0, 0.092, -0.014))
+	var b_uchest: int = add_b.call("J_Bip_C_UpperChest", b_chest, Vector3(0.0, 0.104, -0.001))
+	var b_head: int = add_b.call("J_Bip_C_Head", b_uchest, Vector3(0.0, 0.199, -0.025))
+	var q_arm_l := Quaternion(Vector3.BACK, -PI * 0.5)
+	var b_lua: int = add_b.call("J_Bip_L_UpperArm", b_uchest, Vector3(0.079, 0.098, -0.030), q_arm_l)
+	var b_lla: int = add_b.call("J_Bip_L_LowerArm", b_lua, Vector3(0.0, 0.225, 0.0))
+	var b_lh: int = add_b.call("J_Bip_L_Hand", b_lla, Vector3(0.0, 0.204, 0.0))
+	var b_lsb: int = add_b.call("J_Sec_L_SleeveBase", b_lua, Vector3(0.0, 0.225, 0.0))
+	var b_lb6_1: int = add_b.call("J_Sec_L_Bell6_1", b_lsb, Vector3(0.085, 0.026, 0.0))
+	var b_lb6_2: int = add_b.call("J_Sec_L_Bell6_2", b_lb6_1, Vector3(0.0, 0.070, 0.0))
+	var b_lb6_3: int = add_b.call("J_Sec_L_Bell6_3", b_lb6_2, Vector3(0.0, 0.070, 0.0))
+	var b_lb6_e: int = add_b.call("J_Sec_L_Bell6_end", b_lb6_3, Vector3(0.0, 0.070, 0.0))
+	var q_arm_r := Quaternion(Vector3.BACK, PI * 0.5)
+	var b_rua: int = add_b.call("J_Bip_R_UpperArm", b_uchest, Vector3(-0.079, 0.098, -0.030), q_arm_r)
+	var b_rla: int = add_b.call("J_Bip_R_LowerArm", b_rua, Vector3(0.0, 0.225, 0.0))
+	var b_rh: int = add_b.call("J_Bip_R_Hand", b_rla, Vector3(0.0, 0.204, 0.0))
+	skel.reset_bone_poses()
+
+	var nm := {}
+	var jn: Array = []
+	for bi in range(skel.get_bone_count()):
+		nm[bi] = {"type": "bone", "skeleton": skel, "bone_idx": bi}
+		jn.append({"name": skel.get_bone_name(bi), "children": []})
+	jn[b_lsb]["extensions"] = {
+		"VRMC_node_constraint": {"constraint": {"aim": {"source": b_lh, "aimAxis": "PositiveY", "weight": 1.0}}}
+	}
+	var gltf_syn := {
+		"nodes": jn,
+		"extensions": {
+			"VRMC_vrm": {
+				"humanoid": {
+					"humanBones": {
+						"hips": {"node": b_hips},
+						"spine": {"node": b_spine},
+						"chest": {"node": b_chest},
+						"upperChest": {"node": b_uchest},
+						"head": {"node": b_head},
+						"leftUpperArm": {"node": b_lua},
+						"leftLowerArm": {"node": b_lla},
+						"leftHand": {"node": b_lh},
+						"rightUpperArm": {"node": b_rua},
+						"rightLowerArm": {"node": b_rla},
+						"rightHand": {"node": b_rh},
+					}
+				}
+			},
+			"VRMC_springBone": {
+				"colliders": [],
+				"colliderGroups": [],
+				"springs": [
+					{"name": "Sleeve_L6", "joints": [
+						{"node": b_lb6_1, "hitRadius": 0.02, "stiffness": 2.0},
+						{"node": b_lb6_2, "hitRadius": 0.02, "stiffness": 2.0},
+						{"node": b_lb6_3, "hitRadius": 0.02, "stiffness": 2.0},
+						{"node": b_lb6_e, "hitRadius": 0.0},
+					]},
+				],
+			},
+		},
+	}
+	var hum := VrmHumanoidScript.new()
+	hum.setup(gen_root, gltf_syn, nm)
+	var sb := VrmSpringBoneScript.new()
+	sb.setup(gltf_syn, nm)
+	var cons := VrmRuntimeScript.VrmConstraintsScript.new()
+	cons.setup(gltf_syn, nm)
+	runtime.initialize_subsystems("", "1.0", hum, null, null, null, cons, sb, [], [])
+
+	var q_up_sol := Quaternion(0.0, -0.1054, -0.6601, 0.7437).normalized()
+	var q_lo_sol := Quaternion(0.0, -0.7693, -0.1010, 0.6309).normalized()
+	var q_lo_tw := (q_lo_sol * Quaternion(Vector3.RIGHT, deg_to_rad(63.0))).normalized()
+	var q_hd_tw := Quaternion(Vector3.RIGHT, deg_to_rad(27.0)).normalized()
+
+	runtime.avoid_body_enabled = false
+	runtime.vmc_bone_overrides = {
+		"leftUpperArm": q_up_sol,
+		"leftLowerArm": q_lo_tw,
+		"leftHand": q_hd_tw,
+	}
+	runtime.step(0.016)
+	var syn_off: Dictionary = _measure_sleeve_yield_metrics(runtime, "left")
+
+	runtime.avoid_body_enabled = true
+	runtime.arm_avoidance.reset()
+	runtime.spring_bone.reset_state()
+	for _i in 35:
+		runtime.step(0.016)
+	var syn_on: Dictionary = _measure_sleeve_yield_metrics(runtime, "left")
+	ok = _check("合成広袖モデル: apply_soft_sleeve_yield で体幹貫通が解消され前腕距離 >= 0.034m を保つ (pen: %.4f -> %.4f, min_arm=%.4f, aim=%.5f)" % [
+		float(syn_off["max_pen"]), float(syn_on["max_pen"]), float(syn_on["min_arm"]), float(syn_on["min_aim_dot"])],
+		bool(syn_on["finite_ok"]) and int(syn_on["checked_bones"]) == 4
+		and float(syn_off["max_pen"]) > 0.05
+		and float(syn_on["max_pen"]) <= 0.002
+		and float(syn_on["min_arm"]) >= 0.034
+		and float(syn_on["min_aim_dot"]) > 0.999) and ok
+
+	runtime.avoid_body_enabled = false
+	for _i in 60:
+		runtime.step(0.016)
+	var syn_decay: Dictionary = _measure_sleeve_yield_metrics(runtime, "left")
+	ok = _check("合成広袖モデル: 無効化で _sleeve_offsets が 0 へ減衰する (max_off=%.5f)" % float(syn_decay["max_off"]),
+		float(syn_decay["max_off"]) < 1e-3 and runtime.arm_avoidance._sleeve_offsets.is_empty()) and ok
+	runtime.free()
+
+	# 14b) 実モデル 常葉 紗奇.vrm (v27_final) での検証 (ローカル環境にファイルが存在する場合)
+	var tokiwa_path := "d:/GoogleDrive/Documents/svgCollections/自分の写真やマーク/自画像/vroid/TokiwaSaki/Argon/常葉 紗奇.vrm"
+	if FileAccess.file_exists(tokiwa_path):
+		var tres: Dictionary = VrmLoaderScript.load_vrm(tokiwa_path)
+		if not _check("常葉 紗奇.vrm (v27_final) を読み込める", bool(tres.get("ok", false))):
+			return false
+		var tvrm = tres["runtime"]
+		root_node.add_child(tvrm)
+		tvrm.manual_step_only = true
+		var tskel: Skeleton3D = tvrm.humanoid.skeleton
+
+		# solver.py 相当の胸前ひねり腕ポーズ (肘 [102, 1117, 3] mm 付近 + 左手胸前 +90° ひねり)
+		tvrm.avoid_body_enabled = false
+		tvrm.vmc_bone_overrides = {
+			"leftUpperArm": q_up_sol,
+			"leftLowerArm": q_lo_tw,
+			"leftHand": q_hd_tw,
+		}
+		tvrm.step(0.016)
+		var el_off_mm: Vector3 = tvrm.humanoid.get_bone_world_transform("leftLowerArm").origin * 1000.0
+		var real_off: Dictionary = _measure_sleeve_yield_metrics(tvrm, "left")
+
+		tvrm.avoid_body_enabled = true
+		tvrm.arm_avoidance.reset()
+		tvrm.spring_bone.reset_state()
+		tvrm.step(0.016)
+		tvrm.spring_bone.reset_state()
+		for _i in 35:
+			tvrm.step(0.016)
+		var real_on: Dictionary = _measure_sleeve_yield_metrics(tvrm, "left")
+		var b_lb1: int = tskel.find_bone("J_Sec_L_Bust1")
+		var bust_delta: Vector3 = (tskel.get_bone_pose_position(b_lb1) - tskel.get_bone_rest(b_lb1).origin) if b_lb1 >= 0 else Vector3.ZERO
+
+		ok = _check("実モデル (v27_final) 胸前ひねりポーズ (El=%s mm) で体幹貫通解消・全 Sleeve_* 前腕距離 >= 0.034m・Bust共存 (pen: %.4f -> %.4f, min_arm=%.4f, bust_z=%.4f, bones=%d)" % [
+			str(el_off_mm.round()), float(real_off["max_pen"]), float(real_on["max_pen"]), float(real_on["min_arm"]), bust_delta.z, int(real_on["checked_bones"])],
+			el_off_mm.distance_to(Vector3(102.0, 1117.0, 3.0)) < 10.0
+			and bool(real_on["finite_ok"]) and int(real_on["checked_bones"]) >= 20
+			and float(real_off["max_pen"]) > 0.05
+			and float(real_on["max_pen"]) <= 0.002
+			and float(real_on["min_arm"]) >= 0.034
+			and float(real_on["min_aim_dot"]) > 0.999
+			and bust_delta.z < -0.005) and ok
+
+		# 無効化で減衰、reset() で即座にクリア
+		tvrm.avoid_body_enabled = false
+		for _i in 60:
+			tvrm.step(0.016)
+		var real_decay: Dictionary = _measure_sleeve_yield_metrics(tvrm, "left")
+
+		tvrm.avoid_body_enabled = true
+		tvrm.arm_avoidance.reset()
+		for _i in 25:
+			tvrm.step(0.016)
+		var active_off: float = _measure_sleeve_yield_metrics(tvrm, "left")["max_off"]
+		tvrm.arm_avoidance.reset()
+		tvrm.avoid_body_enabled = false
+		tvrm.step(0.016)
+		var reset_off: float = _measure_sleeve_yield_metrics(tvrm, "left")["max_off"]
+		ok = _check("実モデル: avoid_body_enabled=false で0へ減衰し reset() で即座にクリアされる (decay=%.5f, active=%.4f, reset=%.6f)" % [
+			float(real_decay["max_off"]), active_off, reset_off],
+			float(real_decay["max_off"]) < 1e-3 and active_off > 0.05 and reset_off < 1e-6
+			and tvrm.arm_avoidance._sleeve_offsets.is_empty()) and ok
+
+		# StandIdle (非トラッキング待機 & Aポーズ/55°下垂) で変位 0.000 を維持
+		tvrm.avoid_body_enabled = true
+		tvrm.vmc_bone_overrides.clear()
+		tvrm.spring_bone.enabled = false
+		tvrm.step(0.016)
+		tvrm.spring_bone.enabled = true
+		tvrm.spring_bone.reset_state()
+		tvrm.arm_avoidance.reset()
+		for _i in 20:
+			tvrm.step(0.016)
+		var idle_empty_off: float = _measure_sleeve_yield_metrics(tvrm, "left")["max_off"]
+
+		tvrm.vmc_bone_overrides = {
+			"leftUpperArm": Quaternion(Vector3.BACK, -deg_to_rad(55.0)),
+			"rightUpperArm": Quaternion(Vector3.BACK, deg_to_rad(55.0)),
+		}
+		tvrm.spring_bone.enabled = false
+		tvrm.step(0.016)
+		tvrm.spring_bone.enabled = true
+		tvrm.spring_bone.reset_state()
+		tvrm.arm_avoidance.reset()
+		for _i in 20:
+			tvrm.step(0.016)
+		var idle_low_l: float = _measure_sleeve_yield_metrics(tvrm, "left")["max_off"]
+		var idle_low_r: float = _measure_sleeve_yield_metrics(tvrm, "right")["max_off"]
+		ok = _check("実モデル: StandIdle / 腕下げ (-55°) で袖変位が 0.000 を維持 (empty=%.6f, L=%.6f, R=%.6f)" % [
+			idle_empty_off, idle_low_l, idle_low_r],
+			idle_empty_off < 1e-6 and idle_low_l < 1e-6 and idle_low_r < 1e-6
+			and tvrm.arm_avoidance._sleeve_offsets.is_empty()) and ok
+
+		tvrm.free()
+
 	return ok

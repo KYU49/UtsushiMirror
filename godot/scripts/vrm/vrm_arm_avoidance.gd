@@ -20,6 +20,7 @@ var _smooth_tip_push: Dictionary = {
 	"right": Vector3.ZERO,
 }
 var _bust_state: Dictionary = {} # bone_idx -> {"press": float, "in_w": float, "up_w": float}
+var _sleeve_offsets: Dictionary = {} # bone_idx -> Vector3 (runtime-local smoothed position offset)
 
 
 func reset() -> void:
@@ -30,6 +31,7 @@ func reset() -> void:
 	_smooth_tip_push["left"] = Vector3.ZERO
 	_smooth_tip_push["right"] = Vector3.ZERO
 	_bust_state.clear()
+	_sleeve_offsets.clear()
 
 
 func apply(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, dt: float) -> void:
@@ -57,12 +59,17 @@ func apply(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, d
 	var torso_cap_p1: Vector3 = up_chest_pos + torso_up * (sh_w * 0.08)
 	var torso_cap_r: float = clampf(body_w * 0.30, 0.065, 0.12) if has_soft_bust else clampf(sh_w * 0.38, 0.09, 0.19)
 	var chest_core_fwd: Vector3 = torso_fwd * (body_w * (0.14 if has_soft_bust else 0.18))
-	var chest_core_p0: Vector3 = chest_pos + chest_core_fwd
+	var chest_core_p0: Vector3 = chest_pos.lerp(hips_pos, 0.25) + chest_core_fwd
 	var chest_core_p1: Vector3 = up_chest_pos + chest_core_fwd
 	var chest_core_r: float = clampf(body_w * 0.28, 0.062, 0.11) if has_soft_bust else clampf(body_w * 0.34, 0.08, 0.14)
+	var waist_fwd: Vector3 = torso_fwd * (body_w * 0.16)
+	var waist_p0: Vector3 = hips_pos - torso_up * (sh_w * 0.18) + waist_fwd
+	var waist_p1: Vector3 = hips_pos + torso_up * (sh_w * 0.12) + waist_fwd
+	var waist_r: float = clampf(body_w * 0.40, 0.088, 0.14)
+	var waist_lat_max: float = minf(waist_r * 0.70, sh_w * 0.40)
 
 	var obstacles: Array = []
-	# 1) 体幹コア カプセル + 胸部コア 縦カプセル + 頭部(+頬・横髪) スフィア
+	# 1) 体幹コア カプセル + 胸部コア 縦カプセル + 前方限定腰/前スカートガード + 頭部(+頬・横髪) スフィア
 	obstacles.append({
 		"type": "capsule",
 		"p0": torso_cap_p0,
@@ -76,6 +83,16 @@ func apply(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, d
 		"p1": chest_core_p1,
 		"r": chest_core_r,
 		"kind": "torso",
+	})
+	obstacles.append({
+		"type": "capsule",
+		"p0": waist_p0,
+		"p1": waist_p1,
+		"r": waist_r,
+		"kind": "torso",
+		"front_only": true,
+		"front_ref": hips_pos,
+		"front_lat_max": waist_lat_max,
 	})
 	obstacles.append({
 		"type": "sphere",
@@ -458,6 +475,227 @@ func apply_soft_bust_yield(runtime: Node3D, humanoid, spring_bone, composed_bone
 			skel.set_bone_pose_rotation(b_idx, new_pose_rot)
 
 
+## SpringBone 更新直後に呼び出し、広袖チェイン (owner_side != "") が体幹・スカート前面輪郭へめり込む際に
+## 根元から袖先まで前腕側へ柔らかく径方向圧縮しながら前方・外側へ逃がす。
+func apply_soft_sleeve_yield(runtime: Node3D, humanoid, spring_bone, composed_bones: Dictionary, dt: float) -> void:
+	if runtime == null or humanoid == null or spring_bone == null:
+		return
+	var skel: Skeleton3D = humanoid.skeleton
+	if skel == null or spring_bone.springs.is_empty():
+		return
+
+	var sleeve_chains: Array = []
+	for sc in spring_bone.springs:
+		if sc != null and str(sc.owner_side) != "" and not sc.joints.is_empty():
+			sleeve_chains.append(sc)
+	if sleeve_chains.is_empty():
+		return
+
+	var avoid_prop: Variant = runtime.get("avoid_body_enabled")
+	var vmc_prop: Variant = runtime.get("vmc_bone_overrides")
+	var active: bool = bool(avoid_prop) and typeof(vmc_prop) == TYPE_DICTIONARY and not (vmc_prop as Dictionary).is_empty()
+	if not active and _sleeve_offsets.is_empty():
+		return
+
+	var frame: Dictionary = _compute_torso_frame(runtime, humanoid, composed_bones)
+	var root_inv: Transform3D = frame["root_inv"]
+	var hips_pos: Vector3 = frame["hips_pos"]
+	var chest_pos: Vector3 = frame["chest_pos"]
+	var up_chest_pos: Vector3 = frame["up_chest_pos"]
+	var spine_pos: Vector3 = _bone_local(humanoid, root_inv, "spine") if humanoid.has_bone("spine") else hips_pos.lerp(chest_pos, 0.5)
+	var body_w: float = frame["body_w"]
+	var torso_fwd: Vector3 = frame["torso_fwd"]
+	var torso_left: Vector3 = frame["torso_left"]
+	var torso_up: Vector3 = frame["torso_up"]
+
+	var skel_world: Transform3D = _safe_skel_world(skel)
+	var skel_to_rt: Transform3D = root_inv * skel_world
+
+	var torso_caps: Array = []
+	var forearm_segs: Dictionary = {}
+	if active:
+		torso_caps = _build_sleeve_torso_caps(hips_pos, spine_pos, chest_pos, up_chest_pos, body_w, torso_fwd, torso_left, torso_up)
+		for side in ["left", "right"]:
+			var lo_name: String = side + "LowerArm"
+			var hd_name: String = side + "Hand"
+			if humanoid.has_bone(lo_name) and humanoid.has_bone(hd_name):
+				var el_p: Vector3 = _bone_local(humanoid, root_inv, lo_name)
+				var wr_p: Vector3 = _bone_local(humanoid, root_inv, hd_name)
+				var fa_vec: Vector3 = wr_p - el_p
+				var fa_dir: Vector3 = (fa_vec / fa_vec.length()) if fa_vec.length() > 1e-4 else torso_fwd
+				forearm_segs[side] = {
+					"el": el_p,
+					"tip": wr_p + fa_dir * 0.08,
+				}
+
+	for chain in sleeve_chains:
+		var side: String = str(chain.owner_side)
+		var sgn: float = 1.0 if side == "left" else -1.0
+		var lat_dir: Vector3 = torso_left * sgn
+
+		var chain_bones: Array[int] = []
+		var chain_hrs: Array[float] = []
+		for js in chain.joints:
+			if js == null or js.node_ref.get("type", "") != "bone" or js.node_ref.get("skeleton", null) != skel:
+				continue
+			var b_idx: int = int(js.node_ref.get("bone_idx", -1))
+			if b_idx >= 0:
+				chain_bones.append(b_idx)
+				chain_hrs.append(maxf(float(js.hit_radius), 0.015))
+		if chain_bones.is_empty():
+			continue
+		var last_children: PackedInt32Array = skel.get_bone_children(chain_bones[chain_bones.size() - 1])
+		if last_children.size() == 1:
+			var leaf_idx: int = int(last_children[0])
+			if leaf_idx >= 0 and not chain_bones.has(leaf_idx) and skel.get_bone_children(leaf_idx).is_empty():
+				chain_bones.append(leaf_idx)
+				chain_hrs.append(0.015)
+
+		var n: int = chain_bones.size()
+		var orig_pts: Array[Vector3] = []
+		var orig_rots_rt: Array[Quaternion] = []
+		for b_idx in chain_bones:
+			var xf_rt: Transform3D = skel_to_rt * skel.get_bone_global_pose(b_idx)
+			orig_pts.append(xf_rt.origin)
+			orig_rots_rt.append(xf_rt.basis.orthonormalized().get_rotation_quaternion())
+
+		var has_fa: bool = active and forearm_segs.has(side)
+		var el_p: Vector3 = forearm_segs[side]["el"] if has_fa else Vector3.ZERO
+		var tip_p: Vector3 = forearm_segs[side]["tip"] if has_fa else Vector3.ZERO
+
+		var final_pts: Array[Vector3] = []
+		var any_offset := false
+		for k in range(n):
+			var b_idx: int = chain_bones[k]
+			var target_off := Vector3.ZERO
+			if has_fa:
+				var pushed: Vector3 = _push_sleeve_point_from_torso(
+					orig_pts[k], chain_hrs[k], torso_caps, el_p, tip_p, hips_pos, torso_fwd, lat_dir
+				)
+				target_off = pushed - orig_pts[k]
+
+			var prev_off: Vector3 = _sleeve_offsets.get(b_idx, Vector3.ZERO)
+			var rate: float = 24.0 if target_off.length_squared() > prev_off.length_squared() else 14.0
+			var alpha: float = (1.0 - exp(-dt * rate)) if dt > 0.0 else 1.0
+			var smoothed_off: Vector3 = prev_off.lerp(target_off, alpha)
+			if target_off.length_squared() < 1e-10 and smoothed_off.length() < 1e-4:
+				smoothed_off = Vector3.ZERO
+				_sleeve_offsets.erase(b_idx)
+			elif smoothed_off.length_squared() >= 1e-12:
+				_sleeve_offsets[b_idx] = smoothed_off
+				any_offset = true
+			else:
+				_sleeve_offsets.erase(b_idx)
+			final_pts.append(orig_pts[k] + smoothed_off)
+
+		if not any_offset:
+			continue
+
+		for k in range(n):
+			var b_idx: int = chain_bones[k]
+			var p_idx: int = skel.get_bone_parent(b_idx)
+			var parent_xf_rt: Transform3D = (skel_to_rt * skel.get_bone_global_pose(p_idx)) if p_idx >= 0 else skel_to_rt
+			skel.set_bone_pose_position(b_idx, parent_xf_rt.affine_inverse() * final_pts[k])
+			if k + 1 < n:
+				var orig_dir: Vector3 = orig_pts[k + 1] - orig_pts[k]
+				var new_dir: Vector3 = final_pts[k + 1] - final_pts[k]
+				if orig_dir.length_squared() > 1e-8 and new_dir.length_squared() > 1e-8:
+					var dq_rt: Quaternion = _shortest_arc(orig_dir, new_dir)
+					var new_rot_rt: Quaternion = (dq_rt * orig_rots_rt[k]).normalized()
+					var parent_rot_rt: Quaternion = parent_xf_rt.basis.orthonormalized().get_rotation_quaternion()
+					skel.set_bone_pose_rotation(b_idx, (parent_rot_rt.inverse() * new_rot_rt).normalized())
+
+
+static func _build_sleeve_torso_caps(
+	hips_pos: Vector3,
+	spine_pos: Vector3,
+	chest_pos: Vector3,
+	up_chest_pos: Vector3,
+	body_w: float,
+	torso_fwd: Vector3,
+	torso_left: Vector3,
+	torso_up: Vector3
+) -> Array:
+	var caps: Array = []
+	var back_off: Vector3 = -torso_fwd * (body_w * 0.25)
+	var tiers: Array = [
+		[up_chest_pos, 0.12, 0.18, 0.33],
+		[chest_pos.lerp(up_chest_pos, 0.5), 0.13, 0.20, 0.33],
+		[chest_pos, 0.13, 0.20, 0.33],
+		[spine_pos, 0.14, 0.16, 0.32],
+		[hips_pos + torso_up * 0.015, 0.18, 0.15, 0.35],
+		[hips_pos - torso_up * 0.045, 0.22, 0.14, 0.38],
+		[hips_pos - torso_up * 0.110, 0.24, 0.12, 0.39],
+	]
+	for tier in tiers:
+		var base_p: Vector3 = tier[0]
+		var fwd_off: Vector3 = torso_fwd * (body_w * float(tier[2]))
+		var rad: float = body_w * float(tier[3])
+		for s_lr in [-1.0, 1.0]:
+			var lat_off: Vector3 = torso_left * (s_lr * body_w * float(tier[1]))
+			caps.append({
+				"p0": base_p + lat_off + back_off,
+				"p1": base_p + lat_off + fwd_off,
+				"r": rad,
+			})
+	return caps
+
+
+static func _push_sleeve_point_from_torso(
+	pt: Vector3,
+	hr: float,
+	torso_caps: Array,
+	el_p: Vector3,
+	tip_p: Vector3,
+	hips_pos: Vector3,
+	torso_fwd: Vector3,
+	lat_dir: Vector3
+) -> Vector3:
+	var p: Vector3 = pt
+	for _it in 3:
+		var worst_pen: float = 0.0
+		var worst_c := Vector3.ZERO
+		var worst_r: float = 0.0
+		for cap in torso_caps:
+			var c: Vector3 = _closest_pt_seg(p, cap["p0"], cap["p1"])
+			var r_safe: float = float(cap["r"]) + hr
+			var pen: float = r_safe - p.distance_to(c)
+			if pen > worst_pen:
+				worst_pen = pen
+				worst_c = c
+				worst_r = r_safe
+		if worst_pen <= 1e-5:
+			break
+		var d_vec: Vector3 = p - worst_c
+		var dist_sq: float = d_vec.length_squared()
+		var out_n: Vector3 = (d_vec / sqrt(dist_sq)) if dist_sq > 1e-8 else (torso_fwd * 0.7 + lat_dir * 0.7).normalized()
+		if (p - hips_pos).dot(torso_fwd) > -0.05:
+			var f_dot: float = out_n.dot(torso_fwd)
+			if f_dot < 0.15:
+				out_n = out_n + torso_fwd * (0.15 - f_dot)
+				out_n = out_n.normalized() if out_n.length_squared() > 1e-8 else (torso_fwd * 0.7 + lat_dir * 0.7).normalized()
+		var l_dot: float = out_n.dot(lat_dir)
+		if l_dot < 0.0:
+			out_n = out_n - lat_dir * l_dot
+			out_n = out_n.normalized() if out_n.length_squared() > 1e-8 else (torso_fwd * 0.5 + lat_dir * 0.5).normalized()
+		var f_pt: Vector3 = _closest_pt_seg(p, el_p, tip_p)
+		var to_arm: Vector3 = f_pt - p
+		if to_arm.length() > 0.036:
+			var blended: Vector3 = out_n * 0.45 + to_arm.normalized() * 0.55
+			if blended.length_squared() > 1e-8:
+				out_n = blended.normalized()
+		p = _push_out_sphere(p, d_vec, dist_sq, worst_r, out_n)
+		var f_pt2: Vector3 = _closest_pt_seg(p, el_p, tip_p)
+		var away_arm: Vector3 = p - f_pt2
+		var arm_d: float = away_arm.length()
+		if arm_d < 0.035:
+			var push_arm: Vector3 = (away_arm / arm_d) if arm_d > 1e-6 else out_n
+			if push_arm.length_squared() <= 1e-8:
+				push_arm = torso_fwd
+			p = f_pt2 + push_arm.normalized() * 0.035
+	return p
+
+
 func build_hand_spring_colliders(humanoid) -> Array:
 	if humanoid == null or humanoid.skeleton == null:
 		return []
@@ -674,6 +912,26 @@ static func _measure_sleeve_pad(spring_bone, humanoid) -> float:
 				arm_child_dir[p_idx] = axis.normalized()
 	if arm_child_dir.is_empty():
 		return 0.0
+
+	var upper_to_lower: Dictionary = {}
+	for side in ["left", "right"]:
+		var up_i: int = humanoid.get_bone_idx(side + "UpperArm")
+		var lo_i: int = humanoid.get_bone_idx(side + "LowerArm")
+		if up_i >= 0 and lo_i >= 0 and arm_child_dir.has(up_i) and arm_child_dir.has(lo_i):
+			var to_up := Transform3D.IDENTITY
+			var scan: int = lo_i
+			var sh_hops: int = 0
+			while scan >= 0 and scan != up_i and sh_hops < 4:
+				to_up = skel.get_bone_rest(scan) * to_up
+				scan = skel.get_bone_parent(scan)
+				sh_hops += 1
+			if scan == up_i:
+				upper_to_lower[up_i] = {
+					"lower_idx": lo_i,
+					"to_lower_xf": to_up.affine_inverse(),
+					"elbow_dist": to_up.origin.dot(arm_child_dir[up_i]),
+				}
+
 	var max_r: float = 0.0
 	for chain in spring_bone.springs:
 		if chain.owner_side == "" or chain.joints.is_empty():
@@ -684,11 +942,32 @@ static func _measure_sleeve_pad(spring_bone, humanoid) -> float:
 		if js0.parent_ref.get("skeleton", null) != skel:
 			continue
 		var p_idx: int = int(js0.parent_ref.get("bone_idx", -1))
-		if not arm_child_dir.has(p_idx):
+		var cur: int = p_idx
+		var acc_xf := Transform3D.IDENTITY
+		var hops: int = 0
+		while cur >= 0 and not arm_child_dir.has(cur) and hops < 3:
+			acc_xf = skel.get_bone_rest(cur) * acc_xf
+			cur = skel.get_bone_parent(cur)
+			hops += 1
+		if cur < 0 or not arm_child_dir.has(cur):
 			continue
-		var axis: Vector3 = arm_child_dir[p_idx]
-		var pos: Vector3 = js0.rest_local_pos
+		var axis: Vector3 = arm_child_dir[cur]
+		var to_arm_xf: Transform3D = acc_xf
+		if hops > 0 and upper_to_lower.has(cur):
+			var lo_info: Dictionary = upper_to_lower[cur]
+			var elbow_dist: float = float(lo_info["elbow_dist"])
+			var origin_proj: float = acc_xf.origin.dot(axis)
+			var pt_proj: float = (acc_xf * js0.rest_local_pos).dot(axis)
+			if elbow_dist > 1e-4 and (origin_proj >= elbow_dist * 0.75 or pt_proj >= elbow_dist * 0.85):
+				to_arm_xf = (lo_info["to_lower_xf"] as Transform3D) * acc_xf
+				axis = arm_child_dir[int(lo_info["lower_idx"])]
+		var pos: Vector3 = to_arm_xf * js0.rest_local_pos
 		var perp_r: float = (pos - axis * pos.dot(axis)).length()
+		if chain.joints.size() >= 2 and perp_r < 0.015:
+			var js1 = chain.joints[1]
+			var pos1: Vector3 = to_arm_xf * (js0.rest_local_pos + js0.rest_local_rot * js1.rest_local_pos)
+			var perp_r1: float = (pos1 - axis * pos1.dot(axis)).length()
+			perp_r = maxf(perp_r, perp_r1)
 		if perp_r > max_r:
 			max_r = perp_r
 	return clampf((max_r - 0.035) * 0.65, 0.0, 0.035)
@@ -708,35 +987,70 @@ static func _push_out_sphere(p: Vector3, d_vec: Vector3, dist_sq: float, r_safe:
 	return p + u * step_t
 
 
+## 前方限定ガード (腰・前スカート前面) で体側・後方にある判定点を除外し StandIdle の腕開きを防ぐ。
+static func _should_skip_front_only(p: Vector3, c: Vector3, obs: Dictionary, torso_fwd: Vector3, torso_left: Vector3) -> bool:
+	if not bool(obs.get("front_only", false)):
+		return false
+	var front_ref: Vector3 = obs.get("front_ref", c)
+	if (p - front_ref).dot(torso_fwd) <= 0.01:
+		return true
+	var d_vec: Vector3 = p - c
+	if d_vec.dot(torso_fwd) <= 0.0:
+		var lat_max: float = float(obs.get("front_lat_max", float(obs["r"]) * 0.70))
+		if absf(d_vec.dot(torso_left)) > lat_max:
+			return true
+	return false
+
+
+## 前方限定ガードに侵入した点を +torso_fwd 主体で滑らかに手前へ押し出す方向を返す。
+static func _front_only_push_dir(d_vec: Vector3, dist: float, obs_r: float, torso_fwd: Vector3) -> Vector3:
+	var push_dir: Vector3 = (d_vec / dist) if dist > 1e-5 else torso_fwd
+	var d_fwd: float = d_vec.dot(torso_fwd)
+	if d_fwd <= 0.0:
+		var tangent: Vector3 = d_vec - torso_fwd * d_fwd
+		push_dir = (tangent + torso_fwd * maxf(obs_r * 0.45, 0.03)).normalized()
+	push_dir = push_dir.lerp(torso_fwd, 0.70).normalized()
+	var fwd_dot: float = push_dir.dot(torso_fwd)
+	if fwd_dot < 0.88:
+		push_dir = (push_dir + torso_fwd * (0.88 - fwd_dot)).normalized()
+	return push_dir
+
+
 static func _resolve_obstacles(pt: Vector3, pad: float, obstacles: Array, torso_fwd: Vector3, torso_left: Vector3, sign_v: float) -> Vector3:
 	var p := pt
 	for _pass in 2:
 		for obs in obstacles:
 			var c: Vector3 = obs["p0"] if obs["type"] == "sphere" else _closest_pt_seg(p, obs["p0"], obs["p1"])
+			if _should_skip_front_only(p, c, obs, torso_fwd, torso_left):
+				continue
 			var r_safe: float = float(obs["r"]) + pad
 			var d_vec := p - c
 			var dist_sq := d_vec.length_squared()
 			if dist_sq < r_safe * r_safe:
 				var dist := sqrt(dist_sq)
-				var push_dir := (d_vec / dist) if dist > 1e-5 else torso_fwd
-				var fwd_dot := push_dir.dot(torso_fwd)
-				var front_w := clampf((fwd_dot - 0.35) / 0.45, 0.0, 1.0)
-				if obs["kind"] == "torso":
-					var d_fwd: float = d_vec.dot(torso_fwd)
-					var front_t: float = clampf((d_fwd + 0.02) / 0.03, 0.0, 1.0)
-					if front_t > 0.0:
-						push_dir = push_dir.lerp(torso_fwd, 0.65 * front_t)
-						if fwd_dot < 0.85:
-							push_dir += torso_fwd * ((0.85 - fwd_dot) * front_t)
-					if front_t < 1.0:
-						var side_w: float = 1.0 - front_t
-						if fwd_dot < 0.35:
-							push_dir += torso_fwd * ((0.45 - fwd_dot) * side_w)
-						push_dir += torso_left * (sign_v * 0.25 * (1.0 - front_w) * side_w)
+				var push_dir: Vector3
+				if bool(obs.get("front_only", false)):
+					push_dir = _front_only_push_dir(d_vec, dist, float(obs["r"]), torso_fwd)
 				else:
-					if fwd_dot < 0.20:
-						push_dir += torso_fwd * (0.30 - fwd_dot)
-					push_dir += torso_left * (sign_v * 0.30 * (1.0 - front_w))
+					push_dir = (d_vec / dist) if dist > 1e-5 else torso_fwd
+					var fwd_dot := push_dir.dot(torso_fwd)
+					var front_w := clampf((fwd_dot - 0.35) / 0.45, 0.0, 1.0)
+					if obs["kind"] == "torso":
+						var d_fwd: float = d_vec.dot(torso_fwd)
+						var front_t: float = clampf((d_fwd + 0.02) / 0.03, 0.0, 1.0)
+						if front_t > 0.0:
+							push_dir = push_dir.lerp(torso_fwd, 0.65 * front_t)
+							if fwd_dot < 0.85:
+								push_dir += torso_fwd * ((0.85 - fwd_dot) * front_t)
+						if front_t < 1.0:
+							var side_w: float = 1.0 - front_t
+							if fwd_dot < 0.35:
+								push_dir += torso_fwd * ((0.45 - fwd_dot) * side_w)
+							push_dir += torso_left * (sign_v * 0.25 * (1.0 - front_w) * side_w)
+					else:
+						if fwd_dot < 0.20:
+							push_dir += torso_fwd * (0.30 - fwd_dot)
+						push_dir += torso_left * (sign_v * 0.30 * (1.0 - front_w))
 				p = _push_out_sphere(p, d_vec, dist_sq, r_safe, push_dir)
 	return p - pt
 
@@ -747,24 +1061,30 @@ static func _resolve_upper_arm_obstacles(pt: Vector3, pad: float, torso_obstacle
 	for _pass in 2:
 		for obs in torso_obstacles:
 			var c: Vector3 = obs["p0"] if obs["type"] == "sphere" else _closest_pt_seg(p, obs["p0"], obs["p1"])
+			if _should_skip_front_only(p, c, obs, torso_fwd, torso_left):
+				continue
 			var r_safe: float = float(obs["r"]) + pad
 			var d_vec: Vector3 = p - c
 			var dist_sq: float = d_vec.length_squared()
 			if dist_sq < r_safe * r_safe:
 				var dist: float = sqrt(dist_sq)
-				var push_dir: Vector3 = (d_vec / dist) if dist > 1e-5 else out_lat
-				var d_fwd: float = d_vec.dot(torso_fwd)
-				var front_t: float = clampf((d_fwd + 0.02) / 0.03, 0.0, 1.0)
-				if front_t > 0.0:
-					var fwd_dot: float = push_dir.dot(torso_fwd)
-					push_dir = push_dir.lerp(torso_fwd, 0.65 * front_t)
-					if fwd_dot < 0.85:
-						push_dir += torso_fwd * ((0.85 - fwd_dot) * front_t)
-				if front_t < 1.0:
-					var side_w: float = 1.0 - front_t
-					var lat_dot: float = push_dir.dot(out_lat)
-					if lat_dot < 0.30:
-						push_dir += out_lat * ((0.40 - lat_dot) * side_w)
+				var push_dir: Vector3
+				if bool(obs.get("front_only", false)):
+					push_dir = _front_only_push_dir(d_vec, dist, float(obs["r"]), torso_fwd)
+				else:
+					push_dir = (d_vec / dist) if dist > 1e-5 else out_lat
+					var d_fwd: float = d_vec.dot(torso_fwd)
+					var front_t: float = clampf((d_fwd + 0.02) / 0.03, 0.0, 1.0)
+					if front_t > 0.0:
+						var fwd_dot: float = push_dir.dot(torso_fwd)
+						push_dir = push_dir.lerp(torso_fwd, 0.65 * front_t)
+						if fwd_dot < 0.85:
+							push_dir += torso_fwd * ((0.85 - fwd_dot) * front_t)
+					if front_t < 1.0:
+						var side_w: float = 1.0 - front_t
+						var lat_dot: float = push_dir.dot(out_lat)
+						if lat_dot < 0.30:
+							push_dir += out_lat * ((0.40 - lat_dot) * side_w)
 				p = _push_out_sphere(p, d_vec, dist_sq, r_safe, push_dir)
 	return p - pt
 

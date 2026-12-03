@@ -210,6 +210,7 @@ func step(dt: float) -> void:
 		spring_bone.update(dt)
 		if arm_avoidance != null:
 			arm_avoidance.apply_soft_bust_yield(self, humanoid, spring_bone, composed_bones, dt)
+			arm_avoidance.apply_soft_sleeve_yield(self, humanoid, spring_bone, composed_bones, dt)
 
 
 func get_model_info() -> Dictionary:
