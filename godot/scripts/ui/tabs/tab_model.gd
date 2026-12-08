@@ -19,8 +19,12 @@ var _sl_rot_y: HSlider
 var _sl_scale: HSlider
 
 var _chk_sb_en: CheckBox
+var _opt_sb_preset: OptionButton
 var _sl_sb_grav: HSlider
 var _sl_sb_stiff: HSlider
+var _sl_sb_drag: HSlider
+var _sl_sb_turb: HSlider
+var _chk_sb_floor: CheckBox
 var _sl_wind_x: HSlider
 var _sl_wind_y: HSlider
 var _sl_wind_z: HSlider
@@ -126,14 +130,35 @@ func build(win, vb: VBoxContainer) -> void:
 				"enabled": _chk_sb_en.button_pressed,
 				"gravity_scale": _sl_sb_grav.value,
 				"stiffness_scale": _sl_sb_stiff.value,
+				"drag_scale": _sl_sb_drag.value,
+				"wind_turbulence": _sl_sb_turb.value,
+				"floor_collision": _chk_sb_floor.button_pressed,
 				"wind": [_sl_wind_x.value, _sl_wind_y.value, _sl_wind_z.value],
 			})
 	_chk_sb_en = UiWidgets.check(c_sb["body"], "SpringBone 有効", true, func(_on: bool): apply_sb.call(), is_sync)
+	_opt_sb_preset = UiWidgets.option_row(
+		c_sb["body"],
+		"質感プリセット",
+		[
+			["default", "標準 (モデル設定)"],
+			["silky", "さらさら・自然"],
+			["heavy", "しっとり・重め"],
+			["fluffy", "ふわふわ・軽め"],
+			["custom", "カスタム"],
+		],
+		func(meta_v: Variant):
+			if _win.controller != null and str(meta_v) != "custom":
+				_win.controller.set_spring_bone_params({"preset": str(meta_v)}),
+		is_sync
+	)
 	_sl_sb_grav = UiWidgets.slider(c_sb["body"], "重力の倍率", 0.0, 3.0, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
 	_sl_sb_stiff = UiWidgets.slider(c_sb["body"], "硬さ・張り具合", 0.0, 3.0, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
+	_sl_sb_drag = UiWidgets.slider(c_sb["body"], "空気抵抗・収まり", 0.2, 2.5, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
+	_chk_sb_floor = UiWidgets.check(c_sb["body"], "床との当たり判定", true, func(_on: bool): apply_sb.call(), is_sync)
 	_sl_wind_x = UiWidgets.slider(c_sb["body"], "風 X (横 m/s)", -5.0, 5.0, 0.1, 0.0, func(_v: float): apply_sb.call(), is_sync)
 	_sl_wind_y = UiWidgets.slider(c_sb["body"], "風 Y (上下 m/s)", -5.0, 5.0, 0.1, 0.0, func(_v: float): apply_sb.call(), is_sync)
 	_sl_wind_z = UiWidgets.slider(c_sb["body"], "風 Z (前後 m/s)", -5.0, 5.0, 0.1, 0.0, func(_v: float): apply_sb.call(), is_sync)
+	_sl_sb_turb = UiWidgets.slider(c_sb["body"], "風のゆらぎ", 0.0, 1.0, 0.05, 0.35, func(_v: float): apply_sb.call(), is_sync)
 
 	var b_calm := Button.new()
 	b_calm.text = "風を止める"
@@ -206,8 +231,12 @@ func sync(st: Dictionary) -> void:
 
 	var sb: Dictionary = st.get("spring_bone", {})
 	_chk_sb_en.button_pressed = bool(sb.get("enabled", true))
+	UiWidgets.select_option_by_meta(_opt_sb_preset, str(sb.get("preset", "default")))
 	_sl_sb_grav.value = float(sb.get("gravity_scale", 1.0))
 	_sl_sb_stiff.value = float(sb.get("stiffness_scale", 1.0))
+	_sl_sb_drag.value = float(sb.get("drag_scale", 1.0))
+	_sl_sb_turb.value = float(sb.get("wind_turbulence", 0.35))
+	_chk_sb_floor.button_pressed = bool(sb.get("floor_collision", true))
 	var w: Array = sb.get("wind", [0.0, 0.0, 0.0])
 	if w.size() >= 3:
 		_sl_wind_x.value = float(w[0])

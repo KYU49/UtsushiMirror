@@ -180,7 +180,6 @@ static func migrate_vrm0_to_vrm1(gltf_json: Dictionary) -> Dictionary:
 	var sa0: Dictionary = vrm0.get("secondaryAnimation", {})
 	var cols1: Array = []
 	var cgroups1: Array = []
-	var cg_node_to_idx: Dictionary = {}
 	for cg in sa0.get("colliderGroups", []):
 		var cnode := int(cg.get("node", -1))
 		var group_indices: Array = []
@@ -197,48 +196,49 @@ static func migrate_vrm0_to_vrm1(gltf_json: Dictionary) -> Dictionary:
 				},
 			})
 			group_indices.append(c_idx)
-		var g_idx := cgroups1.size()
 		cgroups1.append({"colliders": group_indices})
-		cg_node_to_idx[cnode] = g_idx
 
 	var springs1: Array = []
 	for bg in sa0.get("boneGroups", []):
 		var stiff := float(bg.get("stiffiness", 1.0))
 		var gpow := float(bg.get("gravityPower", 0.0))
 		var gdir: Dictionary = bg.get("gravityDir", {"x": 0.0, "y": -1.0, "z": 0.0})
-		var gdir_arr := [float(gdir.get("x", 0.0)), float(gdir.get("y", -1.0)), float(gdir.get("z", 0.0))]
+		# VRM 0.x (-Z forward) is rotated 180 deg around Y when loaded, so flip X and Z for non-vertical gravityDir
+		var gdir_arr := [-float(gdir.get("x", 0.0)), float(gdir.get("y", -1.0)), -float(gdir.get("z", 0.0))]
 		var drag := float(bg.get("dragForce", 0.4))
 		var hit_r := float(bg.get("hitRadius", 0.02))
 		var center_node := int(bg.get("center", -1))
 		var cg_refs: Array = []
-		for cg_n in bg.get("colliderGroups", []):
-			var g_idx: int = int(cg_node_to_idx.get(int(cg_n), -1))
-			if g_idx >= 0:
+		for cg_i in bg.get("colliderGroups", []):
+			var g_idx: int = int(cg_i)
+			if g_idx >= 0 and g_idx < cgroups1.size() and not cg_refs.has(g_idx):
 				cg_refs.append(g_idx)
 
 		for root_bone in bg.get("bones", []):
-			var chain_nodes: Array = []
-			_collect_chain(int(root_bone), jnodes, chain_nodes)
-			if chain_nodes.size() < 2:
-				continue
-			var joints: Array = []
-			for bn in chain_nodes:
-				joints.append({
-					"node": bn,
-					"hitRadius": hit_r,
-					"stiffness": stiff,
-					"gravityPower": gpow,
-					"gravityDir": gdir_arr,
-					"dragForce": drag,
-				})
-			var sp := {
-				"name": str(bg.get("comment", "spring")),
-				"joints": joints,
-				"colliderGroups": cg_refs,
-			}
-			if center_node >= 0:
-				sp["center"] = center_node
-			springs1.append(sp)
+			var chains: Array = _collect_chains(int(root_bone), jnodes, [])
+			for chain_nodes in chains:
+				if chain_nodes.is_empty():
+					continue
+				var joints: Array = []
+				for bn in chain_nodes:
+					joints.append({
+						"node": bn,
+						"hitRadius": hit_r,
+						"stiffness": stiff,
+						"gravityPower": gpow,
+						"gravityDir": gdir_arr,
+						"dragForce": drag,
+					})
+				if joints.size() == 1:
+					joints[0]["virtualTailLength"] = 0.07
+				var sp := {
+					"name": str(bg.get("comment", "spring")),
+					"joints": joints,
+					"colliderGroups": cg_refs,
+				}
+				if center_node >= 0:
+					sp["center"] = center_node
+				springs1.append(sp)
 
 	if not springs1.is_empty():
 		exts["VRMC_springBone"] = {
@@ -292,13 +292,28 @@ static func migrate_vrm0_to_vrm1(gltf_json: Dictionary) -> Dictionary:
 	return out
 
 
-static func _collect_chain(node_idx: int, jnodes: Array, out_chain: Array) -> void:
+static func _collect_chains(node_idx: int, jnodes: Array, prefix: Array) -> Array:
 	if node_idx < 0 or node_idx >= jnodes.size():
-		return
-	out_chain.append(node_idx)
+		return [prefix] if not prefix.is_empty() else []
 	var ch: Array = jnodes[node_idx].get("children", [])
-	if not ch.is_empty():
-		_collect_chain(int(ch[0]), jnodes, out_chain)
+	if ch.is_empty():
+		var chain := prefix.duplicate()
+		chain.append(node_idx)
+		return [chain]
+	if ch.size() == 1:
+		var next_prefix := prefix.duplicate()
+		next_prefix.append(node_idx)
+		return _collect_chains(int(ch[0]), jnodes, next_prefix)
+
+	# Branching node: finalize current prefix+node as one chain (if non-empty) and spawn each child branch
+	var out: Array = []
+	if not prefix.is_empty():
+		var stem := prefix.duplicate()
+		stem.append(node_idx)
+		out.append(stem)
+	for child_v in ch:
+		out.append_array(_collect_chains(int(child_v), jnodes, []))
+	return out
 
 
 static func _map_vrm0_curve(raw: Dictionary) -> Dictionary:

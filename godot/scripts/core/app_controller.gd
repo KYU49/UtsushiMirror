@@ -98,9 +98,20 @@ var _manual_expr_overrides: Dictionary = {} # ename -> true (UI/hotkey で固定
 const VMC_AUTO_EMOTION_KEYS := {"happy": true, "angry": true, "surprised": true, "sad": true, "relaxed": true}
 var post_effects = PostEffectsScript.new()
 var _last_vmc_msec: int = 0
+const SPRING_PRESETS := {
+	"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "wind_turbulence": 0.35},
+	"silky": {"gravity_scale": 1.05, "stiffness_scale": 0.85, "drag_scale": 0.78, "wind_turbulence": 0.45},
+	"heavy": {"gravity_scale": 1.35, "stiffness_scale": 0.90, "drag_scale": 1.30, "wind_turbulence": 0.25},
+	"fluffy": {"gravity_scale": 0.70, "stiffness_scale": 0.65, "drag_scale": 0.62, "wind_turbulence": 0.55},
+}
+
 var _spring_enabled: bool = true
 var _spring_gravity_scale: float = 1.0
 var _spring_stiffness_scale: float = 1.0
+var _spring_drag_scale: float = 1.0
+var _spring_wind_turbulence: float = 0.35
+var _spring_floor_collision: bool = true
+var _spring_preset: String = "default"
 var _spring_wind: Vector3 = Vector3.ZERO
 var _direct_bone_euler_deg: Dictionary = {}
 var _cfg_settings_visible: bool = true
@@ -2280,21 +2291,60 @@ func _apply_spring_bone_to_vrm() -> void:
 		current_vrm.spring_bone.enabled = _spring_enabled
 		current_vrm.spring_bone.gravity_scale = _spring_gravity_scale
 		current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
+		current_vrm.spring_bone.drag_scale = _spring_drag_scale
+		current_vrm.spring_bone.wind_turbulence = _spring_wind_turbulence
+		current_vrm.spring_bone.floor_collision_enabled = _spring_floor_collision
 		current_vrm.spring_bone.external_wind = _spring_wind
 
 
+func _detect_spring_preset() -> String:
+	for pname in SPRING_PRESETS.keys():
+		var p: Dictionary = SPRING_PRESETS[pname]
+		if (
+			absf(_spring_gravity_scale - float(p["gravity_scale"])) < 0.01
+			and absf(_spring_stiffness_scale - float(p["stiffness_scale"])) < 0.01
+			and absf(_spring_drag_scale - float(p["drag_scale"])) < 0.01
+			and absf(_spring_wind_turbulence - float(p["wind_turbulence"])) < 0.01
+		):
+			return str(pname)
+	return "custom"
+
+
 func set_spring_bone_params(params: Dictionary) -> void:
+	var preset_applied := false
+	if params.has("preset") and params["preset"] != null:
+		var pname := str(params["preset"])
+		if SPRING_PRESETS.has(pname):
+			var p: Dictionary = SPRING_PRESETS[pname]
+			_spring_gravity_scale = float(p["gravity_scale"])
+			_spring_stiffness_scale = float(p["stiffness_scale"])
+			_spring_drag_scale = float(p["drag_scale"])
+			_spring_wind_turbulence = float(p["wind_turbulence"])
+			_spring_preset = pname
+			preset_applied = true
 	if params.has("enabled") and params["enabled"] != null:
 		_spring_enabled = bool(params["enabled"])
 	if params.has("gravity_scale") and params["gravity_scale"] != null:
 		_spring_gravity_scale = clampf(float(params["gravity_scale"]), 0.0, 3.0)
+		preset_applied = false
 	if params.has("stiffness_scale") and params["stiffness_scale"] != null:
 		_spring_stiffness_scale = clampf(float(params["stiffness_scale"]), 0.0, 3.0)
+		preset_applied = false
+	if params.has("drag_scale") and params["drag_scale"] != null:
+		_spring_drag_scale = clampf(float(params["drag_scale"]), 0.2, 2.5)
+		preset_applied = false
+	if params.has("wind_turbulence") and params["wind_turbulence"] != null:
+		_spring_wind_turbulence = clampf(float(params["wind_turbulence"]), 0.0, 1.0)
+		preset_applied = false
+	if params.has("floor_collision") and params["floor_collision"] != null:
+		_spring_floor_collision = bool(params["floor_collision"])
 	if params.has("wind") and typeof(params["wind"]) == TYPE_ARRAY and params["wind"].size() >= 3:
 		var w: Array = params["wind"]
 		_spring_wind = Vector3(float(w[0]), float(w[1]), float(w[2]))
 		if lighting_rig != null:
 			lighting_rig.wind = _spring_wind
+	if not preset_applied:
+		_spring_preset = _detect_spring_preset()
 	_apply_spring_bone_to_vrm()
 	_emit_state_changed()
 
@@ -2302,8 +2352,12 @@ func set_spring_bone_params(params: Dictionary) -> void:
 func get_spring_bone_params_dict() -> Dictionary:
 	return {
 		"enabled": _spring_enabled,
+		"preset": _spring_preset,
 		"gravity_scale": _spring_gravity_scale,
 		"stiffness_scale": _spring_stiffness_scale,
+		"drag_scale": _spring_drag_scale,
+		"wind_turbulence": _spring_wind_turbulence,
+		"floor_collision": _spring_floor_collision,
 		"wind": [_spring_wind.x, _spring_wind.y, _spring_wind.z],
 	}
 
@@ -2562,7 +2616,7 @@ func reset_all_settings() -> void:
 	lighting_rig.reset_to_defaults()
 	post_effects.apply_preset("none")
 	post_effects.reset_shade()
-	set_spring_bone_params({"enabled": true, "gravity_scale": 1.0, "stiffness_scale": 1.0, "wind": [0.0, 0.0, 0.0]})
+	set_spring_bone_params({"enabled": true, "preset": "default", "floor_collision": true, "wind": [0.0, 0.0, 0.0]})
 	if current_vrm != null:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
 	else:

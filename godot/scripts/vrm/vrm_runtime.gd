@@ -203,6 +203,7 @@ func step(dt: float) -> void:
 
 	# 5. SpringBone
 	if spring_bone != null:
+		spring_bone.floor_y = global_position.y
 		if hand_spring_collide_enabled and arm_avoidance != null and not vmc_bone_overrides.is_empty():
 			spring_bone.extra_colliders = arm_avoidance.build_hand_spring_colliders(humanoid)
 		else:

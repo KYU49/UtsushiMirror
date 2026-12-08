@@ -1,0 +1,324 @@
+extends SceneTree
+
+## SpringBone 物理ソルバーのリアルさ・時間ステップ不変性・補間・接触・床判定・スケール・風乱流の自動テスト。
+
+const VrmLoaderScript := preload("res://scripts/vrm/vrm_loader.gd")
+const VrmSpringBoneScript := preload("res://scripts/vrm/vrm_springbone.gd")
+
+var _ran := false
+
+
+func _process(_delta: float) -> bool:
+	if _ran:
+		return false
+	_ran = true
+	var ok := _run_tests()
+	print("TEST_SPRINGBONE_PHYSICS_RESULT=", "PASS" if ok else "FAIL")
+	quit(0 if ok else 1)
+	return true
+
+
+func _check(name: String, cond: bool) -> bool:
+	print(("PASS " if cond else "FAIL ") + name)
+	return cond
+
+
+func _make_chain_rig(
+	root_parent: Node3D,
+	chain_len: int = 2,
+	seg_len: float = 0.15,
+	stiffness: float = 0.8,
+	drag_force: float = 0.35,
+	gravity_power: float = 0.4,
+	hit_radius: float = 0.02,
+	extra_collider_defs: Array = [],
+	chain_name: String = "HairChain"
+) -> Dictionary:
+	var skel := Skeleton3D.new()
+	root_parent.add_child(skel)
+
+	var root_idx := skel.add_bone("root")
+	skel.set_bone_rest(root_idx, Transform3D(Basis.IDENTITY, Vector3(0.0, 1.4, 0.0)))
+
+	var node_map: Dictionary = {
+		0: {"type": "bone", "skeleton": skel, "bone_idx": root_idx},
+	}
+	var jnodes: Array = [
+		{"name": "root", "children": [1]},
+	]
+	var joints_json: Array = []
+
+	var parent_bone := root_idx
+	for i in range(chain_len + 1):
+		var b_name := "j%d" % i
+		var b_idx := skel.add_bone(b_name)
+		skel.set_bone_parent(b_idx, parent_bone)
+		var origin := Vector3(0.0, 0.0, 0.0) if i == 0 else Vector3(0.0, -seg_len, 0.0)
+		skel.set_bone_rest(b_idx, Transform3D(Basis.IDENTITY, origin))
+		var g_idx := i + 1
+		node_map[g_idx] = {"type": "bone", "skeleton": skel, "bone_idx": b_idx}
+		jnodes.append({"name": b_name, "children": [g_idx + 1] if i < chain_len else []})
+		joints_json.append({
+			"node": g_idx,
+			"hitRadius": hit_radius,
+			"stiffness": stiffness,
+			"gravityPower": gravity_power,
+			"gravityDir": [0.0, -1.0, 0.0],
+			"dragForce": drag_force,
+		})
+		parent_bone = b_idx
+
+	skel.reset_bone_poses()
+
+	var cols_json: Array = []
+	var cg_indices: Array = []
+	for ci in range(extra_collider_defs.size()):
+		cols_json.append(extra_collider_defs[ci])
+		cg_indices.append(ci)
+
+	var cgroups_json: Array = []
+	var sp_cgroups: Array = []
+	if not cg_indices.is_empty():
+		cgroups_json.append({"colliders": cg_indices})
+		sp_cgroups.append(0)
+
+	var gltf_json := {
+		"nodes": jnodes,
+		"extensions": {
+			"VRMC_springBone": {
+				"specVersion": "1.0",
+				"colliders": cols_json,
+				"colliderGroups": cgroups_json,
+				"springs": [
+					{
+						"name": chain_name,
+						"joints": joints_json,
+						"colliderGroups": sp_cgroups,
+					}
+				],
+			}
+		},
+	}
+
+	var sb := VrmSpringBoneScript.new()
+	sb.setup(gltf_json, node_map)
+	return {"skel": skel, "sb": sb, "root_idx": root_idx}
+
+
+func _run_tests() -> bool:
+	var ok := true
+	var root_node := Node3D.new()
+	get_root().add_child(root_node)
+
+	# 1) Time-step invariance across 30 / 60 / 120 / 144 fps (all simulated for exact 0.50s)
+	var tail_by_fps: Dictionary = {}
+	for cfg in [[30, 15], [60, 30], [120, 60], [144, 72]]:
+		var fps: int = cfg[0]
+		var steps: int = cfg[1]
+		var dt := 1.0 / float(fps)
+		var rig := _make_chain_rig(root_node, 2, 0.15, 0.8, 0.35, 0.4, 0.02)
+		var skel: Skeleton3D = rig["skel"]
+		var sb = rig["sb"]
+		sb.floor_collision_enabled = false
+		sb.external_wind = Vector3(1.5, 0.0, 0.0)
+		sb.wind_turbulence = 0.0
+		for _s in range(steps):
+			sb.update(dt)
+		var tail_tip: Vector3 = sb.springs[0].joints[1].current_tail
+		tail_by_fps[fps] = tail_tip
+		skel.free()
+
+	var ref_tail: Vector3 = tail_by_fps[60]
+	var max_fps_diff := 0.0
+	for fps in [30, 120, 144]:
+		max_fps_diff = maxf(max_fps_diff, ref_tail.distance_to(tail_by_fps[fps]))
+	ok = _check("30/60/120/144fps の時間ステップ不変性 (max_diff=%.5f)" % max_fps_diff, max_fps_diff < 0.015) and ok
+
+	# 2) Parent swing + sudden stop: smooth follow and clean decay without NaN/divergence
+	var rig_swing := _make_chain_rig(root_node, 2, 0.14, 0.9, 0.35, 0.3, 0.02)
+	var skel_sw: Skeleton3D = rig_swing["skel"]
+	var sb_sw = rig_swing["sb"]
+	sb_sw.floor_collision_enabled = false
+	var r_idx: int = rig_swing["root_idx"]
+	var max_step_jump := 0.0
+	var prev_tip := Vector3.ZERO
+	var all_finite := true
+	var tip_at_stop := Vector3.ZERO
+	for f in range(20):
+		var ang := sin(float(f) * 0.25) * 0.6
+		skel_sw.set_bone_pose_rotation(r_idx, Quaternion(Vector3.FORWARD, ang))
+		sb_sw.update(1.0 / 60.0)
+		var tip: Vector3 = sb_sw.springs[0].joints[1].current_tail
+		if not tip.is_finite():
+			all_finite = false
+		if f > 0:
+			max_step_jump = maxf(max_step_jump, tip.distance_to(prev_tip))
+		prev_tip = tip
+		tip_at_stop = tip
+	skel_sw.set_bone_pose_rotation(r_idx, Quaternion.IDENTITY)
+	for _f in range(90):
+		sb_sw.update(1.0 / 60.0)
+		var tip_d: Vector3 = sb_sw.springs[0].joints[1].current_tail
+		if not tip_d.is_finite():
+			all_finite = false
+	var tip_settled: Vector3 = sb_sw.springs[0].joints[1].current_tail
+	ok = _check("親ボーンの連続回転・急停止で発散せず滑らかに減衰 (max_jump=%.4f, settle=%.4f)" % [max_step_jump, tip_settled.distance_to(tip_at_stop)], all_finite and max_step_jump < 0.08 and tip_settled.distance_to(tip_at_stop) > 0.01) and ok
+	skel_sw.free()
+
+	# 3) Root teleport / warp spike clamp
+	var rig_warp := _make_chain_rig(root_node, 2, 0.15, 1.0, 0.35, 0.3, 0.02)
+	var skel_wp: Skeleton3D = rig_warp["skel"]
+	var sb_wp = rig_warp["sb"]
+	sb_wp.floor_collision_enabled = false
+	sb_wp.update(1.0 / 60.0)
+	skel_wp.position = Vector3(2.5, 0.0, 0.0)
+	sb_wp.update(1.0 / 60.0)
+	var j0_wp: VrmSpringBone.JointState = sb_wp.springs[0].joints[0]
+	var head_wp: Vector3 = sb_wp._get_parent_world_transform(j0_wp) * j0_wp.rest_local_pos
+	var len_wp: float = head_wp.distance_to(j0_wp.current_tail)
+	ok = _check("ルート急ワープ後もボーン長と速度が破綻しない (len=%.4f, vel=%.3f)" % [len_wp, j0_wp.vel_center.length()], j0_wp.current_tail.is_finite() and absf(len_wp - 0.15) < 0.002 and j0_wp.vel_center.length() < 10.0) and ok
+	skel_wp.free()
+
+	# 4) Multi-collider valley convergence & surface slide (no excessive bounce)
+	var valley_cols := [
+		{"node": 0, "shape": {"sphere": {"offset": [-0.07, -0.15, -0.02], "radius": 0.09}}},
+		{"node": 0, "shape": {"sphere": {"offset": [0.07, -0.15, -0.02], "radius": 0.09}}},
+	]
+	var rig_val := _make_chain_rig(root_node, 1, 0.16, 0.7, 0.25, 0.8, 0.02, valley_cols)
+	var skel_val: Skeleton3D = rig_val["skel"]
+	var sb_val = rig_val["sb"]
+	sb_val.floor_collision_enabled = false
+	for _f in range(30):
+		sb_val.update(1.0 / 60.0)
+	var tail_val: Vector3 = sb_val.springs[0].joints[0].current_tail
+	var max_pen := -999.0
+	for cdef in sb_val.colliders:
+		var pen: float = (cdef.w_radius + 0.02) - tail_val.distance_to(cdef.w_p0)
+		max_pen = maxf(max_pen, pen)
+	ok = _check("複数コライダー交差部での非貫通収束 (max_pen=%.4f)" % max_pen, max_pen <= 0.002) and ok
+	skel_val.free()
+
+	# 5) Midpoint check prevents long bone from piercing mid-shaft collider
+	var mid_col := [
+		{"node": 0, "shape": {"sphere": {"offset": [0.02, -0.15, 0.0], "radius": 0.07}}},
+	]
+	var rig_mid := _make_chain_rig(root_node, 1, 0.30, 0.5, 0.4, 0.2, 0.02, mid_col)
+	var skel_mid: Skeleton3D = rig_mid["skel"]
+	var sb_mid = rig_mid["sb"]
+	sb_mid.floor_collision_enabled = false
+	for _f in range(25):
+		sb_mid.update(1.0 / 60.0)
+	var j0_mid: VrmSpringBone.JointState = sb_mid.springs[0].joints[0]
+	var head_mid: Vector3 = sb_mid._get_parent_world_transform(j0_mid) * j0_mid.rest_local_pos
+	var midpoint_w: Vector3 = head_mid.lerp(j0_mid.current_tail, 0.5)
+	var mid_dist: float = midpoint_w.distance_to(sb_mid.colliders[0].w_p0)
+	ok = _check("長いボーンの中間点貫通抑制 (mid_dist=%.4f >= 0.070)" % mid_dist, mid_dist >= 0.068) and ok
+	skel_mid.free()
+
+	# 6) Floor collider prevents hair/skirt from sinking below floor_y, while bust is excluded
+	var rig_fl := _make_chain_rig(root_node, 1, 0.25, 0.4, 0.3, 1.0, 0.02, [], "HairFloor")
+	var skel_fl: Skeleton3D = rig_fl["skel"]
+	var sb_fl = rig_fl["sb"]
+	skel_fl.set_bone_rest(rig_fl["root_idx"], Transform3D(Basis.IDENTITY, Vector3(0.0, 0.10, 0.0)))
+	skel_fl.reset_bone_poses()
+	sb_fl.reset_state()
+	sb_fl.floor_y = 0.0
+	sb_fl.floor_collision_enabled = true
+	for _f in range(30):
+		sb_fl.update(1.0 / 60.0)
+	var tail_fl: Vector3 = sb_fl.springs[0].joints[0].current_tail
+	ok = _check("床コライダーで髪・スカートが床以下に潜らない (y=%.4f >= 0.015)" % tail_fl.y, tail_fl.y >= 0.015) and ok
+	skel_fl.free()
+
+	var rig_bust := _make_chain_rig(root_node, 1, 0.25, 0.4, 0.3, 1.0, 0.02, [], "Bust")
+	var skel_bu: Skeleton3D = rig_bust["skel"]
+	var sb_bu = rig_bust["sb"]
+	skel_bu.set_bone_rest(rig_bust["root_idx"], Transform3D(Basis.IDENTITY, Vector3(0.0, 0.10, 0.0)))
+	skel_bu.reset_bone_poses()
+	sb_bu.reset_state()
+	sb_bu.floor_y = 0.0
+	sb_bu.floor_collision_enabled = true
+	for _f in range(30):
+		sb_bu.update(1.0 / 60.0)
+	var tail_bu: Vector3 = sb_bu.springs[0].joints[0].current_tail
+	ok = _check("胸ボーン (is_bust) は床コライダー対象外 (y=%.4f < 0.0)" % tail_bu.y, tail_bu.y < 0.0) and ok
+	skel_bu.free()
+
+	# 7) Model scale (0.5 and 2.0) preserves scaled bone length and collider radius
+	var rig_sc := _make_chain_rig(root_node, 1, 0.15, 0.8, 0.4, 0.3, 0.02, [
+		{"node": 0, "shape": {"sphere": {"offset": [0.05, -0.10, 0.0], "radius": 0.06}}},
+	])
+	var skel_sc: Skeleton3D = rig_sc["skel"]
+	var sb_sc = rig_sc["sb"]
+	sb_sc.floor_collision_enabled = false
+	skel_sc.scale = Vector3(2.0, 2.0, 2.0)
+	sb_sc.reset_state()
+	for _f in range(20):
+		sb_sc.update(1.0 / 60.0)
+	var j0_sc: VrmSpringBone.JointState = sb_sc.springs[0].joints[0]
+	var head_sc: Vector3 = sb_sc._get_parent_world_transform(j0_sc) * j0_sc.rest_local_pos
+	var len_sc: float = head_sc.distance_to(j0_sc.current_tail)
+	var rad_sc: float = sb_sc.colliders[0].w_radius
+	ok = _check("スケール 2.0 時にボーン長・コライダー半径が追従 (len=%.3f, rad=%.3f)" % [len_sc, rad_sc], absf(len_sc - 0.30) < 0.003 and absf(rad_sc - 0.12) < 0.002) and ok
+	skel_sc.free()
+
+	# 8) Zero wind = strictly zero force (no ambient breeze), non-zero wind = organic turbulence phase difference
+	var rig_w0 := _make_chain_rig(root_node, 1, 0.15, 1.0, 0.4, 0.0, 0.02)
+	var skel_w0: Skeleton3D = rig_w0["skel"]
+	var sb_w0 = rig_w0["sb"]
+	sb_w0.floor_collision_enabled = false
+	sb_w0.external_wind = Vector3.ZERO
+	sb_w0.wind_turbulence = 1.0
+	var tail_w0_start: Vector3 = sb_w0.springs[0].joints[0].current_tail
+	for _f in range(30):
+		sb_w0.update(1.0 / 60.0)
+	var tail_w0_end: Vector3 = sb_w0.springs[0].joints[0].current_tail
+	ok = _check("無風時は微風なしで静止を維持 (delta=%.6f)" % tail_w0_start.distance_to(tail_w0_end), tail_w0_start.distance_to(tail_w0_end) < 1e-5) and ok
+	skel_w0.free()
+
+	sb_w0.external_wind = Vector3(2.0, 0.0, 0.0)
+	sb_w0.wind_turbulence = 0.5
+	var w1: Vector3 = sb_w0._sample_wind(Vector3(0.1, 1.4, 0.0), 0.0, 0.2)
+	var w2: Vector3 = sb_w0._sample_wind(Vector3(-0.1, 1.4, 0.0), 2.5, 0.2)
+	var w3: Vector3 = sb_w0._sample_wind(Vector3(0.1, 1.4, 0.0), 0.0, 0.85)
+	ok = _check("有風時は乱流で空間・時刻の位相差が生じる", w1.distance_to(w2) > 0.05 and w1.distance_to(w3) > 0.05) and ok
+
+	# 9) Zero dt reapplies cached rotation after reset_bone_poses
+	var rig_dt0 := _make_chain_rig(root_node, 1, 0.15, 0.5, 0.3, 0.0, 0.02)
+	var skel_dt0: Skeleton3D = rig_dt0["skel"]
+	var sb_dt0 = rig_dt0["sb"]
+	sb_dt0.floor_collision_enabled = false
+	sb_dt0.external_wind = Vector3(3.0, 0.0, 0.0)
+	for _f in range(15):
+		sb_dt0.update(1.0 / 60.0)
+	var rot_before: Quaternion = skel_dt0.get_bone_pose_rotation(sb_dt0.springs[0].joints[0].node_ref["bone_idx"])
+	skel_dt0.reset_bone_poses()
+	sb_dt0.update(0.0)
+	var rot_after: Quaternion = skel_dt0.get_bone_pose_rotation(sb_dt0.springs[0].joints[0].node_ref["bone_idx"])
+	ok = _check("dt=0 フレームでも前回ポーズが保持されチラつかない", rot_before.angle_to(rot_after) < 1e-4) and ok
+	skel_dt0.free()
+
+	# 10) Real sample models stability (60 frames with motion + wind)
+	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
+		var path := ProjectSettings.globalize_path(rel)
+		var res: Dictionary = VrmLoaderScript.load_vrm(path)
+		if not _check("実モデル読込: " + rel.get_file(), bool(res.get("ok", false))):
+			ok = false
+			continue
+		var vrm = res["runtime"]
+		root_node.add_child(vrm)
+		vrm.manual_step_only = true
+		vrm.spring_bone.external_wind = Vector3(1.5, 0.0, 0.5)
+		var model_finite := true
+		for f in range(60):
+			vrm.direct_bone_overrides["head"] = Quaternion(Vector3.UP, sin(float(f) * 0.15) * 0.35)
+			vrm.step(1.0 / 60.0)
+		for sp in vrm.spring_bone.springs:
+			for js in sp.joints:
+				if not js.current_tail.is_finite() or not js.vel_center.is_finite():
+					model_finite = false
+		ok = _check("実モデル SpringBone 60f 安定性: " + rel.get_file(), model_finite and vrm.spring_bone.springs.size() > 0) and ok
+		vrm.free()
+
+	root_node.free()
+	return ok
