@@ -1,6 +1,8 @@
 class_name BackgroundManager
 extends Node
 
+const BgVideoConverterScript := preload("res://scripts/core/bg_video_converter.gd")
+
 ## Manages main window background & transparency (including OS click-through desktop mascot mode),
 ## plus independent Output SubViewport resolution & background mode for OBS/Spout2/VCam/Capture.
 ## Uses Environment BG_COLOR / BG_SKY so backgrounds always render behind 3D geometry.
@@ -19,10 +21,12 @@ var output_bg_image_rect: TextureRect
 var output_camera: Camera3D
 
 # Main background state
-var bg_mode: String = "solid" # solid | chroma_green | chroma_blue | gradient | image | transparent_window
+var bg_mode: String = "solid" # solid | chroma_green | chroma_blue | gradient | image | video | transparent_window
 var bg_color: Color = Color("#1e222b")
 var bg_gradient_bottom: Color = Color("#0f1218")
 var bg_image_path: String = ""
+var bg_video_path: String = ""
+var bg_video_end: String = "loop" # 最後まで行ったあと: loop (ループ) | hold (最後のフレームで止める) | pingpong (行って戻る)
 
 # Window state
 var win_transparent: bool = false
@@ -38,6 +42,14 @@ var out_color: Color = Color("#00ff00")
 var out_image_path: String = ""
 
 var _bridge: Node = null
+## FFmpeg の場所を返す (app_controller が渡す)。mp4 などの変換と「行って戻る」に使う
+var ffmpeg_path_fn: Callable = Callable()
+var _video_player: VideoStreamPlayer = null
+var _video_conv = BgVideoConverterScript.new()
+var _video_playing_file := ""
+var _video_playing_end := ""
+## 背景動画の状態の文 (設定画面に出す)。変換中・エラーのときだけ入る
+var video_status := ""
 var _sky_grad_shader: Shader = null
 var _sky_img_shader: Shader = null
 var _applied_click_through: bool = false
@@ -75,6 +87,8 @@ func setup(
 	if output_bg_image_rect != null:
 		output_bg_image_rect.visible = false
 
+	_video_conv.finished.connect(_on_video_converted)
+
 	RenderingServer.set_default_clear_color(Color(0.0, 0.0, 0.0, 0.0))
 	_apply_main_background()
 	_apply_output_viewport()
@@ -89,6 +103,10 @@ func apply_background(params: Dictionary) -> void:
 		bg_gradient_bottom = Color(str(params["gradient_bottom"]))
 	if params.has("image_path") and params["image_path"] != null:
 		bg_image_path = str(params["image_path"])
+	if params.has("video_path") and params["video_path"] != null:
+		bg_video_path = str(params["video_path"])
+	if params.has("video_end") and params["video_end"] != null and str(params["video_end"]) in ["loop", "hold", "pingpong"]:
+		bg_video_end = str(params["video_end"])
 
 	# ウィンドウの枠・透過は「モードを切り替えたとき」だけ変える (色だけの変更では触らない)
 	if params.has("mode") and bg_mode == "transparent_window":
@@ -169,6 +187,8 @@ func bg_to_dict() -> Dictionary:
 		"color": "#" + bg_color.to_html(false),
 		"gradient_bottom": "#" + bg_gradient_bottom.to_html(false),
 		"image_path": bg_image_path,
+		"video_path": bg_video_path,
+		"video_end": bg_video_end,
 	}
 
 
@@ -211,6 +231,7 @@ func output_to_dict() -> Dictionary:
 func _apply_main_background() -> void:
 	var root_vp := get_viewport()
 	var is_trans := win_transparent or (bg_mode == "transparent_window")
+	_update_video(bg_mode == "video" and not is_trans)
 	if root_vp != null:
 		root_vp.transparent_bg = is_trans
 
@@ -281,6 +302,12 @@ func _apply_canvas_background(env: Environment) -> void:
 			var tex := _load_image_tex(bg_image_path)
 			if tex != null:
 				main_bg_image_rect.texture = tex
+				main_bg_image_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+				main_bg_image_rect.visible = true
+		"video":
+			var vtex := _video_texture()
+			if vtex != null:
+				main_bg_image_rect.texture = vtex
 				main_bg_image_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 				main_bg_image_rect.visible = true
 	# 画像・グラデーションの下にも不透明な色を敷く (画像の透明部分・縦横比の余りが透けないように)
@@ -362,6 +389,8 @@ func _apply_output_viewport() -> void:
 		var env_copy := world_env.environment.duplicate() as Environment
 		var eff_col := bg_color if out_bg_mode == "match_main" else out_color
 		var eff_img := bg_image_path if out_bg_mode == "match_main" else out_image_path
+		if eff_mode == "video" and _video_texture() == null:
+			eff_mode = "solid"
 		_apply_env_background(env_copy, eff_mode, eff_col, bg_gradient_bottom, eff_img)
 		output_camera.environment = env_copy
 
@@ -396,8 +425,8 @@ func _apply_env_background(env: Environment, mode: String, col: Color, grad_bot:
 		"gradient":
 			env.background_mode = Environment.BG_SKY
 			env.sky = _make_gradient_sky(col, grad_bot)
-		"image":
-			var tex := _load_image_tex(img_path)
+		"image", "video":
+			var tex := _video_texture() if mode == "video" else _load_image_tex(img_path)
 			if tex != null:
 				env.background_mode = Environment.BG_SKY
 				env.sky = _make_image_sky(tex)
@@ -465,3 +494,83 @@ static func _load_image_tex(path: String) -> Texture2D:
 		_img_tex_cache.clear()
 	_img_tex_cache[path] = {"mtime": mtime, "tex": tex}
 	return tex
+
+
+# ---- 背景動画
+
+## 再生中の動画の絵 (無ければ null)
+func _video_texture() -> Texture2D:
+	if _video_player == null or _video_playing_file == "":
+		return null
+	return _video_player.get_video_texture()
+
+
+## 動画を使うときは、変換 (要れば) と再生を始める。使わないときは止める
+func _update_video(active: bool) -> void:
+	if not active or bg_video_path == "":
+		_stop_video()
+		if bg_video_path == "":
+			_video_conv.cancel()
+			video_status = ""
+		return
+	if not FileAccess.file_exists(bg_video_path):
+		_stop_video()
+		video_status = "動画ファイルが見つかりません"
+		return
+	var file := BgVideoConverterScript.ready_path(bg_video_path, bg_video_end)
+	if file == "":
+		var ff := str(ffmpeg_path_fn.call()) if ffmpeg_path_fn.is_valid() else ""
+		var started: bool = _video_conv.start(bg_video_path, bg_video_end, ff)
+		video_status = "動画を変換しています..." if started else _video_conv.error_text
+		# 変換が終わるまでは、そのまま読める .ogv ならループで流しておく
+		if BgVideoConverterScript.is_native(bg_video_path):
+			_play_video(bg_video_path, "loop")
+		else:
+			_stop_video()
+		return
+	video_status = ""
+	_play_video(file, bg_video_end)
+
+
+func _play_video(file: String, end_mode: String) -> void:
+	if _video_player == null:
+		_video_player = VideoStreamPlayer.new()
+		_video_player.name = "BgVideoPlayer"
+		_video_player.visible = false  # 絵は背景の板 (TextureRect) に貼る。プレイヤーそのものは描かない
+		_video_player.volume = 0.0
+		add_child(_video_player)
+	# ループと行って戻るはプレイヤーのループで回す (行って戻るは往復を 1 本にした動画)
+	_video_player.loop = end_mode != "hold"
+	if _video_playing_file == file and _video_playing_end == end_mode and _video_player.is_playing():
+		return
+	if _video_playing_file == file and end_mode == "hold" and _video_playing_end == "hold":
+		return  # 最後のフレームで止まっている
+	var st := VideoStreamTheora.new()
+	st.file = file
+	_video_player.stream = st
+	_video_player.play()
+	_video_playing_file = file
+	_video_playing_end = end_mode
+
+
+func _stop_video() -> void:
+	if _video_player != null and _video_player.is_playing():
+		_video_player.stop()
+	if _video_player != null:
+		_video_player.stream = null
+	_video_playing_file = ""
+	_video_playing_end = ""
+
+
+func _on_video_converted(ok: bool, src: String, end_mode: String, _out_path: String, error: String) -> void:
+	if src != bg_video_path or end_mode != bg_video_end:
+		return
+	video_status = "" if ok else error
+	_apply_main_background()
+	if out_bg_mode == "match_main":
+		_apply_output_viewport()
+	background_changed.emit()
+
+
+func _process(_delta: float) -> void:
+	_video_conv.poll()

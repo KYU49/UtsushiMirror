@@ -8,6 +8,10 @@ var _cp_bg: ColorPickerButton
 var _cp_grad: ColorPickerButton
 var _lbl_img: Label
 var _img_path := ""
+var _lbl_video: Label
+var _video_path := ""
+var _opt_video_end: OptionButton
+var _lbl_video_status: Label
 
 var _chk_trans: CheckBox
 var _chk_borderless: CheckBox
@@ -30,6 +34,7 @@ func build(win, vb: VBoxContainer) -> void:
 		["chroma_blue", "クロマキー (青 #0000ff)"],
 		["gradient", "グラデーション"],
 		["image", "背景画像"],
+		["video", "背景動画"],
 		["transparent_window", "透過ウィンドウ"],
 	], func(m: String):
 		if _win.controller != null:
@@ -86,6 +91,44 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.bg_manager.apply_background({"image_path": "", "mode": "solid"})
 	)
 	img_row.add_child(b_iclr)
+
+	var video_row := UiWidgets.labeled_row(c_bg["body"], "背景動画ファイル")
+	_lbl_video = Label.new()
+	_lbl_video.theme_type_variation = "MutedLabel"
+	_lbl_video.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_video.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_lbl_video.text = "(未設定)"
+	video_row.add_child(_lbl_video)
+	UiWidgets.path_link(_lbl_video, func(): return _video_path)
+
+	var b_video := Button.new()
+	b_video.text = "動画を選択..."
+	b_video.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.open_bg_video_dialog()
+	)
+	video_row.add_child(b_video)
+
+	var b_vclr := Button.new()
+	b_vclr.text = "クリア"
+	b_vclr.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.bg_manager.apply_background({"video_path": "", "mode": "solid"})
+	)
+	video_row.add_child(b_vclr)
+
+	_opt_video_end = UiWidgets.option_row(c_bg["body"], "動画が最後まで行ったら", [
+		["loop", "ループ"],
+		["hold", "最後のフレームで止める"],
+		["pingpong", "逆再生を繰り返す (行って戻る)"],
+	], func(m: String):
+		if _win.controller != null:
+			_win.controller.bg_manager.apply_background({"video_end": m}),
+		is_sync
+	)
+	_lbl_video_status = UiWidgets.note(c_bg["body"], "")
+	_lbl_video_status.visible = false
+	UiWidgets.note(c_bg["body"], "動画は .ogv ならそのまま、mp4 などは FFmpeg で変換してから流します (音は出しません)。「行って戻る」は FFmpeg で往復の動画を作ります。")
 	UiWidgets.note(c_bg["body"], "メインウィンドウの背景です。OBS / 録画 / スクショ用の背景は「配信・録画」タブで個別に設定できます。")
 
 	# ---- ウィンドウ状態
@@ -176,6 +219,16 @@ func sync(st: Dictionary) -> void:
 	_lbl_img.text = ip.get_file() if ip != "" else "(未設定)"
 	_img_path = ip
 	UiWidgets.refresh_path_link(_lbl_img)
+	var vp := str(bg.get("video_path", ""))
+	_lbl_video.text = vp.get_file() if vp != "" else "(未設定)"
+	_video_path = vp
+	UiWidgets.refresh_path_link(_lbl_video)
+	UiWidgets.select_option_by_meta(_opt_video_end, str(bg.get("video_end", "loop")))
+	var vstat := ""
+	if _win.controller != null and str(bg.get("mode", "")) == "video":
+		vstat = str(_win.controller.bg_manager.video_status)
+	_lbl_video_status.text = vstat
+	_lbl_video_status.visible = vstat != ""
 
 	var w: Dictionary = st.get("window", {})
 	_chk_trans.button_pressed = bool(w.get("transparent", false))

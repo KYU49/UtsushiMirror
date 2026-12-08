@@ -130,6 +130,7 @@ var _ctx_bg_menu: PopupMenu = null
 var _main_dialog_vrm: FileDialog = null
 var _main_dialog_vrma: FileDialog = null
 var _main_dialog_bg_img: FileDialog = null
+var _main_dialog_bg_video: FileDialog = null
 
 const VMC_EXPR_ALIASES := {
 	"Joy": "happy",
@@ -238,6 +239,7 @@ func _ready() -> void:
 	hotkey_manager.setup(bridge)
 	capture_manager.setup(bridge, output_viewport, bg_manager, camera_rig, lighting_rig)
 	ffmpeg.setup(bridge)
+	bg_manager.ffmpeg_path_fn = func() -> String: return str(ffmpeg.refresh().get("path", ""))
 	updater.name = "UpdateChecker"
 	add_child(updater)
 	updater.setup(bridge)
@@ -1815,6 +1817,15 @@ func _build_main_file_dialogs() -> void:
 	_main_dialog_bg_img.file_selected.connect(func(p: String): bg_manager.apply_background({"mode": "image", "image_path": p}))
 	add_child(_main_dialog_bg_img)
 
+	_main_dialog_bg_video = FileDialog.new()
+	_main_dialog_bg_video.use_native_dialog = true  # Windows 標準のファイル選択画面
+	_main_dialog_bg_video.theme = th
+	_main_dialog_bg_video.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_main_dialog_bg_video.access = FileDialog.ACCESS_FILESYSTEM
+	_main_dialog_bg_video.filters = PackedStringArray(["*.mp4,*.webm,*.mov,*.mkv,*.avi,*.m4v,*.wmv,*.ogv ; 動画", "*.ogv ; Ogg Theora (変換なしで使えます)"])
+	_main_dialog_bg_video.file_selected.connect(func(p: String): bg_manager.apply_background({"mode": "video", "video_path": p}))
+	add_child(_main_dialog_bg_video)
+
 
 func open_vrm_file_dialog() -> void:
 	if _main_dialog_vrm != null:
@@ -1833,6 +1844,11 @@ func open_vrma_file_dialog() -> void:
 func open_bg_image_dialog() -> void:
 	if _main_dialog_bg_img != null:
 		_main_dialog_bg_img.popup_centered(Vector2i(760, 520))
+
+
+func open_bg_video_dialog() -> void:
+	if _main_dialog_bg_video != null:
+		_main_dialog_bg_video.popup_centered(Vector2i(760, 520))
 
 
 func _build_main_overlay() -> void:
