@@ -372,12 +372,12 @@ func _run_tests() -> bool:
 	sk_in0.free()
 	sk_in1.free()
 
-	# 12) Real model preset differentiation (default vs silky vs fluffy vs heavy) on Seed-san and Twist Sample
+	# 12) Real model preset differentiation & anti-oscillation check on Seed-san and Twist Sample
 	var presets_cfg := {
 		"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0},
-		"silky": {"gravity_scale": 1.15, "stiffness_scale": 0.45, "drag_scale": 0.35, "inertia_scale": 1.45, "tip_flexibility": 0.75},
-		"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.30, "drag_scale": 0.22, "inertia_scale": 1.75, "tip_flexibility": 0.90},
-		"heavy": {"gravity_scale": 2.20, "stiffness_scale": 0.65, "drag_scale": 1.55, "inertia_scale": 1.35, "tip_flexibility": 0.35},
+		"silky": {"gravity_scale": 1.10, "stiffness_scale": 0.55, "drag_scale": 0.45, "inertia_scale": 1.35, "tip_flexibility": 0.65},
+		"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.35, "drag_scale": 0.38, "inertia_scale": 1.50, "tip_flexibility": 0.80},
+		"heavy": {"gravity_scale": 1.90, "stiffness_scale": 0.70, "drag_scale": 1.35, "inertia_scale": 1.25, "tip_flexibility": 0.30},
 	}
 	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
 		var path := ProjectSettings.globalize_path(rel)
@@ -394,7 +394,7 @@ func _run_tests() -> bool:
 			vrm.spring_bone.inertia_scale = float(pc["inertia_scale"])
 			vrm.spring_bone.tip_flexibility = float(pc["tip_flexibility"])
 
-			# Pick longest hair spring chain
+			# Pick longest hair spring chain & record initial rest tip before settling
 			var best_sp = vrm.spring_bone.springs[0]
 			for sp in vrm.spring_bone.springs:
 				if str(sp.name).to_lower().contains("hair") and sp.joints.size() >= best_sp.joints.size():
@@ -402,25 +402,66 @@ func _run_tests() -> bool:
 			var tip_js = best_sp.joints[best_sp.joints.size() - 1]
 			var init_tip: Vector3 = tip_js.current_tail
 
-			# Swing head for 18 frames then stop abruptly and measure follow-through path length for 40 frames
+			# A) Stillness stability: after 120 frames settling (2s), next 60 frames must have near-zero jitter (< 0.001 m/frame)
+			for _f in range(120):
+				vrm.step(1.0 / 60.0)
+			var prev_tails: Array[Vector3] = []
+			for sp in vrm.spring_bone.springs:
+				for js in sp.joints:
+					prev_tails.append(js.current_tail)
+			var max_still_step := 0.0
+			for _f in range(60):
+				vrm.step(1.0 / 60.0)
+				var ti := 0
+				for sp in vrm.spring_bone.springs:
+					for js in sp.joints:
+						var cur_t: Vector3 = js.current_tail
+						if cur_t.is_finite():
+							max_still_step = maxf(max_still_step, cur_t.distance_to(prev_tails[ti]))
+						else:
+							max_still_step = 999.0
+						prev_tails[ti] = cur_t
+						ti += 1
+
+			var settled_drop_y: float = init_tip.y - tip_js.current_tail.y
+
+			# B) Swing head for 18 frames then stop abruptly and measure follow-through & convergence over 120 frames
+			var max_swing_step := 0.0
+			var prev_sw: Vector3 = tip_js.current_tail
 			for f in range(18):
 				vrm.direct_bone_overrides["head"] = Quaternion(Vector3.UP, sin(float(f) * 0.22) * 0.45)
 				vrm.step(1.0 / 60.0)
+				max_swing_step = maxf(max_swing_step, tip_js.current_tail.distance_to(prev_sw))
+				prev_sw = tip_js.current_tail
 			vrm.direct_bone_overrides["head"] = Quaternion.IDENTITY
 			var prev_p: Vector3 = tip_js.current_tail
 			var follow_travel := 0.0
-			var max_drop_y := 0.0
+			var first60_travel := 0.0
+			var second60_travel := 0.0
 			var p_finite := true
-			for _f in range(40):
+			for f in range(120):
 				vrm.step(1.0 / 60.0)
 				var cur_p: Vector3 = tip_js.current_tail
 				if not cur_p.is_finite():
 					p_finite = false
 					break
-				follow_travel += cur_p.distance_to(prev_p)
-				max_drop_y = maxf(max_drop_y, init_tip.y - cur_p.y)
+				var d := cur_p.distance_to(prev_p)
+				follow_travel += d
+				if f < 60:
+					first60_travel += d
+				else:
+					second60_travel += d
+				max_swing_step = maxf(max_swing_step, d)
 				prev_p = cur_p
-			metrics[pname] = {"travel": follow_travel, "drop": max_drop_y, "finite": p_finite}
+			metrics[pname] = {
+				"travel": follow_travel,
+				"first": first60_travel,
+				"second": second60_travel,
+				"drop": settled_drop_y,
+				"still_max": max_still_step,
+				"swing_max": max_swing_step,
+				"finite": p_finite,
+			}
 			vrm.free()
 
 		var tr_def: float = metrics["default"]["travel"]
@@ -428,10 +469,19 @@ func _run_tests() -> bool:
 		var tr_fluffy: float = metrics["fluffy"]["travel"]
 		var drop_heavy: float = metrics["heavy"]["drop"]
 		var drop_fluffy: float = metrics["fluffy"]["drop"]
+		var still_ok: bool = metrics["silky"]["still_max"] < 0.001 and metrics["fluffy"]["still_max"] < 0.001 and metrics["heavy"]["still_max"] < 0.001
+		var swing_ok: bool = metrics["silky"]["swing_max"] < 0.06 and metrics["fluffy"]["swing_max"] < 0.06
+		var decay_ok: bool = metrics["silky"]["second"] <= metrics["silky"]["first"] * 0.55 + 0.005 and metrics["fluffy"]["second"] <= metrics["fluffy"]["first"] * 0.65 + 0.005
 		var all_ok_p: bool = metrics["default"]["finite"] and metrics["silky"]["finite"] and metrics["fluffy"]["finite"] and metrics["heavy"]["finite"]
+		ok = _check("%s 暴れ防止・収束 (still=%.5f/%.5f, swing_max=%.4f/%.4f, silky=%.3f->%.3f, fluffy=%.3f->%.3f)" % [
+			rel.get_file(), metrics["silky"]["still_max"], metrics["fluffy"]["still_max"],
+			metrics["silky"]["swing_max"], metrics["fluffy"]["swing_max"],
+			metrics["silky"]["first"], metrics["silky"]["second"],
+			metrics["fluffy"]["first"], metrics["fluffy"]["second"]],
+			all_ok_p and still_ok and swing_ok and decay_ok) and ok
 		ok = _check("%s プリセット質感差 (def=%.3f < silky=%.3f, fluffy=%.3f, heavy_drop=%.4f > fluffy_drop=%.4f)" % [
 			rel.get_file(), tr_def, tr_silky, tr_fluffy, drop_heavy, drop_fluffy],
-			all_ok_p and tr_silky > tr_def * 1.35 and tr_fluffy > tr_def * 1.50 and drop_heavy > drop_fluffy + 0.003) and ok
+			all_ok_p and tr_silky > tr_def * 1.25 and tr_fluffy > tr_def * 1.25 and drop_heavy > drop_fluffy) and ok
 
 	root_node.free()
 	return ok

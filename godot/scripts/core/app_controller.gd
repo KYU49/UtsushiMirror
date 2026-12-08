@@ -100,9 +100,9 @@ var post_effects = PostEffectsScript.new()
 var _last_vmc_msec: int = 0
 const SPRING_PRESETS := {
 	"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0, "wind_turbulence": 0.35},
-	"silky": {"gravity_scale": 1.15, "stiffness_scale": 0.45, "drag_scale": 0.35, "inertia_scale": 1.45, "tip_flexibility": 0.75, "wind_turbulence": 0.50},
-	"heavy": {"gravity_scale": 2.20, "stiffness_scale": 0.65, "drag_scale": 1.55, "inertia_scale": 1.35, "tip_flexibility": 0.35, "wind_turbulence": 0.20},
-	"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.30, "drag_scale": 0.22, "inertia_scale": 1.75, "tip_flexibility": 0.90, "wind_turbulence": 0.70},
+	"silky": {"gravity_scale": 1.10, "stiffness_scale": 0.55, "drag_scale": 0.45, "inertia_scale": 1.35, "tip_flexibility": 0.65, "wind_turbulence": 0.45},
+	"heavy": {"gravity_scale": 1.90, "stiffness_scale": 0.70, "drag_scale": 1.35, "inertia_scale": 1.25, "tip_flexibility": 0.30, "wind_turbulence": 0.20},
+	"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.35, "drag_scale": 0.38, "inertia_scale": 1.50, "tip_flexibility": 0.80, "wind_turbulence": 0.60},
 }
 
 var _spring_enabled: bool = true

@@ -10,7 +10,7 @@ const REF_DT := 1.0 / 60.0
 const FIXED_SUBSTEP := 1.0 / 120.0
 const MAX_ACCUM_DT := 0.1
 const MAX_SUBSTEPS := 6
-const AIR_DRAG_QUAD := 0.22
+const AIR_DRAG_QUAD := 0.85
 const VIRTUAL_TAIL_LENGTH := 0.07
 
 var colliders: Array = [] # Array[ColliderDef]
@@ -85,8 +85,6 @@ class JointState:
 	var current_tail: Vector3 = Vector3.ZERO
 	var prev_tail: Vector3 = Vector3.ZERO
 	var vel_center: Vector3 = Vector3.ZERO
-	var prev_head_center: Vector3 = Vector3.ZERO
-	var has_prev_head: bool = false
 	var last_local_rot: Quaternion = Quaternion.IDENTITY
 	var has_last_local_rot: bool = false
 	var initialized: bool = false
@@ -108,9 +106,6 @@ class SpringChain:
 	var prev_root_parent_xf: Transform3D = Transform3D.IDENTITY
 	var cur_root_parent_xf: Transform3D = Transform3D.IDENTITY
 	var has_prev_xf: bool = false
-	var prev_center_vel: Vector3 = Vector3.ZERO
-	var frame_center_accel: Vector3 = Vector3.ZERO
-	var has_prev_center_kin: bool = false
 
 
 func setup(gltf_json: Dictionary, node_map: Dictionary) -> void:
@@ -477,9 +472,6 @@ func reset_state() -> void:
 			cdef.w_radius = cdef.radius
 	for chain: SpringChain in springs:
 		chain.has_prev_xf = false
-		chain.prev_center_vel = Vector3.ZERO
-		chain.frame_center_accel = Vector3.ZERO
-		chain.has_prev_center_kin = false
 		var center_inv := _get_center_transform(chain).affine_inverse()
 		for js: JointState in chain.joints:
 			var world_xf := _get_world_transform(js.node_ref)
@@ -488,8 +480,6 @@ func reset_state() -> void:
 			js.current_tail = tail_center
 			js.prev_tail = tail_center
 			js.vel_center = Vector3.ZERO
-			js.prev_head_center = Vector3.ZERO
-			js.has_prev_head = false
 			js.last_local_rot = js.rest_local_rot
 			js.has_last_local_rot = false
 			js.initialized = true
@@ -511,7 +501,7 @@ func update(dt: float) -> void:
 		return
 
 	_capture_frame_colliders()
-	_capture_frame_chains(clamped_dt)
+	_capture_frame_chains()
 
 	var substeps := clampi(int(ceil(clamped_dt / FIXED_SUBSTEP)), 1, MAX_SUBSTEPS)
 	var sub_dt := clamped_dt / float(substeps)
@@ -564,18 +554,15 @@ func _interpolate_colliders(t: float) -> void:
 				cdef.w_normal = n.normalized() if n.length_squared() > 1e-8 else cdef.cur_w_normal
 
 
-func _capture_frame_chains(frame_dt: float) -> void:
+func _capture_frame_chains() -> void:
 	for chain: SpringChain in _ordered_springs:
 		chain.cur_center_xf = _get_center_transform(chain)
 		var js0: JointState = chain.joints[0]
 		chain.cur_root_parent_xf = _get_parent_world_transform(js0)
-		chain.frame_center_accel = Vector3.ZERO
 		if not chain.has_prev_xf:
 			chain.prev_center_xf = chain.cur_center_xf
 			chain.prev_root_parent_xf = chain.cur_root_parent_xf
 			chain.has_prev_xf = true
-			chain.prev_center_vel = Vector3.ZERO
-			chain.has_prev_center_kin = false
 		else:
 			var root_scale := maxf(_uniform_scale(chain.cur_root_parent_xf.basis), 1e-4)
 			var jump_threshold := 0.35 * root_scale
@@ -584,21 +571,9 @@ func _capture_frame_chains(frame_dt: float) -> void:
 				var damp := clampf(jump_threshold / root_jump, 0.0, 0.5)
 				chain.prev_center_xf = chain.cur_center_xf
 				chain.prev_root_parent_xf = chain.cur_root_parent_xf
-				chain.prev_center_vel = Vector3.ZERO
-				chain.has_prev_center_kin = false
 				for js: JointState in chain.joints:
 					js.vel_center *= damp
 					js.prev_tail = js.current_tail
-					js.has_prev_head = false
-			elif chain.has_center and frame_dt > 1e-5:
-				var c_vel := (chain.cur_center_xf.origin - chain.prev_center_xf.origin) / frame_dt
-				if chain.has_prev_center_kin:
-					var c_acc := (c_vel - chain.prev_center_vel) / frame_dt
-					if c_acc.length() > 12.0:
-						c_acc = c_acc.normalized() * 12.0
-					chain.frame_center_accel = c_acc
-				chain.prev_center_vel = c_vel
-				chain.has_prev_center_kin = true
 
 
 func _commit_frame_state() -> void:
@@ -636,16 +611,14 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 		var joint_count := chain.joints.size()
 		var eff_tip_flex := clampf(tip_flexibility, 0.0, 1.0) * (0.25 if chain.is_bust else 1.0)
 		var eff_inertia := 1.0 + (clampf(inertia_scale, 0.3, 2.5) - 1.0) * (0.40 if chain.is_bust else 1.0)
-		var center_inertia_world := Vector3.ZERO
-		if chain.has_center and absf(eff_inertia - 1.0) > 1e-4:
-			center_inertia_world = -chain.frame_center_accel * clampf((eff_inertia - 1.0) * 0.08, -0.05, 0.12)
+		var is_default_mode := absf(stiffness_scale - 1.0) < 1e-3 and absf(drag_scale - 1.0) < 1e-3 and absf(inertia_scale - 1.0) < 1e-3 and eff_tip_flex < 1e-3
 
 		for j_idx in range(joint_count):
 			var js: JointState = chain.joints[j_idx]
 			var u := float(j_idx) / float(joint_count - 1) if joint_count > 1 else 0.5
-			var stiff_grad := lerpf(1.0, 1.0 - 0.65 * eff_tip_flex, u)
-			var drag_grad := lerpf(1.0, 1.0 - 0.45 * eff_tip_flex, u)
-			var grav_grad := lerpf(1.0 - 0.15 * eff_tip_flex, 1.0 + 0.30 * eff_tip_flex, u)
+			var stiff_grad := lerpf(1.0, 1.0 - 0.55 * eff_tip_flex, u)
+			var drag_grad := lerpf(1.0, 1.0 - 0.25 * eff_tip_flex, u)
+			var grav_grad := lerpf(1.0 - 0.10 * eff_tip_flex, 1.0 + 0.25 * eff_tip_flex, u)
 
 			var parent_world_xf: Transform3D
 			if j_idx == 0:
@@ -670,8 +643,6 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 				js.current_tail = center_inv * init_tail_world
 				js.prev_tail = js.current_tail
 				js.vel_center = Vector3.ZERO
-				js.prev_head_center = head_center
-				js.has_prev_head = true
 				js.initialized = true
 
 			var parent_rot_world := parent_world_xf.basis.orthonormalized().get_rotation_quaternion()
@@ -679,16 +650,21 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 			var world_bone_axis := (rest_rot_world * js.bone_axis_local).normalized()
 			var center_bone_axis := (center_inv_basis * world_bone_axis).normalized()
 
-			# Soft-remap extreme per-model authored constants only when scaling down or flexing tips;
-			# at default (scales=1.0, tip_flexibility=0.0) this matches the exact authored values.
-			var base_stiff := js.stiffness if stiffness_scale >= 0.999 else lerpf(minf(js.stiffness, 1.2), js.stiffness, clampf(stiffness_scale, 0.0, 1.0))
-			var eff_stiff := base_stiff * stiffness_scale * stiff_grad
-			var base_drag := js.drag_force if drag_scale >= 0.999 else lerpf(minf(js.drag_force, 0.55), js.drag_force, clampf(drag_scale, 0.0, 1.0))
-			var drag_min := 0.015 if (drag_scale < 0.999 or eff_tip_flex > 0.001) else 0.0
-			var drag_eff := clampf(base_drag * drag_scale * drag_grad, drag_min, 1.0)
+			# Passive-stable mass & soft-remap model: preserves damping ratio zeta so presets never self-oscillate.
+			# At default (scales=1.0, tip_flexibility=0.0), this strictly reproduces the authored model constants.
+			var base_stiff := js.stiffness if stiffness_scale >= 0.999 else lerpf(minf(js.stiffness, 1.4), js.stiffness, clampf(stiffness_scale, 0.0, 1.0))
+			var eff_stiff := (base_stiff * stiffness_scale * stiff_grad) / eff_inertia
+			var base_drag := js.drag_force if drag_scale >= 0.999 else lerpf(minf(js.drag_force, 0.65), js.drag_force, clampf(drag_scale, 0.0, 1.0))
+			var drag_eff := clampf((base_drag * drag_scale * drag_grad) / sqrt(eff_inertia), 0.0, 1.0)
+			if not is_default_mode:
+				var d_crit := clampf(sqrt(eff_stiff / maxf(15.0 * js.bone_length, 0.3)), 0.15, 0.95)
+				var min_stable_drag := minf(d_crit * 0.32, 0.26)
+				if drag_scale < 0.30:
+					min_stable_drag *= (clampf(drag_scale, 0.0, 0.30) / 0.30)
+				drag_eff = maxf(drag_eff, min_stable_drag)
 			var base_grav := js.gravity_power
 			if not chain.is_bust and gravity_scale > 1.05 and base_grav < 0.15:
-				base_grav = maxf(base_grav, 0.12 * clampf((gravity_scale - 1.0) / 0.8, 0.0, 1.0))
+				base_grav = maxf(base_grav, 0.10 * clampf((gravity_scale - 1.0) / 0.8, 0.0, 1.0))
 			var eff_grav := base_grav * gravity_scale * grav_grad
 
 			# Analytical exponential-decay Verlet integration (invariant to substep dt, matches VRM 1.0 60Hz behavior)
@@ -704,24 +680,14 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 			var wind_world := _sample_wind(head_world, chain.wind_phase, _wind_time)
 			var force_scale := bone_scale / center_scale
 			var stiffness_vec := center_bone_axis * (eff_stiff * force_scale)
-			var ext_world := (js.gravity_dir * eff_grav + wind_world + center_inertia_world) * bone_scale
+			var ext_world := (js.gravity_dir * eff_grav + wind_world) * bone_scale
 			var ext_center := (center_inv_basis * ext_world) / center_scale
 			var f_center := stiffness_vec + ext_center
 
 			var speed := js.vel_center.length()
 			var quad_damp := 1.0 / (1.0 + AIR_DRAG_QUAD * speed * dt)
 			var v_next := js.vel_center * (r * quad_damp) + f_center * force_to_vel
-			var max_speed := maxf(scaled_len_center * 28.0, 3.0 / center_scale)
-			if js.has_prev_head and absf(eff_inertia - 1.0) > 1e-4 and drag_eff < 0.9999:
-				var head_vel := (head_center - js.prev_head_center) / dt
-				var inertia_dv := -head_vel * ((eff_inertia - 1.0) * 0.70)
-				var max_dv := max_speed * 0.55
-				var dv_len := inertia_dv.length()
-				if dv_len > max_dv:
-					inertia_dv *= (max_dv / dv_len)
-				v_next += inertia_dv
-			js.prev_head_center = head_center
-			js.has_prev_head = true
+			var max_speed := maxf(scaled_len_center * 14.0, 1.8 / center_scale)
 			var v_len := v_next.length()
 			if v_len > max_speed:
 				v_next *= (max_speed / v_len)
@@ -814,7 +780,7 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 					var n_col := push_vec.normalized()
 					var v_n := actual_vel.dot(n_col)
 					var v_t := actual_vel - n_col * v_n
-					actual_vel = v_t * 0.88 + n_col * (v_n * 0.25 if v_n > 0.0 else v_n)
+					actual_vel = v_t * 0.78 + n_col * (0.0 if v_n > 0.0 else v_n)
 			js.vel_center = Vector3.ZERO if drag_eff >= 0.9999 else actual_vel
 			js.prev_tail = js.current_tail
 			js.current_tail = next_tail
