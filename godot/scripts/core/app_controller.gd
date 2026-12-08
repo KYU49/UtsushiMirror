@@ -99,16 +99,18 @@ const VMC_AUTO_EMOTION_KEYS := {"happy": true, "angry": true, "surprised": true,
 var post_effects = PostEffectsScript.new()
 var _last_vmc_msec: int = 0
 const SPRING_PRESETS := {
-	"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "wind_turbulence": 0.35},
-	"silky": {"gravity_scale": 1.05, "stiffness_scale": 0.85, "drag_scale": 0.78, "wind_turbulence": 0.45},
-	"heavy": {"gravity_scale": 1.35, "stiffness_scale": 0.90, "drag_scale": 1.30, "wind_turbulence": 0.25},
-	"fluffy": {"gravity_scale": 0.70, "stiffness_scale": 0.65, "drag_scale": 0.62, "wind_turbulence": 0.55},
+	"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0, "wind_turbulence": 0.35},
+	"silky": {"gravity_scale": 1.15, "stiffness_scale": 0.45, "drag_scale": 0.35, "inertia_scale": 1.45, "tip_flexibility": 0.75, "wind_turbulence": 0.50},
+	"heavy": {"gravity_scale": 2.20, "stiffness_scale": 0.65, "drag_scale": 1.55, "inertia_scale": 1.35, "tip_flexibility": 0.35, "wind_turbulence": 0.20},
+	"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.30, "drag_scale": 0.22, "inertia_scale": 1.75, "tip_flexibility": 0.90, "wind_turbulence": 0.70},
 }
 
 var _spring_enabled: bool = true
 var _spring_gravity_scale: float = 1.0
 var _spring_stiffness_scale: float = 1.0
 var _spring_drag_scale: float = 1.0
+var _spring_inertia_scale: float = 1.0
+var _spring_tip_flexibility: float = 0.0
 var _spring_wind_turbulence: float = 0.35
 var _spring_floor_collision: bool = true
 var _spring_preset: String = "default"
@@ -2308,6 +2310,8 @@ func _apply_spring_bone_to_vrm() -> void:
 		current_vrm.spring_bone.gravity_scale = _spring_gravity_scale
 		current_vrm.spring_bone.stiffness_scale = _spring_stiffness_scale
 		current_vrm.spring_bone.drag_scale = _spring_drag_scale
+		current_vrm.spring_bone.inertia_scale = _spring_inertia_scale
+		current_vrm.spring_bone.tip_flexibility = _spring_tip_flexibility
 		current_vrm.spring_bone.wind_turbulence = _spring_wind_turbulence
 		current_vrm.spring_bone.floor_collision_enabled = _spring_floor_collision
 		current_vrm.spring_bone.external_wind = _spring_wind
@@ -2320,6 +2324,8 @@ func _detect_spring_preset() -> String:
 			absf(_spring_gravity_scale - float(p["gravity_scale"])) < 0.01
 			and absf(_spring_stiffness_scale - float(p["stiffness_scale"])) < 0.01
 			and absf(_spring_drag_scale - float(p["drag_scale"])) < 0.01
+			and absf(_spring_inertia_scale - float(p["inertia_scale"])) < 0.01
+			and absf(_spring_tip_flexibility - float(p["tip_flexibility"])) < 0.01
 			and absf(_spring_wind_turbulence - float(p["wind_turbulence"])) < 0.01
 		):
 			return str(pname)
@@ -2335,6 +2341,8 @@ func set_spring_bone_params(params: Dictionary) -> void:
 			_spring_gravity_scale = float(p["gravity_scale"])
 			_spring_stiffness_scale = float(p["stiffness_scale"])
 			_spring_drag_scale = float(p["drag_scale"])
+			_spring_inertia_scale = float(p["inertia_scale"])
+			_spring_tip_flexibility = float(p["tip_flexibility"])
 			_spring_wind_turbulence = float(p["wind_turbulence"])
 			_spring_preset = pname
 			preset_applied = true
@@ -2347,7 +2355,13 @@ func set_spring_bone_params(params: Dictionary) -> void:
 		_spring_stiffness_scale = clampf(float(params["stiffness_scale"]), 0.0, 3.0)
 		preset_applied = false
 	if params.has("drag_scale") and params["drag_scale"] != null:
-		_spring_drag_scale = clampf(float(params["drag_scale"]), 0.2, 2.5)
+		_spring_drag_scale = clampf(float(params["drag_scale"]), 0.05, 2.5)
+		preset_applied = false
+	if params.has("inertia_scale") and params["inertia_scale"] != null:
+		_spring_inertia_scale = clampf(float(params["inertia_scale"]), 0.3, 2.5)
+		preset_applied = false
+	if params.has("tip_flexibility") and params["tip_flexibility"] != null:
+		_spring_tip_flexibility = clampf(float(params["tip_flexibility"]), 0.0, 1.0)
 		preset_applied = false
 	if params.has("wind_turbulence") and params["wind_turbulence"] != null:
 		_spring_wind_turbulence = clampf(float(params["wind_turbulence"]), 0.0, 1.0)
@@ -2372,6 +2386,8 @@ func get_spring_bone_params_dict() -> Dictionary:
 		"gravity_scale": _spring_gravity_scale,
 		"stiffness_scale": _spring_stiffness_scale,
 		"drag_scale": _spring_drag_scale,
+		"inertia_scale": _spring_inertia_scale,
+		"tip_flexibility": _spring_tip_flexibility,
 		"wind_turbulence": _spring_wind_turbulence,
 		"floor_collision": _spring_floor_collision,
 		"wind": [_spring_wind.x, _spring_wind.y, _spring_wind.z],

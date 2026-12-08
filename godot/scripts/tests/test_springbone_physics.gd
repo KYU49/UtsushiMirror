@@ -320,5 +320,118 @@ func _run_tests() -> bool:
 		ok = _check("実モデル SpringBone 60f 安定性: " + rel.get_file(), model_finite and vrm.spring_bone.springs.size() > 0) and ok
 		vrm.free()
 
+	# 11) Tip flexibility & Inertia scale differentiation
+	var rig_tip0 := _make_chain_rig(root_node, 4, 0.12, 1.0, 0.4, 0.0, 0.01)
+	var rig_tip1 := _make_chain_rig(root_node, 4, 0.12, 1.0, 0.4, 0.0, 0.01)
+	var sb_t0: VrmSpringBone = rig_tip0["sb"]
+	var sb_t1: VrmSpringBone = rig_tip1["sb"]
+	sb_t0.floor_collision_enabled = false
+	sb_t1.floor_collision_enabled = false
+	sb_t0.tip_flexibility = 0.0
+	sb_t1.tip_flexibility = 0.85
+	sb_t0.external_wind = Vector3(0.35, 0.0, 0.0)
+	sb_t1.external_wind = Vector3(0.35, 0.0, 0.0)
+	sb_t0.wind_turbulence = 0.0
+	sb_t1.wind_turbulence = 0.0
+	for _f in range(30):
+		sb_t0.update(1.0 / 60.0)
+		sb_t1.update(1.0 / 60.0)
+	var j0_t0: Vector3 = (sb_t0.springs[0].joints[0].current_tail - (sb_t0._get_parent_world_transform(sb_t0.springs[0].joints[0]) * sb_t0.springs[0].joints[0].rest_local_pos)).normalized()
+	var j3_t0: Vector3 = (sb_t0.springs[0].joints[3].current_tail - (sb_t0._get_parent_world_transform(sb_t0.springs[0].joints[3]) * sb_t0.springs[0].joints[3].rest_local_pos)).normalized()
+	var j0_t1: Vector3 = (sb_t1.springs[0].joints[0].current_tail - (sb_t1._get_parent_world_transform(sb_t1.springs[0].joints[0]) * sb_t1.springs[0].joints[0].rest_local_pos)).normalized()
+	var j3_t1: Vector3 = (sb_t1.springs[0].joints[3].current_tail - (sb_t1._get_parent_world_transform(sb_t1.springs[0].joints[3]) * sb_t1.springs[0].joints[3].rest_local_pos)).normalized()
+	var curl0: float = Vector3.DOWN.angle_to(j3_t0) - Vector3.DOWN.angle_to(j0_t0)
+	var curl1: float = Vector3.DOWN.angle_to(j3_t1) - Vector3.DOWN.angle_to(j0_t1)
+	ok = _check("毛先のしなり (tip_flexibility=0.85) で先端が根元より大きくしなる (curl0=%.3f < curl1=%.3f)" % [curl0, curl1], curl1 > curl0 + 0.10) and ok
+	rig_tip0["skel"].free()
+	rig_tip1["skel"].free()
+
+	var rig_in0 := _make_chain_rig(root_node, 2, 0.15, 0.9, 0.35, 0.2, 0.01)
+	var rig_in1 := _make_chain_rig(root_node, 2, 0.15, 0.9, 0.35, 0.2, 0.01)
+	var sk_in0: Skeleton3D = rig_in0["skel"]
+	var sk_in1: Skeleton3D = rig_in1["skel"]
+	var sb_in0 = rig_in0["sb"]
+	var sb_in1 = rig_in1["sb"]
+	sb_in0.floor_collision_enabled = false
+	sb_in1.floor_collision_enabled = false
+	sb_in0.inertia_scale = 1.0
+	sb_in1.inertia_scale = 1.6
+	var lag0 := 0.0
+	var lag1 := 0.0
+	for f in range(12):
+		var ang_i := float(f) * 0.06
+		var q := Quaternion(Vector3.FORWARD, ang_i)
+		sk_in0.set_bone_pose_rotation(rig_in0["root_idx"], q)
+		sk_in1.set_bone_pose_rotation(rig_in1["root_idx"], q)
+		sb_in0.update(1.0 / 60.0)
+		sb_in1.update(1.0 / 60.0)
+		var target_x := -0.30 * sin(ang_i)
+		lag0 = maxf(lag0, absf(sb_in0.springs[0].joints[1].current_tail.x - target_x))
+		lag1 = maxf(lag1, absf(sb_in1.springs[0].joints[1].current_tail.x - target_x))
+	ok = _check("慣性倍率 (inertia_scale=1.6) で動きへの遅れ・しなりが増加する (1.0=%.4f < 1.6=%.4f)" % [lag0, lag1], lag1 > lag0 + 0.01) and ok
+	sk_in0.free()
+	sk_in1.free()
+
+	# 12) Real model preset differentiation (default vs silky vs fluffy vs heavy) on Seed-san and Twist Sample
+	var presets_cfg := {
+		"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0},
+		"silky": {"gravity_scale": 1.15, "stiffness_scale": 0.45, "drag_scale": 0.35, "inertia_scale": 1.45, "tip_flexibility": 0.75},
+		"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.30, "drag_scale": 0.22, "inertia_scale": 1.75, "tip_flexibility": 0.90},
+		"heavy": {"gravity_scale": 2.20, "stiffness_scale": 0.65, "drag_scale": 1.55, "inertia_scale": 1.35, "tip_flexibility": 0.35},
+	}
+	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
+		var path := ProjectSettings.globalize_path(rel)
+		var metrics := {}
+		for pname in presets_cfg.keys():
+			var res: Dictionary = VrmLoaderScript.load_vrm(path)
+			var vrm = res["runtime"]
+			root_node.add_child(vrm)
+			vrm.manual_step_only = true
+			var pc: Dictionary = presets_cfg[pname]
+			vrm.spring_bone.gravity_scale = float(pc["gravity_scale"])
+			vrm.spring_bone.stiffness_scale = float(pc["stiffness_scale"])
+			vrm.spring_bone.drag_scale = float(pc["drag_scale"])
+			vrm.spring_bone.inertia_scale = float(pc["inertia_scale"])
+			vrm.spring_bone.tip_flexibility = float(pc["tip_flexibility"])
+
+			# Pick longest hair spring chain
+			var best_sp = vrm.spring_bone.springs[0]
+			for sp in vrm.spring_bone.springs:
+				if str(sp.name).to_lower().contains("hair") and sp.joints.size() >= best_sp.joints.size():
+					best_sp = sp
+			var tip_js = best_sp.joints[best_sp.joints.size() - 1]
+			var init_tip: Vector3 = tip_js.current_tail
+
+			# Swing head for 18 frames then stop abruptly and measure follow-through path length for 40 frames
+			for f in range(18):
+				vrm.direct_bone_overrides["head"] = Quaternion(Vector3.UP, sin(float(f) * 0.22) * 0.45)
+				vrm.step(1.0 / 60.0)
+			vrm.direct_bone_overrides["head"] = Quaternion.IDENTITY
+			var prev_p: Vector3 = tip_js.current_tail
+			var follow_travel := 0.0
+			var max_drop_y := 0.0
+			var p_finite := true
+			for _f in range(40):
+				vrm.step(1.0 / 60.0)
+				var cur_p: Vector3 = tip_js.current_tail
+				if not cur_p.is_finite():
+					p_finite = false
+					break
+				follow_travel += cur_p.distance_to(prev_p)
+				max_drop_y = maxf(max_drop_y, init_tip.y - cur_p.y)
+				prev_p = cur_p
+			metrics[pname] = {"travel": follow_travel, "drop": max_drop_y, "finite": p_finite}
+			vrm.free()
+
+		var tr_def: float = metrics["default"]["travel"]
+		var tr_silky: float = metrics["silky"]["travel"]
+		var tr_fluffy: float = metrics["fluffy"]["travel"]
+		var drop_heavy: float = metrics["heavy"]["drop"]
+		var drop_fluffy: float = metrics["fluffy"]["drop"]
+		var all_ok_p: bool = metrics["default"]["finite"] and metrics["silky"]["finite"] and metrics["fluffy"]["finite"] and metrics["heavy"]["finite"]
+		ok = _check("%s プリセット質感差 (def=%.3f < silky=%.3f, fluffy=%.3f, heavy_drop=%.4f > fluffy_drop=%.4f)" % [
+			rel.get_file(), tr_def, tr_silky, tr_fluffy, drop_heavy, drop_fluffy],
+			all_ok_p and tr_silky > tr_def * 1.35 and tr_fluffy > tr_def * 1.50 and drop_heavy > drop_fluffy + 0.003) and ok
+
 	root_node.free()
 	return ok

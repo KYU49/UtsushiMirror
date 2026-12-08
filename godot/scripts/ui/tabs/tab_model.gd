@@ -23,6 +23,8 @@ var _opt_sb_preset: OptionButton
 var _sl_sb_grav: HSlider
 var _sl_sb_stiff: HSlider
 var _sl_sb_drag: HSlider
+var _sl_sb_inertia: HSlider
+var _sl_sb_tip: HSlider
 var _sl_sb_turb: HSlider
 var _chk_sb_floor: CheckBox
 var _sl_wind_x: HSlider
@@ -131,6 +133,8 @@ func build(win, vb: VBoxContainer) -> void:
 				"gravity_scale": _sl_sb_grav.value,
 				"stiffness_scale": _sl_sb_stiff.value,
 				"drag_scale": _sl_sb_drag.value,
+				"inertia_scale": _sl_sb_inertia.value,
+				"tip_flexibility": _sl_sb_tip.value,
 				"wind_turbulence": _sl_sb_turb.value,
 				"floor_collision": _chk_sb_floor.button_pressed,
 				"wind": [_sl_wind_x.value, _sl_wind_y.value, _sl_wind_z.value],
@@ -153,7 +157,9 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	_sl_sb_grav = UiWidgets.slider(c_sb["body"], "重力の倍率", 0.0, 3.0, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
 	_sl_sb_stiff = UiWidgets.slider(c_sb["body"], "硬さ・張り具合", 0.0, 3.0, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
-	_sl_sb_drag = UiWidgets.slider(c_sb["body"], "空気抵抗・収まり", 0.2, 2.5, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
+	_sl_sb_drag = UiWidgets.slider(c_sb["body"], "空気抵抗・収まり", 0.05, 2.5, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
+	_sl_sb_inertia = UiWidgets.slider(c_sb["body"], "動きへの追従・慣性", 0.3, 2.5, 0.05, 1.0, func(_v: float): apply_sb.call(), is_sync)
+	_sl_sb_tip = UiWidgets.slider(c_sb["body"], "毛先のしなり", 0.0, 1.0, 0.05, 0.0, func(_v: float): apply_sb.call(), is_sync)
 	_chk_sb_floor = UiWidgets.check(c_sb["body"], "床との当たり判定", true, func(_on: bool): apply_sb.call(), is_sync)
 	_sl_wind_x = UiWidgets.slider(c_sb["body"], "風 X (横 m/s)", -5.0, 5.0, 0.1, 0.0, func(_v: float): apply_sb.call(), is_sync)
 	_sl_wind_y = UiWidgets.slider(c_sb["body"], "風 Y (上下 m/s)", -5.0, 5.0, 0.1, 0.0, func(_v: float): apply_sb.call(), is_sync)
@@ -235,6 +241,8 @@ func sync(st: Dictionary) -> void:
 	_sl_sb_grav.value = float(sb.get("gravity_scale", 1.0))
 	_sl_sb_stiff.value = float(sb.get("stiffness_scale", 1.0))
 	_sl_sb_drag.value = float(sb.get("drag_scale", 1.0))
+	_sl_sb_inertia.value = float(sb.get("inertia_scale", 1.0))
+	_sl_sb_tip.value = float(sb.get("tip_flexibility", 0.0))
 	_sl_sb_turb.value = float(sb.get("wind_turbulence", 0.35))
 	_chk_sb_floor.button_pressed = bool(sb.get("floor_collision", true))
 	var w: Array = sb.get("wind", [0.0, 0.0, 0.0])
