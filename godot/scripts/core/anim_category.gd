@@ -5,6 +5,8 @@ extends RefCounted
 ## - for-test_ で始まるもの: 確認用
 ## どれにも当たらないもの (プリセットのフォルダに自分で入れたものなど) は「その他」。
 
+const I18n := preload("res://scripts/core/i18n.gd")
+
 ## 一覧に並べる順
 const ORDER: Array[String] = [
 	"待機", "あいさつ", "ポーズ", "応援・喜び", "歩く", "走る", "跳ぶ", "回る", "座る・しゃがむ",
@@ -118,10 +120,14 @@ const NAMES := {
 }
 
 
+static func category_display_name(cat: String) -> String:
+	return I18n.t(cat)
+
+
 ## 一覧やメニューに出す名前。知らないもの (自分で入れたものなど) は短い名前のまま
 static func display_name(clip_name: String) -> String:
 	if NAMES.has(clip_name):
-		return str(NAMES[clip_name])
+		return I18n.t(str(NAMES[clip_name]))
 	var parts := clip_name.to_lower().split("_")
 	if parts.size() >= 3 and GENDER.has(parts[0]):
 		var num := ""
@@ -132,7 +138,7 @@ static func display_name(clip_name: String) -> String:
 		var key := "_".join(body)
 		if LABELS.has(key):
 			var n := num.to_int()
-			return str(LABELS[key]) + (" %d" % n if n >= 2 else "")
+			return I18n.t(str(LABELS[key])) + (" %d" % n if n >= 2 else "")
 	return short_name(clip_name)
 
 
@@ -148,7 +154,7 @@ static func layout(names: Array, with_category: bool = true, only: String = "") 
 		if only != "" and g[0] != only:
 			continue
 		if with_category:
-			rows.append([{"kind": "category", "text": "― %s ―" % g[0], "name": ""}, blank])
+			rows.append([{"kind": "category", "text": "― %s ―" % category_display_name(str(g[0])), "name": ""}, blank])
 		var fem := {}
 		var mal := {}
 		var com := []
@@ -161,7 +167,7 @@ static func layout(names: Array, with_category: bool = true, only: String = "") 
 				_:
 					com.append(n)
 		if not fem.is_empty() or not mal.is_empty():
-			rows.append([{"kind": "gender", "text": "女性", "name": ""}, {"kind": "gender", "text": "男性", "name": ""}])
+			rows.append([{"kind": "gender", "text": I18n.t("女性"), "name": ""}, {"kind": "gender", "text": I18n.t("男性"), "name": ""}])
 			var keys := fem.keys()
 			keys.sort()
 			var fl := []
@@ -179,7 +185,7 @@ static func layout(names: Array, with_category: bool = true, only: String = "") 
 			for i in range(maxi(fl.size(), ml.size())):
 				rows.append([cell.call(fl[i]) if i < fl.size() else blank, cell.call(ml[i]) if i < ml.size() else blank])
 			if not com.is_empty():
-				rows.append([{"kind": "gender", "text": "共通", "name": ""}, blank])
+				rows.append([{"kind": "gender", "text": I18n.t("共通"), "name": ""}, blank])
 		for i in range(0, com.size(), 2):
 			rows.append([cell.call(com[i]), cell.call(com[i + 1]) if i + 1 < com.size() else blank])
 	return rows

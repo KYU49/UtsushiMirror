@@ -13,6 +13,7 @@ extends RefCounted
 ## 最初のフレームで正面 (+z) を向くように、水平の向きもそろえる。
 
 const VrmaLoaderScript := preload("res://scripts/vrm/vrma_loader.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 ## SMPL の体の関節 (0〜21) → VRM のボーン
 const BODY_BONES := [
@@ -37,10 +38,10 @@ const MAX_FPS := 60.0
 
 static func load_npz(path: String, clip_name: String = "") -> Dictionary:
 	if not FileAccess.file_exists(path):
-		return {"ok": false, "error": "ファイルがありません: " + path}
+		return {"ok": false, "error": I18n.t("ファイルがありません: ") + path}
 	var zr := ZIPReader.new()
 	if zr.open(path) != OK:
-		return {"ok": false, "error": "npz (zip) として開けません"}
+		return {"ok": false, "error": I18n.t("npz (zip) として開けません")}
 	var arrays := {}
 	for f in zr.get_files():
 		if f.ends_with(".npy"):
@@ -65,7 +66,7 @@ static func load_npz(path: String, clip_name: String = "") -> Dictionary:
 	if arrays.has("poses"):
 		var p: Dictionary = arrays["poses"]
 		if p.shape.size() != 2 or p.shape[1] % 3 != 0:
-			return {"ok": false, "error": "poses の形が想定外です: %s" % str(p.shape)}
+			return {"ok": false, "error": I18n.tf("poses の形が想定外です: %s", [str(p.shape)])}
 		n = p.shape[0]
 		joints = p.shape[1] / 3
 		poses = p.data
@@ -77,7 +78,7 @@ static func load_npz(path: String, clip_name: String = "") -> Dictionary:
 		var ro: Dictionary = arrays["root_orient"]
 		var pb: Dictionary = arrays["pose_body"]
 		if ro.shape.size() != 2 or ro.shape[1] < 3 or pb.shape.size() != 2 or pb.shape[0] < ro.shape[0] or pb.shape[1] < 63:
-			return {"ok": false, "error": "root_orient / pose_body の形が想定外です: %s / %s" % [str(ro.shape), str(pb.shape)]}
+			return {"ok": false, "error": I18n.tf("root_orient / pose_body の形が想定外です: %s / %s", [str(ro.shape), str(pb.shape)])}
 		n = ro.shape[0]
 		var ph = arrays.get("pose_hand", null)
 		var has_hands: bool = ph != null and ph.shape.size() == 2 and ph.shape[0] >= n and ph.shape[1] >= 90
@@ -93,9 +94,9 @@ static func load_npz(path: String, clip_name: String = "") -> Dictionary:
 				for c in 90:
 					poses[i * joints * 3 + 66 + c] = ph.data[i * ph.shape[1] + c]
 	else:
-		return {"ok": false, "error": "SMPL 系のモーション (poses か root_orient + pose_body) が入っていません。入っているもの: %s" % ", ".join(arrays.keys())}
+		return {"ok": false, "error": I18n.tf("SMPL 系のモーション (poses か root_orient + pose_body) が入っていません。入っているもの: %s", [", ".join(arrays.keys())])}
 	if n < 1 or joints < 22:
-		return {"ok": false, "error": "フレームか関節が足りません"}
+		return {"ok": false, "error": I18n.t("フレームか関節が足りません")}
 
 	var trans := PackedFloat64Array()
 	if arrays.has("trans") and arrays["trans"].shape.size() == 2 and arrays["trans"].shape[0] >= n and arrays["trans"].shape[1] >= 3:

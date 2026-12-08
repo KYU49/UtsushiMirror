@@ -2,6 +2,7 @@ extends RefCounted
 
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _loaded: bool = false
 var _text_edit: TextEdit
@@ -18,7 +19,7 @@ func build(_win, vb: VBoxContainer, collapsible: bool = false, start_open: bool 
 	_text_edit.custom_minimum_size = Vector2(0, 360 if collapsible else 560)
 	_text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text_edit.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_text_edit.text = "（開くとライセンス情報を読み込みます）"
+	_text_edit.text = I18n.t("（開くとライセンス情報を読み込みます）")
 	c["body"].add_child(_text_edit)
 	if collapsible:
 		for ch in (c["header"] as Node).get_children():

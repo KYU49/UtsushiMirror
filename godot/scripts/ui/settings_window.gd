@@ -5,6 +5,7 @@ extends Window
 
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const TabModelScript := preload("res://scripts/ui/tabs/tab_model.gd")
 const TabCameraScript := preload("res://scripts/ui/tabs/tab_camera.gd")
@@ -62,6 +63,7 @@ var _root_bg: ColorRect
 var _hdr_model_lbl: Label
 var _hdr_model_path := ""
 var _hdr_api_lbl: Label
+var _hdr_lang_opt: OptionButton
 
 var _nav_btns: Dictionary = {}      # tab_id -> Button
 var _nav_titles: Dictionary = {}    # tab_id -> Label
@@ -114,7 +116,7 @@ var _sb_timer: Timer
 
 
 func _ready() -> void:
-	title = "うつしみらー 設定"
+	title = I18n.t("うつしみらー 設定")
 	theme = UiTheme.get_theme()
 	if DisplayServer.get_name() != "headless":
 		size = Vector2i(840, 820)
@@ -172,6 +174,30 @@ func end_sync() -> void:
 	_sync_depth = maxi(_sync_depth - 1, 0)
 
 
+func rebuild_for_language() -> void:
+	var saved_tab := _active_tab_id
+	_built = false
+	_nav_btns.clear()
+	_nav_titles.clear()
+	_nav_idx.clear()
+	_tab_handlers.clear()
+	_dirty_tabs.clear()
+	_trk_sec.clear()
+	_trk_mode_btns.clear()
+	_hdr_trk_key = ""
+	_hdr_lang_opt = null
+	for c in get_children():
+		remove_child(c)
+		c.queue_free()
+	title = I18n.t("うつしみらー 設定")
+	_ensure_built()
+	if controller != null and controller.current_vrm != null and _tab_expr != null:
+		_tab_expr.on_model_loaded(controller.current_vrm.get_model_info())
+	_select_tab(saved_tab)
+	_refresh_recent_settings()
+	_on_state_changed()
+
+
 func _ensure_built() -> void:
 	if _built:
 		return
@@ -216,13 +242,13 @@ func _ensure_built() -> void:
 
 	var lbl_title := Label.new()
 	lbl_title.theme_type_variation = "TitleLabel"
-	lbl_title.text = "うつしみらー  設定"
+	lbl_title.text = I18n.t("うつしみらー  設定")
 	title_vb.add_child(lbl_title)
 
 	_hdr_model_lbl = Label.new()
 	_hdr_model_lbl.theme_type_variation = "DimLabel"
 	_hdr_model_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_hdr_model_lbl.text = "モデル未読み込み — .vrm をメイン画面へドロップできます"
+	_hdr_model_lbl.text = I18n.t("モデル未読み込み — .vrm をメイン画面へドロップできます")
 	title_vb.add_child(_hdr_model_lbl)
 	UiWidgets.path_link(_hdr_model_lbl, func(): return _hdr_model_path)
 
@@ -232,9 +258,26 @@ func _ensure_built() -> void:
 	_hdr_api_lbl.text = "● API"
 	hdr_hb.add_child(_hdr_api_lbl)
 
+	_hdr_lang_opt = OptionButton.new()
+	_hdr_lang_opt.tooltip_text = "Language / 言語"
+	_hdr_lang_opt.custom_minimum_size.x = 104
+	var lang_items := [
+		["auto", I18n.t("🌐 自動")],
+		["ja", "日本語"],
+		["en", "English"],
+	]
+	for li in lang_items.size():
+		_hdr_lang_opt.add_item(str(lang_items[li][1]))
+		_hdr_lang_opt.set_item_metadata(li, str(lang_items[li][0]))
+	_hdr_lang_opt.item_selected.connect(func(sel_idx: int):
+		if not is_syncing and controller != null:
+			controller.set_language_mode(str(_hdr_lang_opt.get_item_metadata(sel_idx)))
+	)
+	hdr_hb.add_child(_hdr_lang_opt)
+
 	# 右上はトラッキングの開始・停止 (入っていなければインストールの案内)。閉じるのは枠の ×
 	_hdr_trk_btn = Button.new()
-	_hdr_trk_btn.text = "▶ トラッキング開始"
+	_hdr_trk_btn.text = I18n.t("▶ トラッキング開始")
 	_hdr_trk_btn.theme_type_variation = "AccentButton"
 	_hdr_trk_btn.pressed.connect(_on_hdr_tracking_pressed)
 	hdr_hb.add_child(_hdr_trk_btn)
@@ -284,13 +327,13 @@ func _ensure_built() -> void:
 	for grp in NAV_GROUPS:
 		var glbl := Label.new()
 		glbl.theme_type_variation = "SidebarGroupLabel"
-		glbl.text = str(grp["group"])
+		glbl.text = I18n.t(str(grp["group"]))
 		sb_vb.add_child(glbl)
 
 		for item in grp["items"]:
 			var tid: String = item[0]
-			var ttitle: String = item[1]
-			var tsub: String = item[2]
+			var ttitle: String = I18n.t(item[1])
+			var tsub: String = I18n.t(item[2])
 
 			var nb := Button.new()
 			nb.theme_type_variation = "NavButton"
@@ -382,19 +425,19 @@ func _ensure_built() -> void:
 	ftr.add_child(ftr_hb)
 
 	var b_save := Button.new()
-	b_save.text = "設定を保存"
+	b_save.text = I18n.t("設定を保存")
 	b_save.theme_type_variation = "AccentButton"
 	b_save.pressed.connect(func(): action_save_config())
 	ftr_hb.add_child(b_save)
 
 	var mb_cfg := MenuButton.new()
-	mb_cfg.text = "設定ファイル ▾"
+	mb_cfg.text = I18n.t("設定ファイル ▾")
 	mb_cfg.flat = false
 	var cfg_pop := mb_cfg.get_popup()
 	cfg_pop.theme = UiTheme.get_theme()
-	cfg_pop.add_item("設定を再読込", 0)
-	cfg_pop.add_item("別名で書き出し...", 1)
-	cfg_pop.add_item("別ファイルから読込...", 2)
+	cfg_pop.add_item(I18n.t("設定を再読込"), 0)
+	cfg_pop.add_item(I18n.t("別名で書き出し..."), 1)
+	cfg_pop.add_item(I18n.t("別ファイルから読込..."), 2)
 	cfg_pop.id_pressed.connect(func(pid: int):
 		match pid:
 			0:
@@ -402,9 +445,9 @@ func _ensure_built() -> void:
 					return
 				var r: Dictionary = controller.reload_config()
 				if r.get("ok", false):
-					show_snackbar("設定を再読込しました。")
+					show_snackbar(I18n.t("設定を再読込しました。"))
 				else:
-					show_snackbar("再読込失敗: " + str(r.get("error", "")))
+					show_snackbar(I18n.t("再読込失敗: ") + str(r.get("error", "")))
 			1:
 				action_export_config()
 			2:
@@ -437,30 +480,31 @@ func _ensure_built() -> void:
 	ftr_hb.add_child(_ftr_update_btn)
 
 	# ---- ダイアログ / タイマー / スナックバー
-	_dlg_export_cfg = UiWidgets.file_dialog(self, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray(["*.umset ; うつしみらー設定ファイル", "*.json ; JSON 設定ファイル"]), func(p: String):
+	_dlg_export_cfg = UiWidgets.file_dialog(self, FileDialog.FILE_MODE_SAVE_FILE, PackedStringArray([I18n.t("*.umset ; うつしみらー設定ファイル"), I18n.t("*.json ; JSON 設定ファイル")]), func(p: String):
 		if controller == null:
 			return
 		var r: Dictionary = controller.export_settings(p)
 		if r.get("ok", false):
 			var ep := str(r.get("path", p))
-			show_snackbar("設定を書き出しました: " + ep.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(ep))
+			show_snackbar(I18n.t("設定を書き出しました: ") + ep.get_file(), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(ep))
 			_refresh_recent_settings()
 		else:
-			show_snackbar("書き出し失敗: " + str(r.get("error", "")))
+			show_snackbar(I18n.t("書き出し失敗: ") + str(r.get("error", "")))
 	, "utsushimirror_settings.umset")
 
-	_dlg_import_cfg = UiWidgets.file_dialog(self, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray(["*.umset, *.json ; うつしみらー設定ファイル (*.umset, *.json)", "*.umset ; うつしみらー設定ファイル", "*.json ; JSON 設定ファイル"]), func(p: String):
+	_dlg_import_cfg = UiWidgets.file_dialog(self, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray([I18n.t("*.umset, *.json ; うつしみらー設定ファイル (*.umset, *.json)"), I18n.t("*.umset ; うつしみらー設定ファイル"), I18n.t("*.json ; JSON 設定ファイル")]), func(p: String):
 		if controller == null:
 			return
 		var r: Dictionary = controller.import_settings(p)
 		if r.get("ok", false):
-			show_snackbar("設定を読み込みました: " + p.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(p))
+			show_snackbar(I18n.t("設定を読み込みました: ") + p.get_file(), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(p))
 			_refresh_recent_settings()
 		else:
-			show_snackbar("読み込み失敗: " + str(r.get("error", "")))
+			show_snackbar(I18n.t("読み込み失敗: ") + str(r.get("error", "")))
 	)
 
 	_confirm_dlg = ConfirmationDialog.new()
+	_confirm_dlg.cancel_button_text = I18n.t("キャンセル")
 	_confirm_dlg.confirmed.connect(func():
 		if _confirm_cb.is_valid():
 			_confirm_cb.call()
@@ -582,12 +626,17 @@ func _sync_header(st: Dictionary) -> void:
 		var mpath := str(st.get("model_path", "")).get_file()
 		_hdr_model_lbl.text = (mname + " (" + mpath + ")") if mname != "" else mpath
 	else:
-		_hdr_model_lbl.text = "モデル未読み込み — .vrm をメイン画面へドロップできます"
+		_hdr_model_lbl.text = I18n.t("モデル未読み込み — .vrm をメイン画面へドロップできます")
+
+	if _hdr_lang_opt != null:
+		begin_sync()
+		UiWidgets.select_option_by_meta(_hdr_lang_opt, str(st.get("language", "auto")))
+		end_sync()
 
 	var api: Dictionary = st.get("api", {})
 	var running := bool(api.get("running", false))
 	var ws := int(api.get("ws_port", 19100))
-	_hdr_api_lbl.text = ("● API :%d" % ws) if running else "● API 停止"
+	_hdr_api_lbl.text = ("● API :%d" % ws) if running else I18n.t("● API 停止")
 	_hdr_api_lbl.add_theme_color_override("font_color", UiTheme.STATUS_OK if running else UiTheme.TEXT_MUTED)
 
 	if _ftr_ver_lbl != null:
@@ -599,8 +648,8 @@ func _sync_header(st: Dictionary) -> void:
 		_ftr_update_btn.visible = avail
 		_ftr_ver_lbl.visible = not avail
 		if avail:
-			_ftr_update_btn.text = "新しい版 v%s があります" % str(up.get("latest", ""))
-			_ftr_update_btn.tooltip_text = "リリースのページを開きます (今は v%s)" % cur
+			_ftr_update_btn.text = I18n.tf("新しい版 v%s があります", [str(up.get("latest", ""))])
+			_ftr_update_btn.tooltip_text = I18n.tf("リリースのページを開きます (今は v%s)", [cur])
 
 
 func _sync_active_tab() -> void:
@@ -626,9 +675,9 @@ func action_save_config() -> void:
 		return
 	var r: Dictionary = controller.save_config()
 	if r.get("ok", false):
-		show_snackbar("設定を保存しました。")
+		show_snackbar(I18n.t("設定を保存しました。"))
 	else:
-		show_snackbar("保存失敗: " + str(r.get("error", "")))
+		show_snackbar(I18n.t("保存失敗: ") + str(r.get("error", "")))
 
 
 func action_export_config() -> void:
@@ -663,11 +712,11 @@ func _refresh_recent_settings() -> void:
 	if _recent_cfg_btn == null:
 		return
 	_recent_cfg_btn.clear()
-	_recent_cfg_btn.add_item("最近使った設定")
+	_recent_cfg_btn.add_item(I18n.t("最近使った設定"))
 	_recent_cfg_btn.set_item_metadata(0, "")
 	var paths: Array = controller.get_recent_settings_paths() if controller != null else []
 	if paths.is_empty():
-		_recent_cfg_btn.add_item("（履歴なし）")
+		_recent_cfg_btn.add_item(I18n.t("（履歴なし）"))
 		_recent_cfg_btn.set_item_metadata(1, "")
 		_recent_cfg_btn.set_item_disabled(1, true)
 	else:
@@ -678,7 +727,7 @@ func _refresh_recent_settings() -> void:
 			_recent_cfg_btn.set_item_metadata(item_idx, p)
 			_recent_cfg_btn.set_item_tooltip(item_idx, p)
 		_recent_cfg_btn.add_separator()
-		_recent_cfg_btn.add_item("履歴を消す")
+		_recent_cfg_btn.add_item(I18n.t("履歴を消す"))
 		_recent_cfg_btn.set_item_metadata(_recent_cfg_btn.item_count - 1, "__clear__")
 	_recent_cfg_btn.select(0)
 
@@ -698,14 +747,14 @@ func _on_recent_settings_selected(idx: int) -> void:
 		if controller != null:
 			controller.clear_recent_settings_paths()
 		_refresh_recent_settings()
-		show_snackbar("最近使った設定の履歴を消しました。")
+		show_snackbar(I18n.t("最近使った設定の履歴を消しました。"))
 		return
 	if controller != null:
 		var r: Dictionary = controller.import_settings(meta)
 		if r.get("ok", false):
-			show_snackbar("設定を読み込みました: " + meta.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(meta))
+			show_snackbar(I18n.t("設定を読み込みました: ") + meta.get_file(), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(meta))
 		else:
-			show_snackbar("読み込み失敗: " + str(r.get("error", "")))
+			show_snackbar(I18n.t("読み込み失敗: ") + str(r.get("error", "")))
 		_refresh_recent_settings()
 
 
@@ -723,7 +772,7 @@ func _on_hdr_tracking_pressed() -> void:
 	else:
 		var r: Dictionary = controller.start_tracking()
 		if not r.get("ok", false):
-			show_snackbar("トラッキング開始エラー: " + str(r.get("error", "")))
+			show_snackbar(I18n.t("トラッキング開始エラー: ") + str(r.get("error", "")))
 	_refresh_hdr_tracking()
 
 
@@ -734,27 +783,27 @@ func _refresh_hdr_tracking() -> void:
 	var running: bool = trk.is_running()
 	var installed: bool = trk.is_installed()
 	var installing: bool = trk.is_installing()
-	var key := "%s|%s|%s" % [running, installed, installing]
+	var key := "%s|%s|%s|%s" % [running, installed, installing, I18n.lang()]
 	if key == _hdr_trk_key:
 		return
 	_hdr_trk_key = key
 	_hdr_trk_btn.disabled = installing
 	if running:
-		_hdr_trk_btn.text = "■ トラッキング停止"
+		_hdr_trk_btn.text = I18n.t("■ トラッキング停止")
 		_hdr_trk_btn.theme_type_variation = "DangerButton"
-		_hdr_trk_btn.tooltip_text = "Web カメラのトラッキングを止めます"
+		_hdr_trk_btn.tooltip_text = I18n.t("Web カメラのトラッキングを止めます")
 	elif installing:
-		_hdr_trk_btn.text = "インストール中…"
+		_hdr_trk_btn.text = I18n.t("インストール中…")
 		_hdr_trk_btn.theme_type_variation = ""
-		_hdr_trk_btn.tooltip_text = "トラッキング用のシステムを入れています"
+		_hdr_trk_btn.tooltip_text = I18n.t("トラッキング用のシステムを入れています")
 	elif not installed:
-		_hdr_trk_btn.text = "⬇ トラッキングをインストール"
+		_hdr_trk_btn.text = I18n.t("⬇ トラッキングをインストール")
 		_hdr_trk_btn.theme_type_variation = "AccentButton"
-		_hdr_trk_btn.tooltip_text = "トラッキング用のシステムがまだ入っていません。押すと、インストールの案内を出します"
+		_hdr_trk_btn.tooltip_text = I18n.t("トラッキング用のシステムがまだ入っていません。押すと、インストールの案内を出します")
 	else:
-		_hdr_trk_btn.text = "▶ トラッキング開始"
+		_hdr_trk_btn.text = I18n.t("▶ トラッキング開始")
 		_hdr_trk_btn.theme_type_variation = "AccentButton"
-		_hdr_trk_btn.tooltip_text = "Web カメラでのトラッキングを始めます"
+		_hdr_trk_btn.tooltip_text = I18n.t("Web カメラでのトラッキングを始めます")
 
 
 # ---- Tracking テスト互換転送メソッド

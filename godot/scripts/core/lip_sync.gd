@@ -6,6 +6,7 @@ extends RefCounted
 
 const MOUTH := ["aa", "ih", "ou", "ee", "oh"]
 const EMOTIONS := ["happy", "surprised", "sad"]
+const I18n := preload("res://scripts/core/i18n.gd")
 ## 読める拡張子 (音声と、音の入った動画)
 const MEDIA_EXTS := ["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "mp4", "m4v", "mov", "mkv", "webm"]
 
@@ -45,12 +46,12 @@ static func is_media_file(p: String) -> bool:
 ##         play_audio (音も鳴らす。既定は今の設定), volume (音量 0〜1。既定は今の設定)
 func start(params: Dictionary) -> Dictionary:
 	if ctl.current_vrm == null:
-		return {"ok": false, "error": "モデルが読み込まれていません"}
+		return {"ok": false, "error": I18n.t("モデルが読み込まれていません")}
 	if ctl.bridge == null:
-		return {"ok": false, "error": "音声の解析に使う拡張 (vrm_gdext) が読み込まれていません"}
+		return {"ok": false, "error": I18n.t("音声の解析に使う拡張 (vrm_gdext) が読み込まれていません")}
 	var p := str(params.get("path", "")).strip_edges()
 	if p == "":
-		return {"ok": false, "error": "path (音声・動画ファイル) を指定してください"}
+		return {"ok": false, "error": I18n.t("path (音声・動画ファイル) を指定してください")}
 	p = ctl._resolve_input_path(p)
 	if params.has("play_audio"):
 		play_audio = bool(params["play_audio"])
@@ -59,7 +60,7 @@ func start(params: Dictionary) -> Dictionary:
 	# 鳴らすときは、解析と一緒に再生用の音も受け取る (mp4 や webm も同じように鳴らせる)
 	var res: Dictionary = ctl.bridge.analyze_lipsync_with_audio(p) if play_audio else ctl.bridge.analyze_lipsync(p)
 	if not res.get("ok", false):
-		return {"ok": false, "error": str(res.get("error", "解析に失敗しました"))}
+		return {"ok": false, "error": I18n.t(str(res.get("error", "解析に失敗しました")))}
 	stop()
 	_frames = res["frames"]
 	_fps = float(res.get("fps", 60.0))

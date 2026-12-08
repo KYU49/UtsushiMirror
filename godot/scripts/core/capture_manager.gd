@@ -7,6 +7,7 @@ extends Node
 signal capture_state_changed
 
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var bridge: Node
 var output_viewport: SubViewport
@@ -300,7 +301,11 @@ func get_vcam_status() -> Dictionary:
 			"message": "VrmBridge unavailable",
 		}
 	var parsed = JSON.parse_string(str(bridge.get_vcam_status_json()))
-	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	if parsed.has("message"):
+		parsed["message"] = I18n.t(str(parsed["message"]))
+	return parsed
 
 
 func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:

@@ -2,6 +2,7 @@ extends RefCounted
 
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const STYLE_ORDER := ["none", "anime", "cinema", "drama", "painterly", "noir", "oldfilm", "vhs"]
 
@@ -42,8 +43,8 @@ func build(win, vb: VBoxContainer) -> void:
 	for pid in STYLE_ORDER:
 		var info: Array = PostEffectsScript.PRESETS.get(pid, [pid, "", {}])
 		var b := Button.new()
-		b.text = str(info[0])
-		b.tooltip_text = str(info[1])
+		b.text = I18n.t(str(info[0]))
+		b.tooltip_text = I18n.t(str(info[1]))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			if _win.controller != null:
@@ -150,7 +151,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_add_cp(c_shade["body"], "影の色味", "shade_tint", Color("#ffffff"), apply_ef, is_sync)
 
 	var b_rst_shade := Button.new()
-	b_rst_shade.text = "陰影を初期値に戻す"
+	b_rst_shade.text = I18n.t("陰影を初期値に戻す")
 	b_rst_shade.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_rst_shade.pressed.connect(func():
 		if _win.controller != null:
@@ -165,32 +166,32 @@ func build(win, vb: VBoxContainer) -> void:
 	c_sav["body"].add_child(sav_row)
 
 	_preset_name_edit = LineEdit.new()
-	_preset_name_edit.placeholder_text = "プリセット名を入力..."
+	_preset_name_edit.placeholder_text = I18n.t("プリセット名を入力...")
 	_preset_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sav_row.add_child(_preset_name_edit)
 
 	var b_save := Button.new()
-	b_save.text = "保存"
+	b_save.text = I18n.t("保存")
 	b_save.theme_type_variation = "AccentButton"
 	b_save.pressed.connect(func():
 		if _win.controller == null:
 			return
 		var nm := _preset_name_edit.text.strip_edges()
 		if nm == "":
-			_win.show_snackbar("プリセット名を入力してください。")
+			_win.show_snackbar(I18n.t("プリセット名を入力してください。"))
 			return
 		var res: Dictionary = _win.controller.save_shader_preset(nm)
 		if res.get("ok", false):
 			_preset_name_edit.text = ""
-			_win.show_snackbar("見た目・効果プリセット「" + nm + "」を保存しました。")
+			_win.show_snackbar(I18n.t("見た目・効果プリセット「") + nm + I18n.t("」を保存しました。"))
 			_win.controller.state_changed.emit()
 		else:
-			_win.show_snackbar("保存失敗: " + str(res.get("error", "")))
+			_win.show_snackbar(I18n.t("保存失敗: ") + str(res.get("error", "")))
 	)
 	sav_row.add_child(b_save)
 
 	var b_dir := Button.new()
-	b_dir.text = "フォルダを開く"
+	b_dir.text = I18n.t("フォルダを開く")
 	b_dir.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_presets_folder("shaders")
@@ -198,7 +199,7 @@ func build(win, vb: VBoxContainer) -> void:
 	sav_row.add_child(b_dir)
 
 	var b_reload := Button.new()
-	b_reload.text = "再読込"
+	b_reload.text = I18n.t("再読込")
 	b_reload.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.state_changed.emit()
@@ -225,9 +226,9 @@ func build(win, vb: VBoxContainer) -> void:
 		var res: Dictionary = _win.controller.export_effects(p)
 		if res.get("ok", false):
 			var ep := str(res.get("path", p))
-			_win.show_snackbar("見た目・効果を書き出しました: " + ep.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(ep))
+			_win.show_snackbar(I18n.t("見た目・効果を書き出しました: ") + ep.get_file(), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(ep))
 		else:
-			_win.show_snackbar("書き出し失敗: " + str(res.get("error", "")))
+			_win.show_snackbar(I18n.t("書き出し失敗: ") + str(res.get("error", "")))
 	, "effects.umshader")
 
 	# 設定ファイル (.umset) も選べる。そのときは見た目・効果の部分だけを読み込む
@@ -236,19 +237,19 @@ func build(win, vb: VBoxContainer) -> void:
 			return
 		var res: Dictionary = _win.controller.import_effects(p)
 		if res.get("ok", false):
-			var part := " (見た目・効果の部分だけ)" if p.to_lower().ends_with(".umset") else ""
-			_win.show_snackbar("見た目・効果を読み込みました%s: %s" % [part, p.get_file()], "フォルダを開く", func(): UiWidgets.open_in_folder(p))
+			var part := I18n.t(" (見た目・効果の部分だけ)") if p.to_lower().ends_with(".umset") else ""
+			_win.show_snackbar(I18n.tf("見た目・効果を読み込みました%s: %s", [part, p.get_file()]), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(p))
 		else:
-			_win.show_snackbar("読み込み失敗: " + str(res.get("error", "")))
+			_win.show_snackbar(I18n.t("読み込み失敗: ") + str(res.get("error", "")))
 	)
 
 	var b_exp := Button.new()
-	b_exp.text = "ファイルに書き出す (.umshader)..."
+	b_exp.text = I18n.t("ファイルに書き出す (.umshader)...")
 	b_exp.pressed.connect(func(): _win.popup_at_vrm_dir(_dlg_export))
 	io_row.add_child(b_exp)
 
 	var b_imp := Button.new()
-	b_imp.text = "ファイルから読み込む..."
+	b_imp.text = I18n.t("ファイルから読み込む...")
 	b_imp.pressed.connect(func(): _win.popup_at_vrm_dir(_dlg_import))
 	io_row.add_child(b_imp)
 
@@ -270,9 +271,9 @@ func sync(st: Dictionary) -> void:
 			var b: Button = _style_btns[pid]
 			b.theme_type_variation = "AccentButton" if str(pid) == style else ""
 		if PostEffectsScript.PRESETS.has(style):
-			_lbl_style_desc.text = str(PostEffectsScript.PRESETS[style][1])
+			_lbl_style_desc.text = I18n.t(str(PostEffectsScript.PRESETS[style][1]))
 		else:
-			_lbl_style_desc.text = "プリセットから個別に微調整されたカスタム状態です。"
+			_lbl_style_desc.text = I18n.t("プリセットから個別に微調整されたカスタム状態です。")
 
 	_sl_strength.value = float(ef.get("strength", 1.0))
 	for k in _ef_sliders.keys():
@@ -307,7 +308,7 @@ func sync(st: Dictionary) -> void:
 		if saved.is_empty():
 			var l := Label.new()
 			l.theme_type_variation = "MutedLabel"
-			l.text = "保存したプリセットはありません"
+			l.text = I18n.t("保存したプリセットはありません")
 			_saved_box.add_child(l)
 		else:
 			for s_raw in saved:

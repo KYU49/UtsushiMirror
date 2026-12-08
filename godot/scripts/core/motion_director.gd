@@ -4,6 +4,7 @@ extends RefCounted
 ## app_controller の _process から毎フレーム process() を呼ぶ。
 
 const MOUTH := ["aa", "ih", "ou", "ee", "oh"]
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var ctl  # app_controller
 
@@ -80,9 +81,9 @@ func process(dt: float) -> void:
 ##   duration_sec: かける時間 (既定は角度に合わせて。1 回転で約 0.9 秒)
 func start_turn(params: Dictionary) -> Dictionary:
 	if ctl.current_vrm == null:
-		return {"ok": false, "error": "モデルが読み込まれていません"}
+		return {"ok": false, "error": I18n.t("モデルが読み込まれていません")}
 	if walking:
-		return {"ok": false, "error": "歩いている途中です"}
+		return {"ok": false, "error": I18n.t("歩いている途中です")}
 	var root: Node3D = ctl.model_root
 	var delta := 0.0
 	if str(params.get("to", "")) == "camera":
@@ -211,13 +212,13 @@ func _process_blend(dt: float) -> void:
 ##         duration_sec, speed (1 秒あたりの音の数。既定 7.5), intensity (口の開き 0〜1。既定 0.8)
 func start_talk(params: Dictionary) -> Dictionary:
 	if ctl.current_vrm == null:
-		return {"ok": false, "error": "モデルが読み込まれていません"}
+		return {"ok": false, "error": I18n.t("モデルが読み込まれていません")}
 	var text := str(params.get("text", ""))
 	var dur := float(params.get("duration_sec", 0.0))
 	var speed := clampf(float(params.get("speed", 7.5)), 2.0, 16.0)
 	var amp := clampf(float(params.get("intensity", 0.8)), 0.05, 1.0)
 	if text.strip_edges() == "" and dur <= 0.0:
-		return {"ok": false, "error": "text か duration_sec を指定してください"}
+		return {"ok": false, "error": I18n.t("text か duration_sec を指定してください")}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(text) if text != "" else Time.get_ticks_usec()
 	var morae: Array = _text_to_morae(text, rng) if text.strip_edges() != "" else _random_morae(dur, speed, rng)
@@ -413,7 +414,7 @@ func _random_vowel(rng: RandomNumberGenerator) -> String:
 ##   face_camera_after: 着いたあとカメラの方を向くか (既定 true)
 func start_walk(params: Dictionary) -> Dictionary:
 	if ctl.current_vrm == null:
-		return {"ok": false, "error": "モデルが読み込まれていません"}
+		return {"ok": false, "error": I18n.t("モデルが読み込まれていません")}
 	var root: Node3D = ctl.model_root
 	var from: Vector3 = root.position
 	var to := from

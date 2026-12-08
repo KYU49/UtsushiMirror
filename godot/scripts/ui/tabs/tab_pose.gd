@@ -3,6 +3,7 @@ extends RefCounted
 const VrmHumanoidScript := preload("res://scripts/vrm/vrm_humanoid.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const TabAnimScript := preload("res://scripts/ui/tabs/tab_anim.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const BONE_GROUPS := [
 	["all", "すべてのボーン"],
@@ -50,7 +51,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var pid: String = item[0]
 		var plabel: String = item[1]
 		var b := Button.new()
-		b.text = plabel
+		b.text = I18n.t(plabel)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			if _win.controller != null:
@@ -59,7 +60,7 @@ func build(win, vb: VBoxContainer) -> void:
 		pg.add_child(b)
 
 	var b_reset := Button.new()
-	b_reset.text = "全リセット"
+	b_reset.text = I18n.t("全リセット")
 	b_reset.theme_type_variation = "DangerButton"
 	b_reset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_reset.pressed.connect(func():
@@ -119,7 +120,7 @@ func build(win, vb: VBoxContainer) -> void:
 	act_row.add_theme_constant_override("separation", 8)
 	c_bone["body"].add_child(act_row)
 	var b_clr := Button.new()
-	b_clr.text = "このボーンを解除"
+	b_clr.text = I18n.t("このボーンを解除")
 	b_clr.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.clear_single_bone_pose(_cur_bone)
@@ -128,7 +129,7 @@ func build(win, vb: VBoxContainer) -> void:
 	act_row.add_child(b_clr)
 
 	var b_m_lr := Button.new()
-	b_m_lr.text = "左 → 右 ミラー"
+	b_m_lr.text = I18n.t("左 → 右 ミラー")
 	b_m_lr.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.mirror_bones_pose(true)
@@ -137,7 +138,7 @@ func build(win, vb: VBoxContainer) -> void:
 	act_row.add_child(b_m_lr)
 
 	var b_m_rl := Button.new()
-	b_m_rl.text = "右 → 左 ミラー"
+	b_m_rl.text = I18n.t("右 → 左 ミラー")
 	b_m_rl.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.mirror_bones_pose(false)
@@ -155,7 +156,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_hz = UiWidgets.slider(c_hips["body"], "腰 Z (前後 m)", -1.5, 1.5, 0.01, 0.0, push_hips, is_sync)
 
 	var b_hrst := Button.new()
-	b_hrst.text = "腰位置をリセット"
+	b_hrst.text = I18n.t("腰位置をリセット")
 	b_hrst.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_hrst.pressed.connect(func():
 		if _win.controller != null:

@@ -120,6 +120,7 @@ try {
     }
 
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $absOutDir "README.md") -Force
+    Copy-Item (Join-Path $RepoRoot "README.en.md") (Join-Path $absOutDir "README.en.md") -Force
 
     Write-Host "[6/6] Export complete: $absOutDir" -ForegroundColor Green
     Get-ChildItem -Path $absOutDir -Recurse -File |

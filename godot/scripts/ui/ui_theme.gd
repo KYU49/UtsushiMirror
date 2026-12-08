@@ -126,7 +126,7 @@ static func get_theme() -> Theme:
 	var sf := SystemFont.new()
 	sf.font_names = PackedStringArray([
 		"Yu Gothic UI", "Meiryo UI", "Meiryo", "BIZ UDGothic", "MS Gothic",
-		"Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "sans-serif",
+		"Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", "Segoe UI", "sans-serif",
 	])
 	sf.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	sf.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO

@@ -8,6 +8,7 @@ extends RefCounted
 signal finished(ok: bool, src: String, end_mode: String, out_path: String, error: String)
 
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 const SEGMENT_SEC := 2
 const SCALE_VF := "scale=w='min(1920,iw)':h=-2"
 
@@ -66,7 +67,7 @@ func start(src: String, end_mode: String, ffmpeg_path: String) -> bool:
 	cancel()
 	error_text = ""
 	if ffmpeg_path == "":
-		error_text = "FFmpeg が見つからないので変換できません (「配信・録画」タブで入れられます)"
+		error_text = I18n.t("FFmpeg が見つからないので変換できません (「配信・録画」タブで入れられます)")
 		return false
 	_ffmpeg = ffmpeg_path
 	busy_src = src
@@ -124,7 +125,7 @@ func poll() -> void:
 	var code := OS.get_process_exit_code(_pid)
 	_pid = -1
 	if code != 0:
-		_fail("動画を変換できませんでした (FFmpeg の終了コード %d)" % code)
+		_fail(I18n.tf("動画を変換できませんでした (FFmpeg の終了コード %d)", [code]))
 		return
 	_run_next()
 
@@ -171,7 +172,7 @@ func _run_next() -> bool:
 		_pid = OS.create_process(_ffmpeg, args, false)
 		if _pid <= 0:
 			_pid = -1
-			_fail("FFmpeg を起動できませんでした")
+			_fail(I18n.t("FFmpeg を起動できませんでした"))
 			return false
 		return true
 	_finish()
@@ -183,7 +184,7 @@ func _finish() -> void:
 	var mode := busy_mode
 	_steps.clear()
 	if not FileAccess.file_exists(_tmp):
-		_fail("動画を変換できませんでした")
+		_fail(I18n.t("動画を変換できませんでした"))
 		return
 	if FileAccess.file_exists(_final):
 		DirAccess.remove_absolute(_final)

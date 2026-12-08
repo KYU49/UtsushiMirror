@@ -2,6 +2,7 @@ class_name BackgroundManager
 extends Node
 
 const BgVideoConverterScript := preload("res://scripts/core/bg_video_converter.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 ## Manages main window background & transparency (including OS click-through desktop mascot mode),
 ## plus independent Output SubViewport resolution & background mode for OBS/Spout2/VCam/Capture.
@@ -515,13 +516,13 @@ func _update_video(active: bool) -> void:
 		return
 	if not FileAccess.file_exists(bg_video_path):
 		_stop_video()
-		video_status = "動画ファイルが見つかりません"
+		video_status = I18n.t("動画ファイルが見つかりません")
 		return
 	var file := BgVideoConverterScript.ready_path(bg_video_path, bg_video_end)
 	if file == "":
 		var ff := str(ffmpeg_path_fn.call()) if ffmpeg_path_fn.is_valid() else ""
 		var started: bool = _video_conv.start(bg_video_path, bg_video_end, ff)
-		video_status = "動画を変換しています..." if started else _video_conv.error_text
+		video_status = I18n.t("動画を変換しています...") if started else _video_conv.error_text
 		# 変換が終わるまでは、そのまま読める .ogv ならループで流しておく
 		if BgVideoConverterScript.is_native(bg_video_path):
 			_play_video(bg_video_path, "loop")

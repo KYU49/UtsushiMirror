@@ -1,6 +1,7 @@
 extends RefCounted
 
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _opt_bg: OptionButton
@@ -49,7 +50,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var qlbl: String = pair[0]
 		var qhex: String = pair[1]
 		var b := Button.new()
-		b.text = qlbl
+		b.text = I18n.t(qlbl)
 		b.pressed.connect(func():
 			if _win.controller != null:
 				_win.controller.bg_manager.apply_background({"mode": "solid", "color": qhex})
@@ -72,12 +73,12 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_img.theme_type_variation = "MutedLabel"
 	_lbl_img.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_img.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_lbl_img.text = "(未設定)"
+	_lbl_img.text = I18n.t("(未設定)")
 	img_row.add_child(_lbl_img)
 	UiWidgets.path_link(_lbl_img, func(): return _img_path)
 
 	var b_img := Button.new()
-	b_img.text = "画像を選択..."
+	b_img.text = I18n.t("画像を選択...")
 	b_img.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_bg_image_dialog()
@@ -85,7 +86,7 @@ func build(win, vb: VBoxContainer) -> void:
 	img_row.add_child(b_img)
 
 	var b_iclr := Button.new()
-	b_iclr.text = "クリア"
+	b_iclr.text = I18n.t("クリア")
 	b_iclr.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.bg_manager.apply_background({"image_path": "", "mode": "solid"})
@@ -97,12 +98,12 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_video.theme_type_variation = "MutedLabel"
 	_lbl_video.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_video.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_lbl_video.text = "(未設定)"
+	_lbl_video.text = I18n.t("(未設定)")
 	video_row.add_child(_lbl_video)
 	UiWidgets.path_link(_lbl_video, func(): return _video_path)
 
 	var b_video := Button.new()
-	b_video.text = "動画を選択..."
+	b_video.text = I18n.t("動画を選択...")
 	b_video.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_bg_video_dialog()
@@ -110,7 +111,7 @@ func build(win, vb: VBoxContainer) -> void:
 	video_row.add_child(b_video)
 
 	var b_vclr := Button.new()
-	b_vclr.text = "クリア"
+	b_vclr.text = I18n.t("クリア")
 	b_vclr.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.bg_manager.apply_background({"video_path": "", "mode": "solid"})
@@ -147,7 +148,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_win["body"].add_child(mrow)
 
 	var b_mascot := Button.new()
-	b_mascot.text = "デスクトップマスコットモードにする"
+	b_mascot.text = I18n.t("デスクトップマスコットモードにする")
 	b_mascot.theme_type_variation = "AccentButton"
 	b_mascot.pressed.connect(func():
 		if _win.controller != null:
@@ -157,7 +158,7 @@ func build(win, vb: VBoxContainer) -> void:
 	mrow.add_child(b_mascot)
 
 	var b_norm := Button.new()
-	b_norm.text = "通常ウィンドウに戻す"
+	b_norm.text = I18n.t("通常ウィンドウに戻す")
 	b_norm.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.bg_manager.restore_normal_window()
@@ -187,7 +188,7 @@ func build(win, vb: VBoxContainer) -> void:
 	srow.add_child(_sp_h)
 
 	var b_sz := Button.new()
-	b_sz.text = "適用"
+	b_sz.text = I18n.t("適用")
 	b_sz.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.bg_manager.apply_window({"size": [int(_sp_w.value), int(_sp_h.value)]})
@@ -202,7 +203,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var pw: int = szp[1]
 		var ph: int = szp[2]
 		var bp := Button.new()
-		bp.text = plbl
+		bp.text = I18n.t(plbl)
 		bp.pressed.connect(func():
 			if _win.controller != null:
 				_win.controller.bg_manager.apply_window({"size": [pw, ph]})
@@ -216,11 +217,11 @@ func sync(st: Dictionary) -> void:
 	_cp_bg.color = Color(str(bg.get("color", "#1e222b")))
 	_cp_grad.color = Color(str(bg.get("gradient_bottom", "#0f1218")))
 	var ip := str(bg.get("image_path", ""))
-	_lbl_img.text = ip.get_file() if ip != "" else "(未設定)"
+	_lbl_img.text = ip.get_file() if ip != "" else I18n.t("(未設定)")
 	_img_path = ip
 	UiWidgets.refresh_path_link(_lbl_img)
 	var vp := str(bg.get("video_path", ""))
-	_lbl_video.text = vp.get_file() if vp != "" else "(未設定)"
+	_lbl_video.text = vp.get_file() if vp != "" else I18n.t("(未設定)")
 	_video_path = vp
 	UiWidgets.refresh_path_link(_lbl_video)
 	UiWidgets.select_option_by_meta(_opt_video_end, str(bg.get("video_end", "loop")))

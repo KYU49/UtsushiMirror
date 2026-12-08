@@ -3,6 +3,7 @@ extends RefCounted
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const TabLicenseScript := preload("res://scripts/ui/tabs/tab_license.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const HOTKEY_KEYS := ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Ctrl+Shift+S"]
 
@@ -34,6 +35,7 @@ var _chk_send_vrm0: CheckBox
 
 var _chk_global_hk: CheckBox
 var _chk_update: CheckBox
+var _opt_lang: OptionButton
 var _hk_edits: Dictionary = {} # key -> LineEdit
 
 
@@ -46,6 +48,18 @@ func build(win, vb: VBoxContainer) -> void:
 		var res: Dictionary = _win.controller.apply_vmc_settings(d)
 		if not res.get("ok", true) and str(res.get("error", "")) != "":
 			_win.show_snackbar(str(res.get("error", "")))
+
+	# ---- 表示言語 / Language
+	var c_lang: Dictionary = UiWidgets.card(vb, "表示言語 / Language")
+	_opt_lang = UiWidgets.option_row(c_lang["body"], "表示言語", [
+		["auto", "端末に合わせる (日本語以外は英語)"],
+		["ja", "日本語"],
+		["en", "English"],
+	], func(v: String):
+		if _win.controller != null:
+			_win.controller.set_language_mode(v)
+	, is_sync, 180)
+	UiWidgets.note(c_lang["body"], "現在のアプリ全体の表示言語を切り替えます。「Auto」は OS が日本語のとき日本語、それ以外の言語のとき英語を表示します。")
 
 	# ---- API サーバー
 	var c_srv: Dictionary = UiWidgets.card(vb, "外部連携サーバー (WebSocket / OSC・VMC)")
@@ -68,7 +82,7 @@ func build(win, vb: VBoxContainer) -> void:
 	osc_row.add_child(_sp_osc)
 
 	var b_port := Button.new()
-	b_port.text = "ポート設定を保存"
+	b_port.text = I18n.t("ポート設定を保存")
 	b_port.theme_type_variation = "AccentButton"
 	b_port.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_port.pressed.connect(func():
@@ -78,9 +92,9 @@ func build(win, vb: VBoxContainer) -> void:
 		_win.controller.apply_vmc_settings({"recv_port": int(_sp_osc.value)})
 		var r: Dictionary = _win.controller.save_config()
 		if r.get("ok", false):
-			_win.show_snackbar("ポート設定を保存しました（OSC 受信ポートは即時反映、WS ポートは再起動後に反映）。")
+			_win.show_snackbar(I18n.t("ポート設定を保存しました（OSC 受信ポートは即時反映、WS ポートは再起動後に反映）。"))
 		else:
-			_win.show_snackbar("保存失敗: " + str(r.get("error", "")))
+			_win.show_snackbar(I18n.t("保存失敗: ") + str(r.get("error", "")))
 	)
 	c_srv["body"].add_child(b_port)
 
@@ -109,7 +123,7 @@ func build(win, vb: VBoxContainer) -> void:
 	rx_port_row.add_child(_sp_vmc_recv_port)
 
 	var b_rx_apply := Button.new()
-	b_rx_apply.text = "適用（再起動不要）"
+	b_rx_apply.text = I18n.t("適用（再起動不要）")
 	b_rx_apply.theme_type_variation = "AccentButton"
 	b_rx_apply.pressed.connect(func():
 		apply_vmc.call({
@@ -154,7 +168,7 @@ func build(win, vb: VBoxContainer) -> void:
 	var tx_host_row := UiWidgets.labeled_row(c_tx["body"], "送信先 IP / ホスト", 150)
 	_le_send_host = LineEdit.new()
 	_le_send_host.text = "127.0.0.1"
-	_le_send_host.placeholder_text = "127.0.0.1 または相手の LAN IP"
+	_le_send_host.placeholder_text = I18n.t("127.0.0.1 または相手の LAN IP")
 	_le_send_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tx_host_row.add_child(_le_send_host)
 
@@ -167,7 +181,7 @@ func build(win, vb: VBoxContainer) -> void:
 	tx_port_row.add_child(_sp_vmc_send_port)
 
 	var b_tx_apply := Button.new()
-	b_tx_apply.text = "送信先を適用"
+	b_tx_apply.text = I18n.t("送信先を適用")
 	b_tx_apply.theme_type_variation = "AccentButton"
 	b_tx_apply.pressed.connect(func():
 		apply_vmc.call({
@@ -248,7 +262,7 @@ func build(win, vb: VBoxContainer) -> void:
 	for pair in shortcuts:
 		var r := UiWidgets.labeled_row(c_sc["body"], str(pair[0]), 175)
 		var l := Label.new()
-		l.text = str(pair[1])
+		l.text = I18n.t(str(pair[1]))
 		l.theme_type_variation = "DimLabel"
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -259,20 +273,20 @@ func build(win, vb: VBoxContainer) -> void:
 	UiWidgets.note(c_cfg["body"], "設定の保存・再読込・書き出し・読み込みは画面下のフッターからいつでも行えます。")
 
 	var b_rst_all := Button.new()
-	b_rst_all.text = "全設定を初期値に戻す"
+	b_rst_all.text = I18n.t("全設定を初期値に戻す")
 	b_rst_all.theme_type_variation = "DangerButton"
 	b_rst_all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_rst_all.pressed.connect(func():
 		if _win.controller == null:
 			return
 		_win.confirm(
-			"全設定を初期値に戻す",
-			"カメラ・ライト・見た目・効果・背景・ポーズなど全ての設定を初期値に戻しますか？",
-			"初期値に戻す",
+			I18n.t("全設定を初期値に戻す"),
+			I18n.t("カメラ・ライト・見た目・効果・背景・ポーズなど全ての設定を初期値に戻しますか？"),
+			I18n.t("初期値に戻す"),
 			func():
 				if _win.controller != null:
 					_win.controller.reset_all_settings()
-					_win.show_snackbar("全設定を初期値に戻しました。")
+					_win.show_snackbar(I18n.t("全設定を初期値に戻しました。"))
 		)
 	)
 	c_cfg["body"].add_child(b_rst_all)
@@ -288,15 +302,17 @@ func _commit_hotkey(k: String, txt: String) -> void:
 
 
 func sync(st: Dictionary) -> void:
+	if _opt_lang != null:
+		UiWidgets.select_option_by_meta(_opt_lang, str(st.get("language", "auto")))
 	var api: Dictionary = st.get("api", {})
 	var running := bool(api.get("running", false))
 	var ws := int(api.get("ws_port", 19100))
 	var osc := int(api.get("osc_port", 39539))
 	if running:
-		_lbl_srv.text = "● WebSocket 稼働中 — ws://127.0.0.1:%d" % ws
+		_lbl_srv.text = I18n.tf("● WebSocket 稼働中 — ws://127.0.0.1:%d", [ws])
 		_lbl_srv.add_theme_color_override("font_color", UiTheme.STATUS_OK)
 	else:
-		_lbl_srv.text = "● 停止中（または別インスタンスがポートを使用中）— ws:%d / osc:%d" % [ws, osc]
+		_lbl_srv.text = I18n.tf("● 停止中（または別インスタンスがポートを使用中）— ws:%d / osc:%d", [ws, osc])
 		_lbl_srv.add_theme_color_override("font_color", UiTheme.STATUS_WARN)
 
 	_sp_ws.value = ws
@@ -346,11 +362,11 @@ func _update_vmc_status_labels(vmc: Dictionary) -> void:
 	var ips: Array = vmc.get("local_ips", [])
 	if bool(vmc.get("recv_bind_lan", false)):
 		if ips.is_empty():
-			_lbl_local_ip.text = "LAN 待受中 (0.0.0.0:%d) — ローカル IP が見つかりません" % rx_port
+			_lbl_local_ip.text = I18n.tf("LAN 待受中 (0.0.0.0:%d) — ローカル IP が見つかりません", [rx_port])
 		else:
-			_lbl_local_ip.text = "スマホ等からの送信先 IP: %s (ポート %d)" % [", ".join(ips), rx_port]
+			_lbl_local_ip.text = I18n.tf("スマホ等からの送信先 IP: %s (ポート %d)", [", ".join(ips), rx_port])
 	else:
-		_lbl_local_ip.text = "同一 PC 限定 (127.0.0.1:%d)" % rx_port
+		_lbl_local_ip.text = I18n.tf("同一 PC 限定 (127.0.0.1:%d)", [rx_port])
 
 	var rx: Dictionary = vmc.get("receiver", {})
 	if bool(rx.get("running", false)):
@@ -359,23 +375,23 @@ func _update_vmc_status_labels(vmc: Dictionary) -> void:
 		var pps := int(rx.get("packets_per_sec", 0))
 		var peer := str(rx.get("last_peer", ""))
 		if bool(rx.get("active", false)) and peer != "":
-			_lbl_vmc_recv_status.text = "● 受信中 (%s:%d) — 接続元 %s • %d pkt/s" % [baddr, bport, peer, pps]
+			_lbl_vmc_recv_status.text = I18n.tf("● 受信中 (%s:%d) — 接続元 %s • %d pkt/s", [baddr, bport, peer, pps])
 			_lbl_vmc_recv_status.add_theme_color_override("font_color", UiTheme.STATUS_OK)
 		else:
-			_lbl_vmc_recv_status.text = "● 待機中 (%s:%d) — データ待ち" % [baddr, bport]
+			_lbl_vmc_recv_status.text = I18n.tf("● 待機中 (%s:%d) — データ待ち", [baddr, bport])
 			_lbl_vmc_recv_status.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	else:
 		var rerr := str(rx.get("error", ""))
 		if rerr == "":
 			rerr = str(vmc.get("last_error", ""))
 		if rerr != "":
-			_lbl_vmc_recv_status.text = "● 受信停止・エラー: " + rerr
+			_lbl_vmc_recv_status.text = I18n.t("● 受信停止・エラー: ") + rerr
 			_lbl_vmc_recv_status.add_theme_color_override("font_color", UiTheme.DANGER_TEXT)
 		elif bool(vmc.get("recv_enabled", true)):
-			_lbl_vmc_recv_status.text = "● 受信未起動（連携サーバー停止中またはポート競合）"
+			_lbl_vmc_recv_status.text = I18n.t("● 受信未起動（連携サーバー停止中またはポート競合）")
 			_lbl_vmc_recv_status.add_theme_color_override("font_color", UiTheme.STATUS_WARN)
 		else:
-			_lbl_vmc_recv_status.text = "● 受信オフ"
+			_lbl_vmc_recv_status.text = I18n.t("● 受信オフ")
 			_lbl_vmc_recv_status.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 
 	var tx: Dictionary = vmc.get("sender", {})
@@ -384,16 +400,16 @@ func _update_vmc_status_labels(vmc: Dictionary) -> void:
 		var sent := int(tx.get("packets_sent", 0))
 		var terr := str(tx.get("last_error", ""))
 		if terr != "":
-			_lbl_vmc_send_status.text = "● 送信エラー (%s): %s" % [tgt, terr]
+			_lbl_vmc_send_status.text = I18n.tf("● 送信エラー (%s): %s", [tgt, terr])
 			_lbl_vmc_send_status.add_theme_color_override("font_color", UiTheme.DANGER_TEXT)
 		else:
-			_lbl_vmc_send_status.text = "● 送信中 → %s • %d パケット送信済み" % [tgt, sent]
+			_lbl_vmc_send_status.text = I18n.tf("● 送信中 → %s • %d パケット送信済み", [tgt, sent])
 			_lbl_vmc_send_status.add_theme_color_override("font_color", UiTheme.STATUS_OK)
 	else:
 		var serr := str(tx.get("error", vmc.get("last_error", "")))
 		if serr != "":
-			_lbl_vmc_send_status.text = "● 送信停止: " + serr
+			_lbl_vmc_send_status.text = I18n.t("● 送信停止: ") + serr
 			_lbl_vmc_send_status.add_theme_color_override("font_color", UiTheme.STATUS_WARN)
 		else:
-			_lbl_vmc_send_status.text = "● 送信オフ"
+			_lbl_vmc_send_status.text = I18n.t("● 送信オフ")
 			_lbl_vmc_send_status.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)

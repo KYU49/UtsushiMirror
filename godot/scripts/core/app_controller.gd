@@ -24,6 +24,7 @@ const UpdateCheckerScript := preload("res://scripts/core/update_checker.gd")
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 @onready var bridge: VrmBridge = $VrmBridge
 @onready var main_bg_layer: CanvasLayer = $MainBgLayer
@@ -117,8 +118,15 @@ var _spring_preset: String = "default"
 var _spring_wind: Vector3 = Vector3.ZERO
 var _direct_bone_euler_deg: Dictionary = {}
 var _cfg_settings_visible: bool = true
+var language_mode: String = "auto"
 
 var _overlay_layer: CanvasLayer = null
+var _overlay_title_lbl: Label = null
+var _overlay_sub_lbl: Label = null
+var _overlay_guide_lbl: Label = null
+var _overlay_btn_open: Button = null
+var _overlay_btn_sample: Button = null
+var _overlay_btn_settings: Button = null
 var _toast_layer: CanvasLayer = null
 var _overlay_error_lbl: Label = null
 var _context_menu: PopupMenu = null
@@ -292,6 +300,7 @@ func _ready() -> void:
 		get_window().files_dropped.connect(_on_files_dropped)
 
 	_update_overlay_visibility()
+	_refresh_window_title()
 	_emit_state_changed()
 	_load_initial_cmdline_model()
 	_build_tray_icon()
@@ -337,16 +346,16 @@ func _start_dropped_lipsync(path: String) -> void:
 	var r: Dictionary = start_lipsync({"path": path})
 	if settings_window != null:
 		if r.get("ok", false):
-			settings_window.show_snackbar("音声に口を合わせています: %s (%.1f 秒)" % [path.get_file(), float(r.get("duration_sec", 0.0))])
+			settings_window.show_snackbar(I18n.tf("音声に口を合わせています: %s (%.1f 秒)", [path.get_file(), float(r.get("duration_sec", 0.0))]))
 		else:
-			settings_window.show_snackbar("リップシンクできません: " + str(r.get("error", "")))
+			settings_window.show_snackbar(I18n.t("リップシンクできません: ") + str(r.get("error", "")))
 
 
 # ---------------------------------------------------------------- リップシンク
 ## 口の動きの元を選ぶ。選び直したら、動いている方を止めて口を閉じる
 func set_lipsync_mode(mode: String) -> Dictionary:
 	if not mode in LIPSYNC_MODES:
-		return {"ok": false, "error": "mode は off / audio / text のどれかです"}
+		return {"ok": false, "error": I18n.t("mode は off / audio / text のどれかです")}
 	if mode != lipsync_mode:
 		lip_sync.stop()
 		motion.stop_talk()
@@ -356,8 +365,8 @@ func set_lipsync_mode(mode: String) -> Dictionary:
 
 
 func _lipsync_mode_error(want: String) -> Dictionary:
-	return {"ok": false, "error": "口の動きが「%s」になっています。「%s」に切り替えると使えます (設定の表情・口パク → リップシンク、または vrm_set_lipsync_mode で mode=%s)" % [
-		LIPSYNC_MODE_NAMES[lipsync_mode], LIPSYNC_MODE_NAMES[want], want]}
+	return {"ok": false, "error": I18n.tf("口の動きが「%s」になっています。「%s」に切り替えると使えます (設定の表情・口パク → リップシンク、または vrm_set_lipsync_mode で mode=%s)", [
+		I18n.t(LIPSYNC_MODE_NAMES[lipsync_mode]), I18n.t(LIPSYNC_MODE_NAMES[want]), want])}
 
 
 ## 音声・動画ファイルに口を合わせる (口の動きが「音声から」のときだけ)
@@ -423,7 +432,7 @@ func _make_clip_loader(path: String, clip_name: String) -> Callable:
 		var loaded: Dictionary = _load_motion_clip(path, clip_name)
 		if loaded.get("ok", false):
 			return loaded["clip"]
-		push_warning("アニメーションを読めません: %s (%s)" % [path, loaded.get("error", "")])
+		push_warning(I18n.tf("アニメーションを読めません: %s (%s)", [path, loaded.get("error", "")]))
 		return null
 
 
@@ -504,7 +513,7 @@ func list_shader_presets() -> Array:
 func save_shader_preset(preset_name: String) -> Dictionary:
 	var nm := preset_name.strip_edges().validate_filename()
 	if nm == "":
-		return {"ok": false, "error": "名前を入れてください"}
+		return {"ok": false, "error": I18n.t("名前を入れてください")}
 	return export_effects(presets_dir("shaders").path_join(nm + ".umshader"))
 
 
@@ -512,7 +521,7 @@ func apply_shader_preset(preset_name: String) -> Dictionary:
 	for p in list_shader_presets():
 		if p.name == preset_name:
 			return import_effects(p.path)
-	return {"ok": false, "error": "プリセットがありません: " + preset_name}
+	return {"ok": false, "error": I18n.t("プリセットがありません: ") + preset_name}
 
 
 func _poll_rpc() -> void:
@@ -576,6 +585,8 @@ func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dict
 				_reply_ok(client_id, id_json, mres)
 			else:
 				_reply_err(client_id, id_json, -32602, str(mres.get("error", "")))
+		"set_language":
+			_reply_ok(client_id, id_json, set_language_mode(str(params.get("language", "auto"))))
 		"reload_presets":
 			_reply_ok(client_id, id_json, {"animations": reload_animation_presets(), "shaders": list_shader_presets()})
 		"apply_shader_preset":
@@ -1133,7 +1144,7 @@ func apply_vmc_settings(d: Dictionary) -> Dictionary:
 	if vmc_send_enabled and vmc_recv_enabled and vmc_send_port == osc_port and is_local:
 		vmc_send_enabled = false
 		need_send = true
-		guard_err = "送信先と受信ポートが同じ (:%d) ため自己ループ防止により送信をオフにしました" % osc_port
+		guard_err = I18n.tf("送信先と受信ポートが同じ (:%d) ため自己ループ防止により送信をオフにしました", [osc_port])
 
 	var res := {"ok": guard_err == "", "error": guard_err}
 	if bridge != null and (need_recv or need_send):
@@ -1210,7 +1221,7 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	var res: Dictionary = VrmLoaderScript.load_vrm(path, bridge)
 	if not res.get("ok", false):
 		if _overlay_error_lbl != null:
-			_overlay_error_lbl.text = "読み込みエラー: " + str(res.get("error", "unknown error"))
+			_overlay_error_lbl.text = I18n.t("読み込みエラー: ") + str(res.get("error", "unknown error"))
 			_overlay_error_lbl.visible = true
 		return res
 	if _overlay_error_lbl != null:
@@ -1256,6 +1267,7 @@ func unload_vrm(restore_window_if_empty: bool = true) -> void:
 	if restore_window_if_empty:
 		_ensure_operable_window()
 	_update_overlay_visibility()
+	_refresh_window_title()
 	_emit_state_changed()
 
 
@@ -1514,13 +1526,13 @@ func _persist_recent_settings() -> void:
 ## 反映したあとは、ふだんの保存先にも保存する (次に起動したときもこの設定になる)。
 func import_settings(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		return {"ok": false, "error": "ファイルがありません"}
+		return {"ok": false, "error": I18n.t("ファイルがありません")}
 	var d = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(d) != TYPE_DICTIONARY:
-		return {"ok": false, "error": "設定ファイルとして読めません"}
+		return {"ok": false, "error": I18n.t("設定ファイルとして読めません")}
 	var kind := str(d.get("kind", ""))
 	if kind != SETTINGS_FILE_KIND and not (kind == "" and d.has("version") and d.has("camera")):
-		return {"ok": false, "error": "うつしみらーの設定ファイルではありません"}
+		return {"ok": false, "error": I18n.t("うつしみらーの設定ファイルではありません")}
 	# 同じモデルを読み込み直さない
 	if current_vrm != null and str(d.get("last_vrm_path", "")) == current_vrm.model_path:
 		d.erase("last_vrm_path")
@@ -1558,6 +1570,7 @@ func build_config_dict() -> Dictionary:
 	out_dict["record_lipsync_audio"] = capture_manager.record_lipsync_audio
 	return {
 		"version": 1,
+		"language": language_mode,
 		"last_vrm_path": current_vrm.model_path if current_vrm != null else "",
 		"recent_vrm_paths": recent_vrm_paths.duplicate(),
 		"recent_settings_paths": recent_settings_paths.duplicate(),
@@ -1605,6 +1618,8 @@ func get_full_state() -> Dictionary:
 	var win_dict: Dictionary = bg_manager.window_to_dict()
 	win_dict["settings_visible"] = settings_window.visible if settings_window != null else false
 	return {
+		"language": language_mode,
+		"effective_language": I18n.lang(),
 		"model_loaded": current_vrm != null,
 		"model_path": current_vrm.model_path if current_vrm != null else "",
 		"model_name": current_vrm.first_person.meta.get("name", "") if current_vrm != null else "",
@@ -1642,6 +1657,8 @@ func get_full_state() -> Dictionary:
 
 
 func _apply_config_dict(cfg: Dictionary) -> void:
+	if cfg.has("language"):
+		set_language_mode(str(cfg["language"]), false)
 	if cfg.has("recent_vrm_paths") and typeof(cfg["recent_vrm_paths"]) == TYPE_ARRAY:
 		recent_vrm_paths.clear()
 		for p in cfg["recent_vrm_paths"]:
@@ -1789,6 +1806,47 @@ func _emit_state_changed() -> void:
 # Main Window Guidance Overlay, Context Menu, File Dialogs & Settings Window
 # ---------------------------------------------------------------------------
 
+func set_language_mode(mode: String, emit: bool = true) -> Dictionary:
+	var prev_lang := I18n.lang()
+	language_mode = I18n.normalize_mode(mode)
+	var new_lang := I18n.set_mode(language_mode)
+	if new_lang != prev_lang:
+		_refresh_ui_for_language()
+	if emit:
+		_emit_state_changed()
+	return {"ok": true, "language": language_mode, "effective_language": new_lang}
+
+
+func _refresh_window_title() -> void:
+	if get_window() != null:
+		get_window().title = I18n.t("うつしみらー")
+
+
+func _refresh_ui_for_language() -> void:
+	_refresh_window_title()
+	_refresh_file_dialog_filters()
+	_refresh_overlay_texts()
+	_populate_static_ctx_menus()
+	_refresh_context_menu()
+	_refresh_tray_texts()
+	if settings_window != null and settings_window.has_method("rebuild_for_language"):
+		settings_window.rebuild_for_language()
+
+
+func _refresh_file_dialog_filters() -> void:
+	if _main_dialog_vrma != null:
+		_main_dialog_vrma.filters = PackedStringArray([
+			I18n.t("*.vrma,*.npz ; アニメーション (VRMA / SMPL の npz)"),
+			"*.vrma ; VRM Animation",
+			I18n.t("*.npz ; SMPL 系のモーション (AMASS など)"),
+		])
+	if _main_dialog_bg_video != null:
+		_main_dialog_bg_video.filters = PackedStringArray([
+			I18n.t("*.mp4,*.webm,*.mov,*.mkv,*.avi,*.m4v,*.wmv,*.ogv ; 動画"),
+			I18n.t("*.ogv ; Ogg Theora (変換なしで使えます)"),
+		])
+
+
 func _build_main_file_dialogs() -> void:
 	var th := UiThemeScript.get_theme()
 
@@ -1806,7 +1864,6 @@ func _build_main_file_dialogs() -> void:
 	_main_dialog_vrma.theme = th
 	_main_dialog_vrma.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_main_dialog_vrma.access = FileDialog.ACCESS_FILESYSTEM
-	_main_dialog_vrma.filters = PackedStringArray(["*.vrma,*.npz ; アニメーション (VRMA / SMPL の npz)", "*.vrma ; VRM Animation", "*.npz ; SMPL 系のモーション (AMASS など)"])
 	_main_dialog_vrma.file_selected.connect(func(p: String): load_vrma_file(p, "", true))
 	add_child(_main_dialog_vrma)
 
@@ -1824,9 +1881,9 @@ func _build_main_file_dialogs() -> void:
 	_main_dialog_bg_video.theme = th
 	_main_dialog_bg_video.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_main_dialog_bg_video.access = FileDialog.ACCESS_FILESYSTEM
-	_main_dialog_bg_video.filters = PackedStringArray(["*.mp4,*.webm,*.mov,*.mkv,*.avi,*.m4v,*.wmv,*.ogv ; 動画", "*.ogv ; Ogg Theora (変換なしで使えます)"])
 	_main_dialog_bg_video.file_selected.connect(func(p: String): bg_manager.apply_background({"mode": "video", "video_path": p}))
 	add_child(_main_dialog_bg_video)
+	_refresh_file_dialog_filters()
 
 
 func open_vrm_file_dialog() -> void:
@@ -1890,51 +1947,40 @@ func _build_main_overlay() -> void:
 	vb.add_theme_constant_override("separation", 12)
 	card.add_child(vb)
 
-	var title_lbl := Label.new()
-	title_lbl.text = "うつしみらー"
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 26)
-	vb.add_child(title_lbl)
+	_overlay_title_lbl = Label.new()
+	_overlay_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_title_lbl.add_theme_font_size_override("font_size", 26)
+	vb.add_child(_overlay_title_lbl)
 
-	var sub_lbl := Label.new()
-	sub_lbl.text = "ここに .vrm ファイルをドラッグ＆ドロップして読み込み"
-	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub_lbl.add_theme_font_size_override("font_size", 18)
-	sub_lbl.add_theme_color_override("font_color", Color("#ff8a90"))
-	vb.add_child(sub_lbl)
+	_overlay_sub_lbl = Label.new()
+	_overlay_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_sub_lbl.add_theme_font_size_override("font_size", 18)
+	_overlay_sub_lbl.add_theme_color_override("font_color", Color("#ff8a90"))
+	vb.add_child(_overlay_sub_lbl)
 
-	var guide_lbl := Label.new()
-	guide_lbl.text = (
-		"• .vrm / .vrma ファイルをウィンドウへそのままドロップできます\n"
-		+ "• カメラ操作: 左ドラッグ回転 / Shift+左または中ドラッグ平行移動 / ホイール拡大縮小\n"
-		+ "• 右クリック: メニューを開く（設定ウィンドウの再表示・ポーズ・背景切替など）\n"
-		+ "• F1〜F10: 表情切替 / F11: スクショ / F12: 録画 / Ctrl+Shift+S: 設定表示切替"
-	)
-	guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	guide_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, 1.0))
-	vb.add_child(guide_lbl)
+	_overlay_guide_lbl = Label.new()
+	_overlay_guide_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_overlay_guide_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, 1.0))
+	vb.add_child(_overlay_guide_lbl)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_row.add_theme_constant_override("separation", 10)
 	vb.add_child(btn_row)
 
-	var b_open := Button.new()
-	b_open.text = "VRM を開く..."
-	b_open.pressed.connect(open_vrm_file_dialog)
-	btn_row.add_child(b_open)
+	_overlay_btn_open = Button.new()
+	_overlay_btn_open.pressed.connect(open_vrm_file_dialog)
+	btn_row.add_child(_overlay_btn_open)
 
-	var b_sample := Button.new()
-	b_sample.text = "サンプル読込 (Seed-san)"
-	b_sample.pressed.connect(func():
+	_overlay_btn_sample = Button.new()
+	_overlay_btn_sample.pressed.connect(func():
 		load_vrm(ConfigManagerScript.get_app_root_dir().path_join("assets/samples/Seed-san.vrm"))
 	)
-	btn_row.add_child(b_sample)
+	btn_row.add_child(_overlay_btn_sample)
 
-	var b_settings := Button.new()
-	b_settings.text = "設定ウィンドウを開く"
-	b_settings.pressed.connect(open_settings_window)
-	btn_row.add_child(b_settings)
+	_overlay_btn_settings = Button.new()
+	_overlay_btn_settings.pressed.connect(open_settings_window)
+	btn_row.add_child(_overlay_btn_settings)
 
 	_overlay_error_lbl = Label.new()
 	_overlay_error_lbl.visible = false
@@ -1942,6 +1988,27 @@ func _build_main_overlay() -> void:
 	_overlay_error_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_error_lbl.add_theme_color_override("font_color", Color("#ff7b7b"))
 	vb.add_child(_overlay_error_lbl)
+	_refresh_overlay_texts()
+
+
+func _refresh_overlay_texts() -> void:
+	if _overlay_title_lbl != null:
+		_overlay_title_lbl.text = I18n.t("うつしみらー")
+	if _overlay_sub_lbl != null:
+		_overlay_sub_lbl.text = I18n.t("ここに .vrm ファイルをドラッグ＆ドロップして読み込み")
+	if _overlay_guide_lbl != null:
+		_overlay_guide_lbl.text = I18n.t(
+			"• .vrm / .vrma ファイルをウィンドウへそのままドロップできます\n"
+			+ "• カメラ操作: 左ドラッグ回転 / Shift+左または中ドラッグ平行移動 / ホイール拡大縮小\n"
+			+ "• 右クリック: メニューを開く（設定ウィンドウの再表示・ポーズ・背景切替など）\n"
+			+ "• F1〜F10: 表情切替 / F11: スクショ / F12: 録画 / Ctrl+Shift+S: 設定表示切替"
+		)
+	if _overlay_btn_open != null:
+		_overlay_btn_open.text = I18n.t("VRM を開く...")
+	if _overlay_btn_sample != null:
+		_overlay_btn_sample.text = I18n.t("サンプル読込 (Seed-san)")
+	if _overlay_btn_settings != null:
+		_overlay_btn_settings.text = I18n.t("設定ウィンドウを開く")
 
 
 func _update_overlay_visibility() -> void:
@@ -1964,21 +2031,11 @@ func _build_context_menu() -> void:
 
 	_ctx_cam_menu = PopupMenu.new()
 	_ctx_cam_menu.theme = th
-	var cam_labels := ["全身 (full_body)", "バストアップ (bust)", "顔アップ (face)", "背面 (back)", "左側面 (left)", "右側面 (right)", "俯瞰 (top_down)"]
-	for i in range(cam_labels.size()):
-		_ctx_cam_menu.add_item(cam_labels[i], i)
-	_ctx_cam_menu.add_separator()
-	_ctx_cam_menu.add_item("オートフレーム", 99)
 	_ctx_cam_menu.id_pressed.connect(_on_ctx_cam_id)
 	_context_menu.add_child(_ctx_cam_menu)
 
 	_ctx_expr_menu = PopupMenu.new()
 	_ctx_expr_menu.theme = th
-	var expr_labels := ["通常", "笑顔", "怒り", "悲しみ", "リラックス", "驚き"]
-	for i in range(expr_labels.size()):
-		_ctx_expr_menu.add_item(expr_labels[i], i)
-	_ctx_expr_menu.add_separator()
-	_ctx_expr_menu.add_item("表情をリセット", 999)
 	_ctx_expr_menu.id_pressed.connect(_on_ctx_expr_id)
 	_context_menu.add_child(_ctx_expr_menu)
 
@@ -1994,17 +2051,39 @@ func _build_context_menu() -> void:
 
 	_ctx_bg_menu = PopupMenu.new()
 	_ctx_bg_menu.theme = th
-	_ctx_bg_menu.add_item("単色 (Solid)", 0)
-	_ctx_bg_menu.add_item("クロマキー緑", 1)
-	_ctx_bg_menu.add_item("クロマキー青", 2)
-	_ctx_bg_menu.add_item("グラデーション", 3)
-	_ctx_bg_menu.add_item("デスクトップ透過 (マスコット)", 4)
-	_ctx_bg_menu.add_item("通常ウィンドウに戻す", 5)
-	_ctx_bg_menu.add_separator()
-	_ctx_bg_menu.add_check_item("常に最前面", 10)
-	_ctx_bg_menu.add_check_item("クリックスルー (解除はタスクトレイから)", 11)
 	_ctx_bg_menu.id_pressed.connect(_on_ctx_bg_id)
 	_context_menu.add_child(_ctx_bg_menu)
+	_populate_static_ctx_menus()
+
+
+func _populate_static_ctx_menus() -> void:
+	if _ctx_cam_menu != null:
+		_ctx_cam_menu.clear()
+		var cam_labels := ["全身 (full_body)", "バストアップ (bust)", "顔アップ (face)", "背面 (back)", "左側面 (left)", "右側面 (right)", "俯瞰 (top_down)"]
+		for i in range(cam_labels.size()):
+			_ctx_cam_menu.add_item(I18n.t(cam_labels[i]), i)
+		_ctx_cam_menu.add_separator()
+		_ctx_cam_menu.add_item(I18n.t("オートフレーム"), 99)
+
+	if _ctx_expr_menu != null:
+		_ctx_expr_menu.clear()
+		var expr_labels := ["通常", "笑顔", "怒り", "悲しみ", "リラックス", "驚き"]
+		for i in range(expr_labels.size()):
+			_ctx_expr_menu.add_item(I18n.t(expr_labels[i]), i)
+		_ctx_expr_menu.add_separator()
+		_ctx_expr_menu.add_item(I18n.t("表情をリセット"), 999)
+
+	if _ctx_bg_menu != null:
+		_ctx_bg_menu.clear()
+		_ctx_bg_menu.add_item(I18n.t("単色 (Solid)"), 0)
+		_ctx_bg_menu.add_item(I18n.t("クロマキー緑"), 1)
+		_ctx_bg_menu.add_item(I18n.t("クロマキー青"), 2)
+		_ctx_bg_menu.add_item(I18n.t("グラデーション"), 3)
+		_ctx_bg_menu.add_item(I18n.t("デスクトップ透過 (マスコット)"), 4)
+		_ctx_bg_menu.add_item(I18n.t("通常ウィンドウに戻す"), 5)
+		_ctx_bg_menu.add_separator()
+		_ctx_bg_menu.add_check_item(I18n.t("常に最前面"), 10)
+		_ctx_bg_menu.add_check_item(I18n.t("クリックスルー (解除はタスクトレイから)"), 11)
 
 
 func _refresh_context_menu() -> void:
@@ -2013,39 +2092,39 @@ func _refresh_context_menu() -> void:
 	_context_menu.clear()
 
 	var sw_vis: bool = settings_window != null and settings_window.visible
-	_context_menu.add_item("設定ウィンドウを閉じる" if sw_vis else "設定ウィンドウを開く", 1)
-	var trk_label := "▶ トラッキング開始"
+	_context_menu.add_item(I18n.t("設定ウィンドウを閉じる" if sw_vis else "設定ウィンドウを開く"), 1)
+	var trk_label := I18n.t("▶ トラッキング開始")
 	if tracking != null:
 		if tracking.is_running():
-			trk_label = "■ トラッキング停止"
+			trk_label = I18n.t("■ トラッキング停止")
 		elif not tracking.is_installed():
-			trk_label = "⬇ トラッキングをインストール..."
+			trk_label = I18n.t("⬇ トラッキングをインストール...")
 	_context_menu.add_item(trk_label, 20)
 	_context_menu.add_separator()
 
 	_ctx_file_menu.clear()
-	_ctx_file_menu.add_item("VRM を開く...", 2)
-	_ctx_file_menu.add_item("VRMA モーションを開く...", 3)
+	_ctx_file_menu.add_item(I18n.t("VRM を開く..."), 2)
+	_ctx_file_menu.add_item(I18n.t("VRMA モーションを開く..."), 3)
 	_ctx_file_menu.add_separator()
-	_ctx_file_menu.add_item("サンプル読込 (Seed-san)", 4)
-	_ctx_file_menu.add_item("モデルをアンロード", 5)
+	_ctx_file_menu.add_item(I18n.t("サンプル読込 (Seed-san)"), 4)
+	_ctx_file_menu.add_item(I18n.t("モデルをアンロード"), 5)
 	_ctx_file_menu.set_item_disabled(_ctx_file_menu.get_item_index(5), current_vrm == null)
-	_context_menu.add_submenu_node_item("モデル・ファイル", _ctx_file_menu, 13)
+	_context_menu.add_submenu_node_item(I18n.t("モデル・ファイル"), _ctx_file_menu, 13)
 	_context_menu.add_separator()
 
-	_context_menu.add_submenu_node_item("カメラ", _ctx_cam_menu, 10)
-	_context_menu.add_submenu_node_item("表情", _ctx_expr_menu, 14)
+	_context_menu.add_submenu_node_item(I18n.t("カメラ"), _ctx_cam_menu, 10)
+	_context_menu.add_submenu_node_item(I18n.t("表情"), _ctx_expr_menu, 14)
 
 	_ctx_prop_menu.clear()
 	var cur_prop := str(prop_settings.get("prop", ""))
-	_ctx_prop_menu.add_check_item("なし", 0)
+	_ctx_prop_menu.add_check_item(I18n.t("なし"), 0)
 	_ctx_prop_menu.set_item_checked(_ctx_prop_menu.get_item_index(0), cur_prop == "")
 	for i in range(VrmPropsScript.ORDER.size()):
 		var pid: String = str(VrmPropsScript.ORDER[i])
-		var pname: String = str(VrmPropsScript.PROPS[pid].name)
+		var pname: String = I18n.t(str(VrmPropsScript.PROPS[pid].name))
 		_ctx_prop_menu.add_check_item(pname, i + 1)
 		_ctx_prop_menu.set_item_checked(_ctx_prop_menu.get_item_index(i + 1), cur_prop == pid)
-	_context_menu.add_submenu_node_item("小物", _ctx_prop_menu, 15)
+	_context_menu.add_submenu_node_item(I18n.t("小物"), _ctx_prop_menu, 15)
 
 	_ctx_anim_menu.clear()
 	for c in _ctx_anim_menu.get_children():
@@ -2069,7 +2148,7 @@ func _refresh_context_menu() -> void:
 			if parts[key].is_empty():
 				continue
 			if has_gender:
-				sub.add_separator({"female": "女性", "male": "男性", "": "共通"}[key])
+				sub.add_separator(I18n.t({"female": "女性", "male": "男性", "": "共通"}[key]))
 			for nm in parts[key]:
 				var id := _ctx_anim_names.size()
 				_ctx_anim_names.append(nm)
@@ -2077,19 +2156,19 @@ func _refresh_context_menu() -> void:
 				var on: bool = vrma_player.playing and vrma_player.current_name == nm
 				sub.set_item_checked(sub.get_item_index(id), on)
 				any_playing = any_playing or on
-		_ctx_anim_menu.add_submenu_node_item(("● " if any_playing else "") + str(g[0]), sub)
+		_ctx_anim_menu.add_submenu_node_item(("● " if any_playing else "") + AnimCategoryScript.category_display_name(str(g[0])), sub)
 	_ctx_anim_menu.add_separator()
-	_ctx_anim_menu.add_item("停止 / リセット (Rest Pose)", 999)
-	_context_menu.add_submenu_node_item("モーション", _ctx_anim_menu, 11)
+	_ctx_anim_menu.add_item(I18n.t("停止 / リセット (Rest Pose)"), 999)
+	_context_menu.add_submenu_node_item(I18n.t("モーション"), _ctx_anim_menu, 11)
 
 	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(10), bg_manager.win_always_on_top)
 	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(11), bg_manager.win_click_through)
-	_context_menu.add_submenu_node_item("背景・ウィンドウ", _ctx_bg_menu, 12)
+	_context_menu.add_submenu_node_item(I18n.t("背景・ウィンドウ"), _ctx_bg_menu, 12)
 	_context_menu.add_separator()
 
-	_context_menu.add_item("スクリーンショット撮影 (F11)", 6)
+	_context_menu.add_item(I18n.t("スクリーンショット撮影 (F11)"), 6)
 	_context_menu.add_separator()
-	_context_menu.add_item("終了", 9)
+	_context_menu.add_item(I18n.t("終了"), 9)
 
 
 func _on_main_right_clicked(_local_pos: Vector2) -> void:
@@ -2135,7 +2214,7 @@ func _on_context_menu_id(id: int) -> void:
 				else:
 					var r: Dictionary = start_tracking()
 					if not r.get("ok", false) and settings_window != null:
-						settings_window.show_snackbar("トラッキング開始エラー: " + str(r.get("error", "")))
+						settings_window.show_snackbar(I18n.t("トラッキング開始エラー: ") + str(r.get("error", "")))
 
 
 func _on_ctx_cam_id(id: int) -> void:
@@ -2475,9 +2554,9 @@ func prop_state() -> Dictionary:
 ## 小物を持たせる。prop = "" で放す。hand は片手で持つものの手 ("right" / "left"、空なら今のまま)
 func set_prop(prop: String, hand: String = "", emit: bool = true) -> Dictionary:
 	if prop != "" and not VrmPropsScript.PROPS.has(prop):
-		return {"ok": false, "error": "小物がありません: %s (使えるもの: %s)" % [prop, ", ".join(VrmPropsScript.ORDER)]}
+		return {"ok": false, "error": I18n.tf("小物がありません: %s (使えるもの: %s)", [prop, ", ".join(VrmPropsScript.ORDER)])}
 	if hand != "" and not (hand in ["left", "right"]):
-		return {"ok": false, "error": "hand は left か right です"}
+		return {"ok": false, "error": I18n.t("hand は left か right です")}
 	prop_settings["prop"] = prop
 	if hand != "":
 		prop_settings["hand"] = hand
@@ -2524,9 +2603,9 @@ func set_prop_options(params: Dictionary, emit: bool = true) -> Dictionary:
 ## 小物の動き: "drink" (飲み物を口へ運んで飲む。トラッキングしていない手のとき)
 func prop_action(action: String) -> Dictionary:
 	if current_vrm == null or current_vrm.props == null:
-		return {"ok": false, "error": "モデルがありません"}
+		return {"ok": false, "error": I18n.t("モデルがありません")}
 	if not current_vrm.props.start_action(action):
-		return {"ok": false, "error": "今の小物ではできない動きです: " + action}
+		return {"ok": false, "error": I18n.t("今の小物ではできない動きです: ") + action}
 	return {"ok": true}
 
 
@@ -2675,7 +2754,7 @@ func start_tracking() -> Dictionary:
 	if not vmc_recv_enabled:
 		apply_vmc_settings({"recv_enabled": true})
 	if bridge == null or not bridge.is_servers_running():
-		return {"ok": false, "error": "OSC/VMC 受信サーバーが動いていません"}
+		return {"ok": false, "error": I18n.t("OSC/VMC 受信サーバーが動いていません")}
 	_clear_vmc_pose()
 	var r: Dictionary = tracking.start(osc_port)
 	state_changed.emit()
@@ -2738,7 +2817,7 @@ func _ensure_operable_window() -> void:
 		bm.restore_normal_window()
 		print("No VRM shown: window restored to normal (transparent/borderless/click-through off)")
 		if settings_window != null and settings_window.has_method("show_snackbar"):
-			settings_window.show_snackbar("モデルが表示されていないため、透過・枠なし・クリックスルー・最前面を解除しました。", "", Callable(), 8.0)
+			settings_window.show_snackbar(I18n.t("モデルが表示されていないため、透過・枠なし・クリックスルー・最前面を解除しました。"), "", Callable(), 8.0)
 
 
 var _tray: StatusIndicator = null
@@ -2751,16 +2830,10 @@ func _build_tray_icon() -> void:
 		return
 	_tray_menu = PopupMenu.new()
 	_tray_menu.theme = UiThemeScript.get_theme()
-	_tray_menu.add_item("設定ウィンドウを開く  (Ctrl+Shift+S)", 0)
-	_tray_menu.add_item("クリックスルーを解除", 1)
-	_tray_menu.add_item("通常のウィンドウに戻す", 2)
-	_tray_menu.add_separator()
-	_tray_menu.add_item("終了", 9)
 	_tray_menu.id_pressed.connect(_on_tray_menu)
 	add_child(_tray_menu)
 
 	_tray = StatusIndicator.new()
-	_tray.tooltip = "うつしみらー — クリックで設定ウィンドウ / 右クリックでメニュー"
 	_tray.icon = _make_tray_texture()
 	_tray.pressed.connect(func(button: int, _pos: Vector2i):
 		if button == MOUSE_BUTTON_LEFT:
@@ -2768,6 +2841,19 @@ func _build_tray_icon() -> void:
 	)
 	add_child(_tray)
 	_tray.menu = _tray.get_path_to(_tray_menu)  # ツリーに入れてから設定する
+	_refresh_tray_texts()
+
+
+func _refresh_tray_texts() -> void:
+	if _tray_menu != null:
+		_tray_menu.clear()
+		_tray_menu.add_item(I18n.t("設定ウィンドウを開く  (Ctrl+Shift+S)"), 0)
+		_tray_menu.add_item(I18n.t("クリックスルーを解除"), 1)
+		_tray_menu.add_item(I18n.t("通常のウィンドウに戻す"), 2)
+		_tray_menu.add_separator()
+		_tray_menu.add_item(I18n.t("終了"), 9)
+	if _tray != null:
+		_tray.tooltip = I18n.t("うつしみらー — クリックで設定ウィンドウ / 右クリックでメニュー")
 
 
 func _on_tray_menu(id: int) -> void:
@@ -2882,10 +2968,10 @@ func take_screenshot() -> Dictionary:
 	if r.get("ok", false):
 		var path := str(r.get("path", ""))
 		last_screenshot_path = path
-		notify("📷 スクリーンショットを保存しました: %s" % path.get_file(), "フォルダを開く",
+		notify(I18n.tf("📷 スクリーンショットを保存しました: %s", [path.get_file()]), I18n.t("フォルダを開く"),
 			func(): OS.shell_show_in_file_manager(path), 6.0)
 	else:
-		notify("スクリーンショットに失敗しました: %s" % str(r.get("error", "")), "", Callable(), 8.0)
+		notify(I18n.tf("スクリーンショットに失敗しました: %s", [str(r.get("error", ""))]), "", Callable(), 8.0)
 	_emit_state_changed()
 	return r
 
@@ -2948,10 +3034,10 @@ func export_effects(path: String) -> Dictionary:
 ## 見た目・効果の設定ファイル (.umshader) か、設定ファイル (.umset) の見た目・効果の部分だけを読み込む。
 func import_effects(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		return {"ok": false, "error": "ファイルがありません"}
+		return {"ok": false, "error": I18n.t("ファイルがありません")}
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY:
-		return {"ok": false, "error": "見た目・効果の設定ファイルではありません"}
+		return {"ok": false, "error": I18n.t("見た目・効果の設定ファイルではありません")}
 	var kind := str(data.get("kind", ""))
 	if kind == SETTINGS_FILE_KIND or (kind == "" and data.has("version") and data.has("camera")):
 		# 設定ファイル (.umset) からは、見た目・効果の部分 (画面効果と露出・Bloom 等) だけを取り出す
@@ -2959,7 +3045,7 @@ func import_effects(path: String) -> Dictionary:
 		var lt_d: Dictionary = lt if typeof(lt) == TYPE_DICTIONARY else {}
 		data = {"effects": data.get("effects"), "shadow": lt_d, "env": lt_d}
 	elif kind != EFFECTS_FILE_KIND:
-		return {"ok": false, "error": "見た目・効果の設定ファイルではありません"}
+		return {"ok": false, "error": I18n.t("見た目・効果の設定ファイルではありません")}
 	if typeof(data.get("effects")) == TYPE_DICTIONARY:
 		post_effects.load_dict(data["effects"])
 	var lt_patch := {}

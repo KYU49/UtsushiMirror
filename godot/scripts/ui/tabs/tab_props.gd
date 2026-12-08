@@ -2,6 +2,7 @@ extends RefCounted
 
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _opt_prop: OptionButton
@@ -42,8 +43,8 @@ func build(win, vb: VBoxContainer) -> void:
 	var prow := HBoxContainer.new()
 	prow.add_theme_constant_override("separation", 8)
 	_btn_drink = Button.new()
-	_btn_drink.text = "飲む"
-	_btn_drink.tooltip_text = "飲み物を口へ運んで飲みます (トラッキングしていないとき)"
+	_btn_drink.text = I18n.t("飲む")
+	_btn_drink.tooltip_text = I18n.t("飲み物を口へ運んで飲みます (トラッキングしていないとき)")
 	_btn_drink.pressed.connect(func():
 		if _win.controller != null:
 			var r: Dictionary = _win.controller.prop_action("drink")
@@ -69,17 +70,17 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_prop_options({"pad_color": "#" + col.to_html(false)}), is_sync)
 	_phone_row = UiWidgets.labeled_row(c_prop["body"], "画面の画像")
 	var b_img := Button.new()
-	b_img.text = "画像を選ぶ…"
+	b_img.text = I18n.t("画像を選ぶ…")
 	b_img.pressed.connect(func():
 		if _dlg_phone == null:
 			_dlg_phone = UiWidgets.file_dialog(_win, FileDialog.FILE_MODE_OPEN_FILE,
-				PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp, *.bmp ; 画像"]), func(path: String):
+				PackedStringArray([I18n.t("*.png, *.jpg, *.jpeg, *.webp, *.bmp ; 画像")]), func(path: String):
 					if _win.controller != null:
 						_win.controller.set_prop_options({"phone_image": path}))
 		_dlg_phone.popup_centered())
 	_phone_row.add_child(b_img)
 	var b_img_reset := Button.new()
-	b_img_reset.text = "元の画面"
+	b_img_reset.text = I18n.t("元の画面")
 	b_img_reset.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.set_prop_options({"phone_image": ""}))
@@ -110,9 +111,9 @@ func _refresh_prop_ui() -> void:
 	# アーム付きマイクでは、左右はアームを出す側
 	var hand_lbl := _opt_prop_hand.get_parent().get_child(0) as Label
 	if hand_lbl != null:
-		hand_lbl.text = "アームの側" if kind == "boom" else "持つ手"
-	_opt_prop_hand.set_item_text(0, "右" if kind == "boom" else "右手")
-	_opt_prop_hand.set_item_text(1, "左" if kind == "boom" else "左手")
+		hand_lbl.text = I18n.t("アームの側" if kind == "boom" else "持つ手")
+	_opt_prop_hand.set_item_text(0, I18n.t("右" if kind == "boom" else "右手"))
+	_opt_prop_hand.set_item_text(1, I18n.t("左" if kind == "boom" else "左手"))
 	_btn_drink.visible = str(def.get("aim", "")) == "upright"
 	_btn_drink.get_parent().visible = _btn_drink.visible
 	_sep_style.visible = pid != ""
@@ -123,7 +124,7 @@ func _refresh_prop_ui() -> void:
 	_chk_stand_auto.visible = pid == "stand_mic"
 	_sl_stand_h.get_parent().visible = pid == "stand_mic" and not bool(ps.get("stand_auto", true))
 	var img := str(ps.get("phone_image", ""))
-	_lbl_phone.text = img.get_file() if img != "" else "組み込みの画面"
+	_lbl_phone.text = img.get_file() if img != "" else I18n.t("組み込みの画面")
 	_lbl_phone.tooltip_text = img
 
 

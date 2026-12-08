@@ -3,6 +3,7 @@ extends RefCounted
 const LightDirectionPadScript := preload("res://scripts/ui/light_direction_pad.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _pad: Control
@@ -61,7 +62,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var pid: String = item[0]
 		var plabel: String = item[1]
 		var b := Button.new()
-		b.text = plabel
+		b.text = I18n.t(plabel)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			if _win.controller != null:
@@ -110,7 +111,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var az: float = item[1]
 		var el: float = item[2]
 		var qb := Button.new()
-		qb.text = qlabel
+		qb.text = I18n.t(qlabel)
 		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		qb.pressed.connect(func():
 			if _win.controller != null:
@@ -139,24 +140,24 @@ func build(win, vb: VBoxContainer) -> void:
 	dyn_row.add_theme_constant_override("separation", 8)
 	c_dyn["body"].add_child(dyn_row)
 	var b_dyn_dir := Button.new()
-	b_dyn_dir.text = "フォルダを開く"
+	b_dyn_dir.text = I18n.t("フォルダを開く")
 	b_dyn_dir.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_presets_folder("lighting"))
 	dyn_row.add_child(b_dyn_dir)
 	var b_dyn_copy := Button.new()
-	b_dyn_copy.text = "複製して編集"
-	b_dyn_copy.tooltip_text = "選んでいる動きの YAML を自分のフォルダへ写して開きます。保存すると自動で読み込み直します"
+	b_dyn_copy.text = I18n.t("複製して編集")
+	b_dyn_copy.tooltip_text = I18n.t("選んでいる動きの YAML を自分のフォルダへ写して開きます。保存すると自動で読み込み直します")
 	b_dyn_copy.pressed.connect(_dyn_copy)
 	dyn_row.add_child(b_dyn_copy)
 	var b_dyn_rel := Button.new()
-	b_dyn_rel.text = "読み込み直す"
+	b_dyn_rel.text = I18n.t("読み込み直す")
 	b_dyn_rel.pressed.connect(func():
 		if _win.controller == null:
 			return
 		_fill_dyn_options()
 		_win.controller.dynamic_lighting.reload()
-		_win.show_snackbar("動くライティングを読み込み直しました (%d 件)" % (_dyn_ids.size() - 1)))
+		_win.show_snackbar(I18n.tf("動くライティングを読み込み直しました (%d 件)", [_dyn_ids.size() - 1])))
 	dyn_row.add_child(b_dyn_rel)
 	UiWidgets.note(c_dyn["body"], "ライトの並び・色・動きを YAML で書いたものです。フォルダに .yaml を置くと、ここに並びます。止めると元のライトに戻ります。")
 	_fill_dyn_options()
@@ -215,14 +216,14 @@ func build(win, vb: VBoxContainer) -> void:
 	sh_btns.add_theme_constant_override("separation", 8)
 	c_sh["body"].add_child(sh_btns)
 	var b_sharp := Button.new()
-	b_sharp.text = "くっきり影にする"
+	b_sharp.text = I18n.t("くっきり影にする")
 	b_sharp.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHARP_SHADOW)
 	)
 	sh_btns.add_child(b_sharp)
 	var b_sh_rst := Button.new()
-	b_sh_rst.text = "落ち影を初期値に戻す"
+	b_sh_rst.text = I18n.t("落ち影を初期値に戻す")
 	b_sh_rst.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.lighting_rig.apply_params(_win.controller.lighting_rig.SHADOW_DEFAULTS)
@@ -244,13 +245,13 @@ func _fill_dyn_options() -> void:
 	_dyn_filled = true
 	_opt_dyn.clear()
 	_dyn_ids = [""]
-	_opt_dyn.add_item("なし")
+	_opt_dyn.add_item(I18n.t("なし"))
 	_opt_dyn.set_item_metadata(0, "")
 	for p in _win.controller.dynamic_lighting.list_presets():
 		var i := _opt_dyn.item_count
-		_opt_dyn.add_item(str(p.name) + ("" if p.builtin else " (自分のもの)"))
+		_opt_dyn.add_item(I18n.t(str(p.name)) + ("" if p.builtin else I18n.t(" (自分のもの)")))
 		_opt_dyn.set_item_metadata(i, str(p.id))
-		_opt_dyn.set_item_tooltip(i, str(p.description))
+		_opt_dyn.set_item_tooltip(i, I18n.t(str(p.description)))
 		_dyn_ids.append(str(p.id))
 	UiWidgets.select_option_by_meta(_opt_dyn, str(_win.controller.dynamic_lighting.preset_id))
 
@@ -269,7 +270,7 @@ func _dyn_copy() -> void:
 	_fill_dyn_options()
 	dl.apply_params({"preset": base})
 	OS.shell_open(dst_path)
-	_win.show_snackbar("%s.yaml を作りました。書き換えて保存すると、すぐに反映されます" % base)
+	_win.show_snackbar(I18n.tf("%s.yaml を作りました。書き換えて保存すると、すぐに反映されます", [base]))
 
 
 func sync(st: Dictionary) -> void:
@@ -280,7 +281,7 @@ func sync(st: Dictionary) -> void:
 			_fill_dyn_options()
 		UiWidgets.select_option_by_meta(_opt_dyn, did)
 		var err := str(dyn.get("error", ""))
-		_dyn_desc.text = ("⚠ " + err) if err != "" else str(dyn.get("description", "止まっています"))
+		_dyn_desc.text = ("⚠ " + err) if err != "" else I18n.t(str(dyn.get("description", "止まっています")))
 		_sl_dyn_int.value = float(dyn.get("intensity", 1.0))
 		_sl_dyn_speed.value = float(dyn.get("speed", 1.0))
 		var bpm_v := float(dyn.get("bpm", 0.0))
@@ -294,9 +295,9 @@ func sync(st: Dictionary) -> void:
 	var amb_e := float(lt.get("ambient_energy", 0.45))
 	_pad.set_values(az, el, key_col, fill_col, amb_e)
 	if _win.controller != null and _win.controller.lighting_rig != null:
-		_dir_lbl.text = "現在の光向き: " + str(_win.controller.lighting_rig.describe_direction(az, el))
+		_dir_lbl.text = I18n.t("現在の光向き: ") + str(_win.controller.lighting_rig.describe_direction(az, el))
 	else:
-		_dir_lbl.text = "方位角 %.0f° / 仰角 %.0f°" % [az, el]
+		_dir_lbl.text = I18n.tf("方位角 %.0f° / 仰角 %.0f°", [az, el])
 
 	_chk_gizmo.button_pressed = bool(lt.get("show_gizmo", false))
 	_sl_az.value = az

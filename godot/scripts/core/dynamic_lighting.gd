@@ -11,6 +11,7 @@ extends Node3D
 signal changed
 
 const BUILTIN_DIR := "res://presets/lighting"
+const I18n := preload("res://scripts/core/i18n.gd")
 
 ## 「複製して編集」で写した YAML の頭に付ける、書き方の早見表 (# の行は読み飛ばされる)
 const GUIDE := """# ===== 動くライティングの書き方 (早見表) ==========================================
@@ -101,11 +102,11 @@ func list_presets() -> Array:
 			var info := {"id": id, "name": id, "description": "", "builtin": pair[1], "path": path}
 			var parsed = parse_yaml(FileAccess.get_file_as_string(path))
 			if typeof(parsed) == TYPE_DICTIONARY:
-				info["name"] = str(parsed.get("name", id))
-				info["description"] = str(parsed.get("description", ""))
+				info["name"] = I18n.t(str(parsed.get("name", id)))
+				info["description"] = I18n.t(str(parsed.get("description", "")))
 				info["order"] = int(parsed.get("order", 100))
 			else:
-				info["description"] = "読み込めません: " + str(parsed)
+				info["description"] = I18n.t("読み込めません: ") + str(parsed)
 			by_id[id] = info
 	var out: Array = by_id.values()
 	out.sort_custom(func(a, b):
@@ -143,7 +144,7 @@ func apply_params(params: Dictionary) -> Dictionary:
 		if typeof(d) == TYPE_STRING:
 			d = parse_yaml(str(d))
 		if typeof(d) != TYPE_DICTIONARY:
-			last_error = "definition を読めません: " + str(d)
+			last_error = I18n.t("definition を読めません: ") + str(d)
 			return {"ok": false, "error": last_error}
 		_start("custom", d, "", bool(params.get("keep_bpm", false)))
 	elif params.has("preset") and params["preset"] != null:
@@ -153,7 +154,7 @@ func apply_params(params: Dictionary) -> Dictionary:
 		elif id != preset_id or bool(params.get("reload", false)):
 			var path := _find_path(id)
 			if path == "":
-				last_error = "プリセットがありません: " + id
+				last_error = I18n.t("プリセットがありません: ") + id
 				return {"ok": false, "error": last_error}
 			var r := _load_file(path)
 			if not r.ok:
@@ -167,7 +168,7 @@ func _load_file(path: String) -> Dictionary:
 	var text := FileAccess.get_file_as_string(path)
 	var d = parse_yaml(text)
 	if typeof(d) != TYPE_DICTIONARY:
-		last_error = "%s を読めません: %s" % [path.get_file(), str(d)]
+		last_error = I18n.tf("%s を読めません: %s", [path.get_file(), str(d)])
 		return {"ok": false, "error": last_error}
 	return {"ok": true, "def": d}
 
@@ -241,9 +242,9 @@ func duplicate_preset_to_user_dir(source_id: String = "") -> Dictionary:
 		id = "band"
 	var src := _find_path(id)
 	if src == "":
-		return {"ok": false, "error": "元となるプリセットが見つかりません: " + id}
+		return {"ok": false, "error": I18n.t("元となるプリセットが見つかりません: ") + id}
 	if user_dir == "":
-		return {"ok": false, "error": "保存先フォルダが設定されていません"}
+		return {"ok": false, "error": I18n.t("保存先フォルダが設定されていません")}
 	DirAccess.make_dir_recursive_absolute(user_dir)
 	var base := id + "_my"
 	var n := 1
@@ -264,7 +265,7 @@ func duplicate_preset_to_user_dir(source_id: String = "") -> Dictionary:
 	var dst_path := user_dir.path_join(base + ".yaml")
 	var f := FileAccess.open(dst_path, FileAccess.WRITE)
 	if f == null:
-		return {"ok": false, "error": "書き込めません: " + user_dir}
+		return {"ok": false, "error": I18n.t("書き込めません: ") + user_dir}
 	f.store_string(text)
 	f.close()
 	return {"ok": true, "id": base, "path": dst_path}
@@ -285,8 +286,8 @@ func to_dict() -> Dictionary:
 		"error": last_error,
 	}
 	if preset_id != "":
-		d["name"] = str(definition.get("name", preset_id))
-		d["description"] = str(definition.get("description", ""))
+		d["name"] = I18n.t(str(definition.get("name", preset_id)))
+		d["description"] = I18n.t(str(definition.get("description", "")))
 	return d
 
 
@@ -614,7 +615,7 @@ static func parse_yaml(text: String):
 	if st.error != "":
 		return st.error
 	if int(st.i) < lines.size():
-		return "%d 行目の字下げが合いません" % int(lines[st.i].line)
+		return I18n.tf("%d 行目の字下げが合いません", [int(lines[st.i].line)])
 	return v
 
 
@@ -675,13 +676,13 @@ static func _parse_map(st: Dictionary, indent: int) -> Dictionary:
 		if int(l.indent) < indent:
 			break
 		if int(l.indent) > indent:
-			st.error = "%d 行目の字下げが合いません" % int(l.line)
+			st.error = I18n.tf("%d 行目の字下げが合いません", [int(l.line)])
 			break
 		if str(l.text).begins_with("- ") or l.text == "-":
 			break
 		var kv := _split_key(str(l.text))
 		if kv.size() != 2:
-			st.error = "%d 行目は「名前: 値」の形になっていません: %s" % [int(l.line), str(l.text)]
+			st.error = I18n.tf("%d 行目は「名前: 値」の形になっていません: %s", [int(l.line), str(l.text)])
 			break
 		var key := _unquote(str(kv[0]))
 		var val := str(kv[1])
@@ -733,7 +734,7 @@ static func _parse_scalar(s: String, st: Dictionary, line: int):
 		var fs := {"s": s, "p": 0, "error": ""}
 		var v = _flow_value(fs)
 		if fs.error != "":
-			st.error = "%d 行目: %s" % [line, fs.error]
+			st.error = I18n.tf("%d 行目: %s", [line, fs.error])
 		return v
 	return _plain(s)
 
@@ -760,7 +761,7 @@ static func _flow_value(fs: Dictionary):
 	_flow_ws(fs)
 	var s: String = fs.s
 	if int(fs.p) >= s.length():
-		fs.error = "値がありません"
+		fs.error = I18n.t("値がありません")
 		return null
 	var c := s[fs.p]
 	if c == "[":
@@ -774,7 +775,7 @@ static func _flow_value(fs: Dictionary):
 			arr.append(_flow_value(fs))
 			_flow_ws(fs)
 			if int(fs.p) >= s.length():
-				fs.error = "] が閉じていません"
+				fs.error = I18n.t("] が閉じていません")
 				break
 			if s[fs.p] == ",":
 				fs.p += 1
@@ -782,7 +783,7 @@ static func _flow_value(fs: Dictionary):
 				fs.p += 1
 				break
 			else:
-				fs.error = "[ ] の中の区切りが読めません"
+				fs.error = I18n.t("[ ] の中の区切りが読めません")
 		return arr
 	if c == "{":
 		fs.p += 1
@@ -795,13 +796,13 @@ static func _flow_value(fs: Dictionary):
 			var k = _flow_token(fs, true)
 			_flow_ws(fs)
 			if int(fs.p) >= s.length() or s[fs.p] != ":":
-				fs.error = "{ } の中に「名前: 値」が必要です"
+				fs.error = I18n.t("{ } の中に「名前: 値」が必要です")
 				break
 			fs.p += 1
 			d[str(k)] = _flow_value(fs)
 			_flow_ws(fs)
 			if int(fs.p) >= s.length():
-				fs.error = "} が閉じていません"
+				fs.error = I18n.t("} が閉じていません")
 				break
 			if s[fs.p] == ",":
 				fs.p += 1
@@ -809,7 +810,7 @@ static func _flow_value(fs: Dictionary):
 				fs.p += 1
 				break
 			else:
-				fs.error = "{ } の中の区切りが読めません"
+				fs.error = I18n.t("{ } の中の区切りが読めません")
 		return d
 	return _flow_token(fs, false)
 
@@ -822,7 +823,7 @@ static func _flow_token(fs: Dictionary, is_key: bool):
 		var q := s[fs.p]
 		var end := s.find(q, int(fs.p) + 1)
 		if end < 0:
-			fs.error = "引用符が閉じていません"
+			fs.error = I18n.t("引用符が閉じていません")
 			return null
 		fs.p = end + 1
 		return s.substr(start + 1, end - start - 1)

@@ -5,6 +5,7 @@ extends RefCounted
 
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const LipSyncScript := preload("res://scripts/core/lip_sync.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const TITLE := "リップシンク (音声・テキスト)"
 
@@ -46,20 +47,20 @@ func build(win, vb: VBoxContainer) -> void:
 	var exts := PackedStringArray()
 	for e in LipSyncScript.MEDIA_EXTS:
 		exts.append("*." + str(e))
-	_dlg = UiWidgets.file_dialog(win, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray([", ".join(exts) + " ; 音声・動画"]), func(p: String):
+	_dlg = UiWidgets.file_dialog(win, FileDialog.FILE_MODE_OPEN_FILE, PackedStringArray([", ".join(exts) + I18n.t(" ; 音声・動画")]), func(p: String):
 		_start_audio(p)
 	)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	audio_box.add_child(row)
 	var b_open := Button.new()
-	b_open.text = "ファイルを選んで始める..."
+	b_open.text = I18n.t("ファイルを選んで始める...")
 	b_open.theme_type_variation = "AccentButton"
 	b_open.pressed.connect(func(): _win.popup_at_vrm_dir(_dlg))
 	row.add_child(b_open)
 	var b_again := Button.new()
-	b_again.text = "もう一度"
-	b_again.tooltip_text = "最後のファイルを最初から"
+	b_again.text = I18n.t("もう一度")
+	b_again.tooltip_text = I18n.t("最後のファイルを最初から")
 	b_again.pressed.connect(func():
 		# ドロップで始めたものも含めて、最後のファイルを最初から
 		if _ctl() != null and str(_ctl().lip_sync.last_path) != "":
@@ -67,7 +68,7 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	row.add_child(b_again)
 	var b_stop := Button.new()
-	b_stop.text = "止める"
+	b_stop.text = I18n.t("止める")
 	b_stop.pressed.connect(func():
 		if _ctl() != null:
 			_ctl().lip_sync.stop()
@@ -107,17 +108,17 @@ func build(win, vb: VBoxContainer) -> void:
 	trow.add_theme_constant_override("separation", 8)
 	text_box.add_child(trow)
 	text_edit = LineEdit.new()
-	text_edit.placeholder_text = "しゃべらせる文"
+	text_edit.placeholder_text = I18n.t("しゃべらせる文")
 	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_edit.text_submitted.connect(func(_t: String): _start_text())
 	trow.add_child(text_edit)
 	var b_talk := Button.new()
-	b_talk.text = "しゃべる"
+	b_talk.text = I18n.t("しゃべる")
 	b_talk.theme_type_variation = "AccentButton"
 	b_talk.pressed.connect(_start_text)
 	trow.add_child(b_talk)
 	var b_tstop := Button.new()
-	b_tstop.text = "止める"
+	b_tstop.text = I18n.t("止める")
 	b_tstop.pressed.connect(func():
 		if _ctl() != null:
 			_ctl().motion.stop_talk()
@@ -140,7 +141,7 @@ func _start_audio(p: String) -> void:
 	_set_file(p)
 	var r: Dictionary = _ctl().start_lipsync({"path": p})
 	if not r.get("ok", false):
-		_win.show_snackbar("リップシンクできません: " + str(r.get("error", "")))
+		_win.show_snackbar(I18n.t("リップシンクできません: ") + str(r.get("error", "")))
 	update_live()
 
 
@@ -155,7 +156,7 @@ func _start_text() -> void:
 		return
 	var r: Dictionary = _ctl().start_text_talk({"text": text_edit.text})
 	if not r.get("ok", false):
-		_win.show_snackbar("しゃべれません: " + str(r.get("error", "")))
+		_win.show_snackbar(I18n.t("しゃべれません: ") + str(r.get("error", "")))
 	update_live()
 
 
@@ -170,12 +171,13 @@ func update_live() -> void:
 		return
 	var st: Dictionary = _ctl().lipsync_state()
 	if bool(st.get("active", false)):
-		status_lbl.text = "● %s  残り %.1f 秒" % ["音を鳴らして合わせています" if bool(st.get("playing_audio", false)) else "音声に合わせています", float(st.get("remaining_sec", 0.0))]
+		var act_lbl := I18n.t("音を鳴らして合わせています" if bool(st.get("playing_audio", false)) else "音声に合わせています")
+		status_lbl.text = I18n.tf("● %s  残り %.1f 秒", [act_lbl, float(st.get("remaining_sec", 0.0))])
 		_set_file(str(st.get("path", "")))
 	elif bool(st.get("talking", false)):
-		status_lbl.text = "● しゃべっています  残り %.1f 秒" % float(st.get("remaining_sec", 0.0))
+		status_lbl.text = I18n.tf("● しゃべっています  残り %.1f 秒", [float(st.get("remaining_sec", 0.0))])
 	else:
-		status_lbl.text = "停止中" if str(st.get("mode", "")) != "off" else "口はトラッキング・アニメーションのまま動きます"
+		status_lbl.text = I18n.t("停止中" if str(st.get("mode", "")) != "off" else "口はトラッキング・アニメーションのまま動きます")
 	if not bool(st.get("active", false)) and str(st.get("last_path", "")) != "":
 		_set_file(str(st.get("last_path", "")))
 	file_lbl.visible = file_lbl.text != ""

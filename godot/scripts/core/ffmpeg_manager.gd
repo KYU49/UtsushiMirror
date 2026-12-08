@@ -6,6 +6,7 @@ extends RefCounted
 signal installation_finished(ok: bool)
 
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 const INSTALL_SCRIPT := "scripts/install_ffmpeg.ps1"
 ## 入れる版 (scripts/install_ffmpeg.ps1 の $Version と合わせる)
 const VERSION := "9.1"
@@ -57,11 +58,11 @@ func start_install() -> Dictionary:
 	if is_installing():
 		return {"ok": true}
 	if OS.get_name() != "Windows":
-		return {"ok": false, "error": "自動のインストールは Windows だけです。FFmpeg を入れて PATH を通してください。"}
+		return {"ok": false, "error": I18n.t("自動のインストールは Windows だけです。FFmpeg を入れて PATH を通してください。")}
 	var script := app_dir().path_join(INSTALL_SCRIPT)
 	if not FileAccess.file_exists(script):
 		install_step = "error"
-		install_error = "インストール用のファイルがありません: " + script
+		install_error = I18n.t("インストール用のファイルがありません: ") + script
 		return {"ok": false, "error": install_error}
 	var data_dir := ProjectSettings.globalize_path(ConfigManagerScript.resolve_path()).get_base_dir()
 	DirAccess.make_dir_recursive_absolute(data_dir)
@@ -77,7 +78,7 @@ func start_install() -> Dictionary:
 		"-File", script.replace("/", "\\"), "-Log", _log.replace("/", "\\"), "-AppDir", app_dir().replace("/", "\\")]), false)
 	if _pid <= 0:
 		install_step = "error"
-		install_error = "PowerShell を起動できませんでした"
+		install_error = I18n.t("PowerShell を起動できませんでした")
 		return {"ok": false, "error": install_error}
 	install_step = "starting"
 	return {"ok": true}
@@ -96,14 +97,14 @@ func poll() -> void:
 			_partial = ""
 		if not install_step in ["done", "error"]:
 			install_step = "error"
-			install_error = "インストールが途中で終わりました"
+			install_error = I18n.t("インストールが途中で終わりました")
 		finished = true
 	if finished:
 		_pid = -1
 		refresh()
 		if install_step == "done" and not is_available():
 			install_step = "error"
-			install_error = "ffmpeg.exe が見つかりません"
+			install_error = I18n.t("ffmpeg.exe が見つかりません")
 		installation_finished.emit(install_step == "done")
 
 
@@ -139,13 +140,13 @@ func _on_line(line: String) -> void:
 func progress_text() -> String:
 	match install_step:
 		"starting":
-			return "準備しています..."
+			return I18n.t("準備しています...")
 		"download":
-			return "ダウンロードしています... %d%%" % install_progress
+			return I18n.tf("ダウンロードしています... %d%%", [install_progress])
 		"verify":
-			return "ファイルを確かめています..."
+			return I18n.t("ファイルを確かめています...")
 		"extract":
-			return "展開しています..."
+			return I18n.t("展開しています...")
 		"error":
-			return "エラー: " + install_error
+			return I18n.t("エラー: ") + install_error
 	return ""

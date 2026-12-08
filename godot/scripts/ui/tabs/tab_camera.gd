@@ -1,6 +1,7 @@
 extends RefCounted
 
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _sl_yaw: HSlider
@@ -38,7 +39,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var pid: String = item[0]
 		var plabel: String = item[1]
 		var b := Button.new()
-		b.text = plabel
+		b.text = I18n.t(plabel)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			if _win.controller != null:
@@ -47,7 +48,7 @@ func build(win, vb: VBoxContainer) -> void:
 		g.add_child(b)
 
 	var b_auto := Button.new()
-	b_auto.text = "自動フレーミング"
+	b_auto.text = I18n.t("自動フレーミング")
 	b_auto.theme_type_variation = "AccentButton"
 	b_auto.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_auto.pressed.connect(func():

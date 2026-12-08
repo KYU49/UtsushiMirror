@@ -7,6 +7,7 @@ extends RefCounted
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
 const HelpMarkScript := preload("res://scripts/ui/help_mark.gd")
 const UiHelpScript := preload("res://scripts/ui/ui_help.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const LABEL_WIDTH := 150
 
@@ -34,6 +35,7 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 
 	var toggle_btn: Button = null
 
+	var disp_title := I18n.t(title_text)
 	if collapsible:
 		toggle_btn = Button.new()
 		toggle_btn.theme_type_variation = "CollapsibleHeader"
@@ -44,12 +46,12 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 	else:
 		var lbl := Label.new()
 		lbl.theme_type_variation = "SectionLabel"
-		lbl.text = title_text
+		lbl.text = disp_title
 		lbl.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		header.add_child(lbl)
 
 	if UiHelpScript.HELP.has(title_text):
-		header.add_child(HelpMarkScript.new(UiHelpScript.HELP[title_text]))
+		header.add_child(HelpMarkScript.new(I18n.help(title_text)))
 
 	if not collapsible:
 		var hdr_spacer := Control.new()
@@ -69,7 +71,7 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 		sep.visible = open
 		body.visible = open
 		if toggle_btn != null:
-			toggle_btn.text = ("%s  %s" % ["▾" if open else "▸", title_text])
+			toggle_btn.text = ("%s  %s" % ["▾" if open else "▸", disp_title])
 
 	if collapsible:
 		set_open.call(start_open)
@@ -79,12 +81,13 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 
 
 static func row_label(label_text: String, width: int = LABEL_WIDTH) -> Control:
+	var disp := I18n.t(label_text)
 	var lbl := Label.new()
-	lbl.text = label_text
+	lbl.text = disp
 	lbl.theme_type_variation = "DimLabel"
 	lbl.clip_text = true
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	lbl.tooltip_text = label_text
+	lbl.tooltip_text = disp
 	if not UiHelpScript.HELP.has(label_text):
 		lbl.custom_minimum_size = Vector2(width, 0)
 		return lbl
@@ -93,7 +96,7 @@ static func row_label(label_text: String, width: int = LABEL_WIDTH) -> Control:
 	box.add_theme_constant_override("separation", 4)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(lbl)
-	box.add_child(HelpMarkScript.new(UiHelpScript.HELP[label_text]))
+	box.add_child(HelpMarkScript.new(I18n.help(label_text)))
 	return box
 
 
@@ -148,7 +151,7 @@ static func slider(
 		if ev is InputEventMouseButton and ev.double_click and ev.button_index == MOUSE_BUTTON_LEFT:
 			sl.value = default_v
 	)
-	lbl.tooltip_text = "%s\n(ラベルをダブルクリックで初期値 %s に戻す)" % [label_text, str(snappedf(def_v, 0.01))]
+	lbl.tooltip_text = I18n.tf("%s\n(ラベルをダブルクリックで初期値 %s に戻す)", [I18n.t(label_text), str(snappedf(def_v, 0.01))])
 
 	hb.add_child(sl)
 	hb.add_child(val_lbl)
@@ -164,7 +167,7 @@ static func check(
 	is_syncing: Callable
 ) -> CheckBox:
 	var chk := CheckBox.new()
-	chk.text = label_text
+	chk.text = I18n.t(label_text)
 	chk.button_pressed = def_v
 	chk.toggled.connect(func(v: bool):
 		if not bool(is_syncing.call()):
@@ -174,7 +177,7 @@ static func check(
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 6)
 		hb.add_child(chk)
-		hb.add_child(HelpMarkScript.new(UiHelpScript.HELP[label_text]))
+		hb.add_child(HelpMarkScript.new(I18n.help(label_text)))
 		parent.add_child(hb)
 	else:
 		parent.add_child(chk)
@@ -193,7 +196,7 @@ static func option_row(
 	var opt := OptionButton.new()
 	opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for i in items.size():
-		opt.add_item(str(items[i][1]))
+		opt.add_item(I18n.t(str(items[i][1])))
 		opt.set_item_metadata(i, items[i][0])
 	opt.item_selected.connect(func(i: int):
 		if not bool(is_syncing.call()):
@@ -237,7 +240,7 @@ static func path_link(lbl: Label, path_fn: Callable, is_dir: bool = false) -> vo
 	lbl.mouse_entered.connect(func():
 		var p := str(path_fn.call())
 		lbl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if p != "" else Control.CURSOR_ARROW
-		lbl.tooltip_text = ("クリックでフォルダを開く\n" + p.replace("/", "\\")) if p != "" else ""
+		lbl.tooltip_text = (I18n.t("クリックでフォルダを開く\n") + p.replace("/", "\\")) if p != "" else ""
 		if p != "":
 			lbl.add_theme_color_override("font_color", LINK_HOVER)
 	)
@@ -293,7 +296,7 @@ static func note(parent: VBoxContainer, text_str: String) -> Label:
 	var l := Label.new()
 	l.theme_type_variation = "MutedLabel"
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.text = text_str
+	l.text = I18n.t(text_str)
 	parent.add_child(l)
 	return l
 

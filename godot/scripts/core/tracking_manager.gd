@@ -10,6 +10,8 @@ extends RefCounted
 ## キャリブレーション結果はトラッカーが設定ファイルと同じフォルダの JSON に保存する。
 
 ## インストールが終わった (ok = 成功)
+const I18n := preload("res://scripts/core/i18n.gd")
+
 signal installation_finished(ok: bool)
 signal cameras_refreshed(cameras: Array)
 
@@ -230,11 +232,11 @@ func start_install() -> Dictionary:
 	if is_installing():
 		return {"ok": true}
 	if OS.get_name() != "Windows":
-		return {"ok": false, "error": "自動のインストールは Windows だけです。README の手順で uv sync してください。"}
+		return {"ok": false, "error": I18n.t("自動のインストールは Windows だけです。README の手順で uv sync してください。")}
 	var script := _tracker_dir().path_join(INSTALL_SCRIPT)
 	if not FileAccess.file_exists(script):
 		install_step = "error"
-		install_error = "インストール用のファイルがありません: " + script
+		install_error = I18n.t("インストール用のファイルがありません: ") + script
 		return {"ok": false, "error": install_error}
 	DirAccess.make_dir_recursive_absolute(_data_dir())
 	_inst_log = _data_dir().path_join("tracker_install.log")
@@ -249,7 +251,7 @@ func start_install() -> Dictionary:
 		"-File", script.replace("/", "\\"), "-Log", _inst_log.replace("/", "\\")]), false)
 	if _inst_pid <= 0:
 		install_step = "error"
-		install_error = "PowerShell を起動できませんでした"
+		install_error = I18n.t("PowerShell を起動できませんでした")
 		return {"ok": false, "error": install_error}
 	install_step = "starting"
 	return {"ok": true}
@@ -279,7 +281,7 @@ func _poll_install() -> bool:
 			_inst_partial = ""
 		if install_step != "done" and install_step != "error":
 			install_step = "error"
-			install_error = "インストールが途中で終わりました"
+			install_error = I18n.t("インストールが途中で終わりました")
 		return true
 	return false
 
@@ -292,7 +294,7 @@ func _on_install_line(line: String) -> void:
 	elif line == "@@DONE":
 		install_step = "done" if is_installed() else "error"
 		if install_step == "error":
-			install_error = "Python の環境ができていません"
+			install_error = I18n.t("Python の環境ができていません")
 	elif line.begins_with("@@ERROR "):
 		install_step = "error"
 		install_error = line.substr(8)
@@ -337,10 +339,10 @@ func start(osc_port: int) -> Dictionary:
 			OS.kill(dpid)
 	_dying_pids.clear()
 	if not is_installed():
-		last_error = "トラッキング用のシステムが入っていません。設定画面の「トラッキング」ページからインストールしてください。"
+		last_error = I18n.t("トラッキング用のシステムが入っていません。設定画面の「トラッキング」ページからインストールしてください。")
 		return {"ok": false, "error": last_error, "not_installed": true}
 	if not FileAccess.file_exists(script_path()):
-		last_error = "トラッカーが見つかりません: " + script_path()
+		last_error = I18n.t("トラッカーが見つかりません: ") + script_path()
 		return {"ok": false, "error": last_error}
 	_write_settings_file()
 	var res: PackedStringArray = str(settings.resolution).split("x")
@@ -369,7 +371,7 @@ func start(osc_port: int) -> Dictionary:
 		args.append(str(settings.preview_rect))
 	_pid = OS.create_process(find_python(), args, false)
 	if _pid <= 0:
-		last_error = "Python を起動できません (%s)" % find_python()
+		last_error = I18n.tf("Python を起動できません (%s)", [find_python()])
 		return {"ok": false, "error": last_error}
 	last_error = ""
 	status = {}
@@ -454,7 +456,7 @@ func _parse_camera_output(code: int, out: Array) -> void:
 					else:
 						cameras.append({"index": int(c), "name": "Camera %d" % int(c)})
 	else:
-		last_error = "カメラ一覧を取得できません (Python 環境を確認してください)"
+		last_error = I18n.t("カメラ一覧を取得できません (Python 環境を確認してください)")
 
 
 ## 設定を反映する。戻り値: トラッカーの再起動が必要なら true
@@ -530,7 +532,7 @@ func stop_wire() -> void:
 
 func calibrate() -> Dictionary:
 	if not is_running():
-		return {"ok": false, "error": "トラッキングを開始してから実行してください"}
+		return {"ok": false, "error": I18n.t("トラッキングを開始してから実行してください")}
 	_send({"cmd": "calibrate", "delay": int(settings.calib_delay)})
 	return {"ok": true, "delay": int(settings.calib_delay)}
 
@@ -574,7 +576,7 @@ func _send(obj: Dictionary) -> void:
 ## 毎フレーム呼ぶ。動作中は 0.25 秒ごとに状態を問い合わせる。
 func poll() -> void:
 	if _inst_pid > 0 and _poll_install():
-		if install_step == "done" and last_error.contains("インストール"):
+		if install_step == "done" and (last_error.contains("インストール") or last_error.to_lower().contains("install")):
 			last_error = ""
 		installation_finished.emit(install_step == "done")
 	if not is_running():

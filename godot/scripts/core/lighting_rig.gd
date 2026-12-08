@@ -4,6 +4,8 @@ extends Node3D
 ## Controls Key / Fill / Rim DirectionalLight3Ds, WorldEnvironment (ambient, bloom, tonemap),
 ## lighting presets, and SpringBone wind vector.
 
+const I18n := preload("res://scripts/core/i18n.gd")
+
 signal lighting_changed
 signal wind_changed(wind_vec: Vector3)
 
@@ -182,7 +184,7 @@ static func describe_direction(az_deg: float, el_deg: float) -> String:
 	else:
 		v_txt = "・下から"
 
-	return "%s%s (方位 %.0f°, 仰角 %.0f°)" % [h_txt, v_txt, a, el_deg]
+	return I18n.tf("%s%s (方位 %.0f°, 仰角 %.0f°)", [I18n.t(h_txt), I18n.t(v_txt), a, el_deg])
 
 
 static func _parse_color(v: Variant, fallback: Color) -> Color:

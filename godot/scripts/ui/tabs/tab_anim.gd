@@ -3,6 +3,7 @@ extends RefCounted
 const AnimCategoryScript := preload("res://scripts/core/anim_category.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _search_edit: LineEdit
@@ -43,7 +44,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_playing = Label.new()
 	_lbl_playing.add_theme_color_override("font_color", UiTheme.VALUE_TEXT)
 	_lbl_playing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lbl_playing.text = "停止中"
+	_lbl_playing.text = I18n.t("停止中")
 	c_ply["body"].add_child(_lbl_playing)
 
 	var brow := HBoxContainer.new()
@@ -51,7 +52,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_ply["body"].add_child(brow)
 
 	var b_play := Button.new()
-	b_play.text = "▶ 再生"
+	b_play.text = I18n.t("▶ 再生")
 	b_play.theme_type_variation = "AccentButton"
 	b_play.pressed.connect(func():
 		if _win.controller == null:
@@ -65,7 +66,7 @@ func build(win, vb: VBoxContainer) -> void:
 	brow.add_child(b_play)
 
 	_btn_pause = Button.new()
-	_btn_pause.text = "一時停止"
+	_btn_pause.text = I18n.t("一時停止")
 	_btn_pause.pressed.connect(func():
 		if _win.controller == null or _win.controller.vrma_player == null:
 			return
@@ -75,7 +76,7 @@ func build(win, vb: VBoxContainer) -> void:
 	brow.add_child(_btn_pause)
 
 	var b_stop := Button.new()
-	b_stop.text = "■ 停止"
+	b_stop.text = I18n.t("■ 停止")
 	b_stop.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.stop_animation_internal()
@@ -83,7 +84,7 @@ func build(win, vb: VBoxContainer) -> void:
 	brow.add_child(b_stop)
 
 	var b_open := Button.new()
-	b_open.text = "VRMA / NPZ を開く..."
+	b_open.text = I18n.t("VRMA / NPZ を開く...")
 	b_open.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_vrma_file_dialog()
@@ -130,7 +131,7 @@ func build(win, vb: VBoxContainer) -> void:
 	fold_row.add_theme_constant_override("separation", 8)
 	c_ply["body"].add_child(fold_row)
 	var b_dir := Button.new()
-	b_dir.text = "プリセットフォルダを開く"
+	b_dir.text = I18n.t("プリセットフォルダを開く")
 	b_dir.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.open_presets_folder("animations")
@@ -138,11 +139,11 @@ func build(win, vb: VBoxContainer) -> void:
 	fold_row.add_child(b_dir)
 
 	var b_rel := Button.new()
-	b_rel.text = "フォルダを再スキャン"
+	b_rel.text = I18n.t("フォルダを再スキャン")
 	b_rel.pressed.connect(func():
 		if _win.controller != null:
 			var n: int = _win.controller.reload_animation_presets()
-			_win.show_snackbar("モーションプリセットを再読込しました（%d 件）" % n)
+			_win.show_snackbar(I18n.tf("モーションプリセットを再読込しました（%d 件）", [n]))
 	)
 	fold_row.add_child(b_rel)
 
@@ -153,7 +154,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_list["body"].add_child(frow)
 
 	_search_edit = LineEdit.new()
-	_search_edit.placeholder_text = "クリップ名で検索..."
+	_search_edit.placeholder_text = I18n.t("クリップ名で検索...")
 	_search_edit.clear_button_enabled = true
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_search_edit.text_changed.connect(func(_t: String):
@@ -164,11 +165,11 @@ func build(win, vb: VBoxContainer) -> void:
 
 	_opt_cat = OptionButton.new()
 	_opt_cat.custom_minimum_size.x = 150
-	_opt_cat.add_item("すべてのカテゴリ")
+	_opt_cat.add_item(I18n.t("すべてのカテゴリ"))
 	_opt_cat.set_item_metadata(0, "__all__")
 	var ci := 1
 	for cat in AnimCategoryScript.ORDER:
-		_opt_cat.add_item(str(cat))
+		_opt_cat.add_item(AnimCategoryScript.category_display_name(str(cat)))
 		_opt_cat.set_item_metadata(ci, str(cat))
 		ci += 1
 	_opt_cat.item_selected.connect(func(_idx: int):
@@ -192,7 +193,7 @@ func build(win, vb: VBoxContainer) -> void:
 		["■ 共通", UiTheme.TEXT_MUTED],
 	]:
 		var ll := Label.new()
-		ll.text = leg[0]
+		ll.text = I18n.t(leg[0])
 		ll.add_theme_color_override("font_color", leg[1])
 		ll.add_theme_font_size_override("font_size", 11)
 		meta_row.add_child(ll)
@@ -270,7 +271,8 @@ func _rebuild_clip_list(anims: Array) -> void:
 		_clip_list_vb.add_child(cat_hdr)
 
 		var cat_lbl := Label.new()
-		cat_lbl.text = "%s (%d)" % [gname, matched.size()]
+		var cat_disp: String = AnimCategoryScript.category_display_name(gname)
+		cat_lbl.text = "%s (%d)" % [cat_disp, matched.size()]
 		cat_lbl.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 		cat_lbl.add_theme_font_size_override("font_size", 12)
 		cat_hdr.add_child(cat_lbl)
@@ -294,7 +296,7 @@ func _rebuild_clip_list(anims: Array) -> void:
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			b.tooltip_text = "%s [%s]" % [nm, gname]
+			b.tooltip_text = "%s [%s]" % [nm, cat_disp]
 			b.theme_type_variation = "AccentButton" if nm == _cur_playing_clip else _clip_variation(nm)
 			b.text = ("▶ " + disp) if nm == _cur_playing_clip else disp
 			b.pressed.connect(func():
@@ -305,7 +307,7 @@ func _rebuild_clip_list(anims: Array) -> void:
 			cat_grid.add_child(b)
 			_clip_btns[nm] = b
 
-	_lbl_count.text = "%d 件表示 / 全 %d 件" % [shown, anims.size()]
+	_lbl_count.text = I18n.tf("%d 件表示 / 全 %d 件", [shown, anims.size()])
 
 
 func _refresh_active_clip_style(new_playing: String) -> void:
@@ -350,12 +352,12 @@ func sync(st: Dictionary) -> void:
 
 	if playing:
 		_selected_clip = cur_name
-		_lbl_playing.text = ("⏸ 一時停止: " if paused else "▶ 再生中: ") + AnimCategoryScript.display_name(cur_name) + " (" + cur_name + ")"
-		_btn_pause.text = "再開" if paused else "一時停止"
+		_lbl_playing.text = I18n.t("⏸ 一時停止: " if paused else "▶ 再生中: ") + AnimCategoryScript.display_name(cur_name) + " (" + cur_name + ")"
+		_btn_pause.text = I18n.t("再開" if paused else "一時停止")
 		_btn_pause.disabled = false
 	else:
-		_lbl_playing.text = "停止中"
-		_btn_pause.text = "一時停止"
+		_lbl_playing.text = I18n.t("停止中")
+		_btn_pause.text = I18n.t("一時停止")
 		_btn_pause.disabled = true
 
 	var dur := float(anim.get("duration", 0.0))

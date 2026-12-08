@@ -1,6 +1,7 @@
 extends RefCounted
 
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _opt_res: OptionButton
@@ -70,7 +71,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sp_oh.custom_minimum_size.x = 96
 	wh_row.add_child(_sp_oh)
 	var b_wh := Button.new()
-	b_wh.text = "適用"
+	b_wh.text = I18n.t("適用")
 	b_wh.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.bg_manager.apply_output_viewport({"width": int(_sp_ow.value), "height": int(_sp_oh.value)})
@@ -103,11 +104,11 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_out_img.theme_type_variation = "MutedLabel"
 	_lbl_out_img.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lbl_out_img.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_lbl_out_img.text = "(未設定)"
+	_lbl_out_img.text = I18n.t("(未設定)")
 	oimg_row.add_child(_lbl_out_img)
 	UiWidgets.path_link(_lbl_out_img, func(): return _out_img_path)
 	var b_oimg := Button.new()
-	b_oimg.text = "選択..."
+	b_oimg.text = I18n.t("選択...")
 	b_oimg.pressed.connect(func(): _win.popup_at_vrm_dir(_dlg_out_img))
 	oimg_row.add_child(b_oimg)
 
@@ -126,19 +127,19 @@ func build(win, vb: VBoxContainer) -> void:
 		if _win.controller != null:
 			_win.controller.capture_manager.record_lipsync_audio = on
 	, is_sync)
-	_chk_rec_audio.tooltip_text = "録画中に「音声から」のリップシンクで流したファイルの音を、録画を止めたあとに重ねます (「音も鳴らす」がオフでも入ります)"
+	_chk_rec_audio.tooltip_text = I18n.t("録画中に「音声から」のリップシンクで流したファイルの音を、録画を止めたあとに重ねます (「音も鳴らす」がオフでも入ります)")
 	_chk_rec_wire = UiWidgets.check(c_cap["body"], "トラッキングのワイヤー表示も別の動画に書き出す", false, func(on: bool):
 		if _win.controller != null:
 			_win.controller.capture_manager.record_wire = on
 	, is_sync)
-	_chk_rec_wire.tooltip_text = "トラッキング中に録画すると、ワイヤー表示 (黒地に線だけ。カメラの映像は入りません) を\n録画と同じ長さで「<録画の名前>_wire.mp4」に書き出します。動画の編集で並べる素材などに"
+	_chk_rec_wire.tooltip_text = I18n.t("トラッキング中に録画すると、ワイヤー表示 (黒地に線だけ。カメラの映像は入りません) を\n録画と同じ長さで「<録画の名前>_wire.mp4」に書き出します。動画の編集で並べる素材などに")
 
 	# 撮影と録画のボタンは横に並べ、同じ大きさ・見た目にする (録画中だけ赤くして分かるように)
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 10)
 	c_cap["body"].add_child(btn_row)
 	var b_shot := Button.new()
-	b_shot.text = "スクリーンショット撮影 (F11)"
+	b_shot.text = I18n.t("スクリーンショット撮影 (F11)")
 	b_shot.theme_type_variation = "AccentButton"
 	b_shot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_shot.custom_minimum_size.y = 40
@@ -148,14 +149,14 @@ func build(win, vb: VBoxContainer) -> void:
 		var res: Dictionary = await _win.controller.take_screenshot()
 		if res.get("ok", false):
 			var sp := str(res.get("path", ""))
-			_win.show_snackbar("スクリーンショット保存: " + sp.get_file(), "フォルダを開く", func(): UiWidgets.open_in_folder(sp))
+			_win.show_snackbar(I18n.t("スクリーンショット保存: ") + sp.get_file(), I18n.t("フォルダを開く"), func(): UiWidgets.open_in_folder(sp))
 		else:
-			_win.show_snackbar("撮影失敗: " + str(res.get("error", "")))
+			_win.show_snackbar(I18n.t("撮影失敗: ") + str(res.get("error", "")))
 	)
 	btn_row.add_child(b_shot)
 
 	_btn_rec = Button.new()
-	_btn_rec.text = "● 録画開始 (F12)"
+	_btn_rec.text = I18n.t("● 録画開始 (F12)")
 	_btn_rec.theme_type_variation = "AccentButton"
 	_btn_rec.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_rec.custom_minimum_size.y = 40
@@ -168,24 +169,27 @@ func build(win, vb: VBoxContainer) -> void:
 			var rp := str(r.get("path", ""))
 			var open_rec := func(): UiWidgets.open_in_folder(rp)
 			if r.get("ok", false) and str(r.get("audio_error", "")) != "":
-				_win.show_snackbar("録画を保存しましたが、リップシンクの音を入れられませんでした: " + str(r.get("audio_error", "")), "フォルダを開く", open_rec, 8.0)
+				_win.show_snackbar(I18n.t("録画を保存しましたが、リップシンクの音を入れられませんでした: ") + str(r.get("audio_error", "")), I18n.t("フォルダを開く"), open_rec, 8.0)
 			elif r.get("ok", false):
 				var wire := str(r.get("wire_path", ""))
-				_win.show_snackbar("録画を保存しました%s: %s%s" % [" (リップシンクの音入り)" if r.get("lipsync_audio", false) else "",
-					str(r.get("path", "")).get_file(), (" / ワイヤー表示: " + wire.get_file()) if wire != "" else ""], "フォルダを開く", open_rec, 6.0)
+				_win.show_snackbar(I18n.tf("録画を保存しました%s: %s%s", [
+					I18n.t(" (リップシンクの音入り)") if r.get("lipsync_audio", false) else "",
+					str(r.get("path", "")).get_file(),
+					(I18n.t(" / ワイヤー表示: ") + wire.get_file()) if wire != "" else ""
+				]), I18n.t("フォルダを開く"), open_rec, 6.0)
 			else:
-				_win.show_snackbar("録画停止エラー: " + str(r.get("error", "")))
+				_win.show_snackbar(I18n.t("録画停止エラー: ") + str(r.get("error", "")))
 		else:
 			var fmt := str(_opt_fmt.get_item_metadata(_opt_fmt.selected))
 			var fps := int(str(_opt_fps.get_item_metadata(_opt_fps.selected)))
 			var r: Dictionary = cm.start_recording({"format": fmt, "fps": fps})
 			if r.get("ok", false):
 				if _chk_rec_wire.button_pressed and str(r.get("wire_path", "")) == "":
-					_win.show_snackbar("録画を開始しました (トラッキングが止まっているので、ワイヤー表示は書き出しません)。")
+					_win.show_snackbar(I18n.t("録画を開始しました (トラッキングが止まっているので、ワイヤー表示は書き出しません)。"))
 				else:
-					_win.show_snackbar("録画を開始しました。")
+					_win.show_snackbar(I18n.t("録画を開始しました。"))
 			else:
-				_win.show_snackbar("録画開始エラー: " + str(r.get("error", "")))
+				_win.show_snackbar(I18n.t("録画開始エラー: ") + str(r.get("error", "")))
 	)
 	btn_row.add_child(_btn_rec)
 
@@ -195,7 +199,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_cap["body"].add_child(dirs_box)
 	var dirs_title := Label.new()
 	dirs_title.theme_type_variation = "MutedLabel"
-	dirs_title.text = "保存先 (クリックでフォルダを開く):"
+	dirs_title.text = I18n.t("保存先 (クリックでフォルダを開く):")
 	dirs_box.add_child(dirs_title)
 	_lbl_sc_dir = Label.new()
 	_lbl_sc_dir.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
@@ -228,7 +232,7 @@ func build(win, vb: VBoxContainer) -> void:
 		if _win.controller != null:
 			var r: Dictionary = _win.controller.capture_manager.set_vcam({"enabled": on})
 			if on and not r.get("ok", false) and not r.get("active", false):
-				_win.show_snackbar("仮想カメラエラー: " + str(r.get("error", r.get("message", ""))), "", Callable(), 6.0),
+				_win.show_snackbar(I18n.t("仮想カメラエラー: ") + I18n.t(str(r.get("error", r.get("message", "")))), "", Callable(), 6.0),
 		is_sync
 	)
 	_lbl_vcam = Label.new()
@@ -240,8 +244,9 @@ func build(win, vb: VBoxContainer) -> void:
 # ---- FFmpeg (録画に要る)。見つからないときだけ案内とボタンを出す
 func _build_ffmpeg_box(parent: Control) -> void:
 	_ff_dlg = ConfirmationDialog.new()
-	_ff_dlg.title = "FFmpeg を入れる"
-	_ff_dlg.ok_button_text = "ダウンロードして入れる"
+	_ff_dlg.title = I18n.t("FFmpeg を入れる")
+	_ff_dlg.ok_button_text = I18n.t("ダウンロードして入れる")
+	_ff_dlg.cancel_button_text = I18n.t("キャンセル")
 	_ff_dlg.dialog_autowrap = true
 	_ff_dlg.min_size = Vector2i(520, 0)
 	_ff_dlg.confirmed.connect(func():
@@ -249,7 +254,7 @@ func _build_ffmpeg_box(parent: Control) -> void:
 			return
 		var r: Dictionary = _win.controller.ffmpeg.start_install()
 		if not r.get("ok", false):
-			_win.show_snackbar("FFmpeg を入れられません: " + str(r.get("error", "")))
+			_win.show_snackbar(I18n.t("FFmpeg を入れられません: ") + str(r.get("error", "")))
 		refresh_ffmpeg()
 	)
 	_win.add_child(_ff_dlg)
@@ -260,21 +265,21 @@ func _build_ffmpeg_box(parent: Control) -> void:
 	var note := Label.new()
 	note.theme_type_variation = "DimLabel"
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.text = "録画には FFmpeg が要りますが、見つかりません。ボタンを押すと、このアプリのフォルダに入れます (PATH などの設定は変えません)。"
+	note.text = I18n.t("録画には FFmpeg が要りますが、見つかりません。ボタンを押すと、このアプリのフォルダに入れます (PATH などの設定は変えません)。")
 	_ff_box.add_child(note)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	_ff_box.add_child(row)
 	_ff_btn = Button.new()
-	_ff_btn.text = "FFmpeg を入れる"
+	_ff_btn.text = I18n.t("FFmpeg を入れる")
 	_ff_btn.theme_type_variation = "AccentButton"
 	_ff_btn.pressed.connect(func():
 		if _win.controller == null:
 			return
 		var fm = _win.controller.ffmpeg
-		_ff_dlg.dialog_text = ("FFmpeg %s (gyan.dev の essentials 版、GPLv3) を GitHub からダウンロードして、次の場所に入れます。\n\n%s\n\n" +
-			"ダウンロード: 約 %d MB / 入れたあと: 約 %d MB\n消すときは、このフォルダを消すだけです。") % [
-			fm.VERSION, fm.app_dir().path_join("tools/ffmpeg").replace("/", "\\"), fm.DOWNLOAD_MB, fm.INSTALLED_MB]
+		_ff_dlg.dialog_text = I18n.tf("FFmpeg %s (gyan.dev の essentials 版、GPLv3) を GitHub からダウンロードして、次の場所に入れます。\n\n%s\n\n" +
+			"ダウンロード: 約 %d MB / 入れたあと: 約 %d MB\n消すときは、このフォルダを消すだけです。", [
+			fm.VERSION, fm.app_dir().path_join("tools/ffmpeg").replace("/", "\\"), fm.DOWNLOAD_MB, fm.INSTALLED_MB])
 		_ff_dlg.popup_centered()
 	)
 	row.add_child(_ff_btn)
@@ -293,12 +298,12 @@ func refresh_ffmpeg() -> void:
 	var available: bool = fm.is_available()
 	_ff_box.visible = installing or not available
 	_ff_btn.disabled = installing
-	_ff_btn.text = "入れています..." if installing else "FFmpeg を入れる"
+	_ff_btn.text = I18n.t("入れています..." if installing else "FFmpeg を入れる")
 	_ff_lbl.text = fm.progress_text()
 	_ff_lbl.visible = _ff_lbl.text != ""
 	if _btn_rec != null:
 		_btn_rec.disabled = not available and not _win.controller.capture_manager.recording_active
-		_btn_rec.tooltip_text = "" if available else "FFmpeg を入れると録画できます"
+		_btn_rec.tooltip_text = "" if available else I18n.t("FFmpeg を入れると録画できます")
 
 
 ## 設定画面のタイマーから呼ばれる (インストール中の進み具合)
@@ -310,9 +315,9 @@ func update_live() -> void:
 func on_ffmpeg_installed(ok: bool) -> void:
 	refresh_ffmpeg()
 	if ok:
-		_win.show_snackbar("FFmpeg を入れました。録画できます。")
+		_win.show_snackbar(I18n.t("FFmpeg を入れました。録画できます。"))
 	else:
-		_win.show_snackbar("FFmpeg を入れられませんでした: " + str(_win.controller.ffmpeg.install_error), "", Callable(), 8.0)
+		_win.show_snackbar(I18n.t("FFmpeg を入れられませんでした: ") + str(_win.controller.ffmpeg.install_error), "", Callable(), 8.0)
 
 
 func sync(st: Dictionary) -> void:
@@ -330,13 +335,13 @@ func sync(st: Dictionary) -> void:
 	UiWidgets.select_option_by_meta(_opt_out_bg, str(ov.get("background_mode", "transparent")))
 	_cp_out.color = Color(str(ov.get("color", "#00ff00")))
 	var oip := str(ov.get("image_path", ""))
-	_lbl_out_img.text = oip.get_file() if oip != "" else "(未設定)"
+	_lbl_out_img.text = oip.get_file() if oip != "" else I18n.t("(未設定)")
 	_out_img_path = oip
 	UiWidgets.refresh_path_link(_lbl_out_img)
 
 	var cap: Dictionary = st.get("capture", {})
 	var rec_on := bool(cap.get("recording_active", false))
-	_btn_rec.text = "■ 録画停止 (F12)" if rec_on else "● 録画開始 (F12)"
+	_btn_rec.text = I18n.t("■ 録画停止 (F12)" if rec_on else "● 録画開始 (F12)")
 	_chk_rec_audio.button_pressed = bool(cap.get("record_lipsync_audio", true))
 	_chk_rec_wire.button_pressed = bool(cap.get("record_wire", false))
 	_btn_rec.theme_type_variation = "DangerButton" if rec_on else "AccentButton"
@@ -349,8 +354,8 @@ func sync(st: Dictionary) -> void:
 		var rc_dir: String = _win.controller.get_capture_dir("recordings")
 		_sc_dir = sc_dir
 		_rc_dir = rc_dir
-		_lbl_sc_dir.text = "・スクショ: " + sc_dir.replace("/", "\\")
-		_lbl_rc_dir.text = "・録画: " + rc_dir.replace("/", "\\")
+		_lbl_sc_dir.text = I18n.t("・スクショ: ") + sc_dir.replace("/", "\\")
+		_lbl_rc_dir.text = I18n.t("・録画: ") + rc_dir.replace("/", "\\")
 		UiWidgets.refresh_path_link(_lbl_sc_dir)
 		UiWidgets.refresh_path_link(_lbl_rc_dir)
 
@@ -360,4 +365,4 @@ func sync(st: Dictionary) -> void:
 
 	_chk_vcam.button_pressed = bool(cap.get("vcam_enabled", false))
 	var vc: Dictionary = st.get("vcam_status", {})
-	_lbl_vcam.text = str(vc.get("message", ""))
+	_lbl_vcam.text = I18n.t(str(vc.get("message", "")))

@@ -8,6 +8,7 @@ signal direction_changed(azimuth_deg: float, elevation_deg: float)
 
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
 const HelpMarkScript := preload("res://scripts/ui/help_mark.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 const HORIZON_RATIO := 0.78
 const MIN_EL := -45.0
@@ -30,7 +31,7 @@ var _sphere_key: String = ""
 func _ready() -> void:
 	custom_minimum_size = Vector2(204, 204)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "ドラッグして Key ライトの方向（前後・左右・高さ。外周は下から）を設定"
+	tooltip_text = I18n.t("ドラッグして Key ライトの方向（前後・左右・高さ。外周は下から）を設定")
 	mouse_exited.connect(func():
 		if _hover_part != "":
 			_hover_part = ""
@@ -113,15 +114,15 @@ func _hit_part(pos: Vector2) -> String:
 func _get_tooltip(at_position: Vector2) -> String:
 	match _hit_part(at_position):
 		"key":
-			return "キーライト (主光源・赤丸)\nドラッグして照らす方向（前後・左右・高さ）を動かせます。"
+			return I18n.t("キーライト (主光源・赤丸)\nドラッグして照らす方向（前後・左右・高さ）を動かせます。")
 		"fill":
-			return "フィルライト (補助光・青白い点)\n影になった側を和らげる光。キーライトの約 -110° 側へ自動で連動します。"
+			return I18n.t("フィルライト (補助光・青白い点)\n影になった側を和らげる光。キーライトの約 -110° 側へ自動で連動します。")
 		"rim":
-			return "リムライト (輪郭光・白い点)\n髪や肩のフチを後ろから照らす光。キーライトの反対側 (+165°) へ自動で連動します。"
+			return I18n.t("リムライト (輪郭光・白い点)\n髪や肩のフチを後ろから照らす光。キーライトの反対側 (+165°) へ自動で連動します。")
 		"sphere":
-			return "陰影プレビュー球\n現在の Key 色・Fill 色・環境光による陰影の簡易イメージです。"
+			return I18n.t("陰影プレビュー球\n現在の Key 色・Fill 色・環境光による陰影の簡易イメージです。")
 		_:
-			return "ドラッグして Key ライトの方向を設定（内側の円=水平、外周=下から、中心=真上）。\n点にカーソルを合わせると Key / Fill / Rim の説明が出ます。"
+			return I18n.t("ドラッグして Key ライトの方向を設定（内側の円=水平、外周=下から、中心=真上）。\n点にカーソルを合わせると Key / Fill / Rim の説明が出ます。")
 
 
 func _make_custom_tooltip(for_text: String) -> Object:
@@ -220,10 +221,10 @@ func _draw() -> void:
 
 	# Cardinal labels centered accurately
 	if font != null:
-		_draw_centered_label(font, c + Vector2(0, -max_r - 12), "後ろ", fsz, UiThemeScript.TEXT_DIM)
-		_draw_centered_label(font, c + Vector2(0, max_r + 13), "正面・前", fsz, UiThemeScript.ACCENT_HI)
-		_draw_centered_label(font, c + Vector2(-max_r - 12, 0), "左", fsz, UiThemeScript.TEXT_DIM)
-		_draw_centered_label(font, c + Vector2(max_r + 12, 0), "右", fsz, UiThemeScript.TEXT_DIM)
+		_draw_centered_label(font, c + Vector2(0, -max_r - 12), I18n.t("後ろ"), fsz, UiThemeScript.TEXT_DIM)
+		_draw_centered_label(font, c + Vector2(0, max_r + 13), I18n.t("正面・前"), fsz, UiThemeScript.ACCENT_HI)
+		_draw_centered_label(font, c + Vector2(-max_r - 12, 0), I18n.t("左"), fsz, UiThemeScript.TEXT_DIM)
+		_draw_centered_label(font, c + Vector2(max_r + 12, 0), I18n.t("右"), fsz, UiThemeScript.TEXT_DIM)
 
 	# Center mini shaded sphere preview (cached ImageTexture)
 	var sph_r: float = 20.0

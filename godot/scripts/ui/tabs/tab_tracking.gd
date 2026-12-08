@@ -3,6 +3,7 @@ extends RefCounted
 const TrackingManagerScript := preload("res://scripts/core/tracking_manager.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 # 互換用 (実体は 表情・口パク タブ側の lipsync_card)
@@ -48,14 +49,15 @@ func build(win, vb: VBoxContainer) -> void:
 
 	# ---- インストール確認ダイアログ
 	_install_dlg = ConfirmationDialog.new()
-	_install_dlg.title = "Webカメラトラッキングのセットアップ"
-	_install_dlg.ok_button_text = "インストール開始"
+	_install_dlg.title = I18n.t("Webカメラトラッキングのセットアップ")
+	_install_dlg.ok_button_text = I18n.t("インストール開始")
+	_install_dlg.cancel_button_text = I18n.t("キャンセル")
 	_install_dlg.confirmed.connect(func():
 		if _win.controller == null or _win.controller.tracking == null:
 			return
 		var res: Dictionary = _win.controller.tracking.start_install()
 		if not res.get("ok", false):
-			_win.show_snackbar("セットアップエラー: " + str(res.get("error", "")))
+			_win.show_snackbar(I18n.t("セットアップエラー: ") + str(res.get("error", "")))
 		refresh_install()
 	)
 	_win.add_child(_install_dlg)
@@ -69,7 +71,7 @@ func build(win, vb: VBoxContainer) -> void:
 	var inst_note := Label.new()
 	inst_note.theme_type_variation = "DimLabel"
 	inst_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	inst_note.text = "Webカメラトラッキングを使うには、初回のみ専用の Python 環境 (MediaPipe / OpenCV) のセットアップが必要です。"
+	inst_note.text = I18n.t("Webカメラトラッキングを使うには、初回のみ専用の Python 環境 (MediaPipe / OpenCV) のセットアップが必要です。")
 	_install_box.add_child(inst_note)
 
 	var inst_row := HBoxContainer.new()
@@ -77,7 +79,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_install_box.add_child(inst_row)
 
 	_install_btn = Button.new()
-	_install_btn.text = _installing_btn_label
+	_install_btn.text = I18n.t(_installing_btn_label)
 	_install_btn.theme_type_variation = "AccentButton"
 	_install_btn.pressed.connect(func(): show_install_dialog())
 	inst_row.add_child(_install_btn)
@@ -93,7 +95,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_ctl["body"].add_child(_start_row)
 
 	_start_btn = Button.new()
-	_start_btn.text = "トラッキング開始"
+	_start_btn.text = I18n.t("トラッキング開始")
 	_start_btn.theme_type_variation = "AccentButton"
 	_start_btn.pressed.connect(func():
 		if _win.controller == null:
@@ -103,12 +105,12 @@ func build(win, vb: VBoxContainer) -> void:
 		else:
 			var r: Dictionary = _win.controller.start_tracking()
 			if not r.get("ok", false):
-				_win.show_snackbar("トラッキング開始エラー: " + str(r.get("error", "")))
+				_win.show_snackbar(I18n.t("トラッキング開始エラー: ") + str(r.get("error", "")))
 	)
 	_start_row.add_child(_start_btn)
 
 	_calib_btn = Button.new()
-	_calib_btn.text = "正面を記憶 (キャリブ)"
+	_calib_btn.text = I18n.t("正面を記憶 (キャリブ)")
 	_calib_btn.pressed.connect(func():
 		if _win.controller == null:
 			return
@@ -119,7 +121,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_start_row.add_child(_calib_btn)
 
 	var b_cam_scan := Button.new()
-	b_cam_scan.text = "カメラ再検出"
+	b_cam_scan.text = I18n.t("カメラ再検出")
 	b_cam_scan.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.tracking.refresh_cameras_async()
@@ -128,7 +130,7 @@ func build(win, vb: VBoxContainer) -> void:
 
 	_status_lbl = Label.new()
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_lbl.text = "待機中"
+	_status_lbl.text = I18n.t("待機中")
 	c_ctl["body"].add_child(_status_lbl)
 
 	_calib_lbl = Label.new()
@@ -180,7 +182,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var mkey: String = mid
 		var info: Dictionary = TrackingManagerScript.MODES.get(mkey, {})
 		var b := Button.new()
-		b.text = str(info.get("label", mkey))
+		b.text = I18n.t(str(info.get("label", mkey)))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			var upd := {"mode": mkey}
@@ -208,7 +210,7 @@ func build(win, vb: VBoxContainer) -> void:
 	for pair in [["face", "顔・目"], ["hands", "手・指"], ["pose", "上半身・腕"], ["legs", "脚・腰移動"]]:
 		var pkey: String = pair[0]
 		var cb := CheckBox.new()
-		cb.text = pair[1]
+		cb.text = I18n.t(pair[1])
 		cb.toggled.connect(func(on: bool):
 			if _win.is_syncing:
 				return
@@ -297,14 +299,14 @@ func build(win, vb: VBoxContainer) -> void:
 	_sliders["lost_return"] = UiWidgets.slider(c_stab["body"], "自然姿勢への復帰 (秒)", 0.1, 3.0, 0.05, 0.6, func(v: float): apply_set.call({"lost_return": v}), is_sync)
 
 	var b_rst := Button.new()
-	b_rst.text = "トラッキング設定を初期値に戻す"
+	b_rst.text = I18n.t("トラッキング設定を初期値に戻す")
 	b_rst.theme_type_variation = "DangerButton"
 	b_rst.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_rst.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.tracking.reset_settings()
 			_win.controller.state_changed.emit()
-			_win.show_snackbar("トラッキング設定を初期値に戻しました。")
+			_win.show_snackbar(I18n.t("トラッキング設定を初期値に戻しました。"))
 	)
 	c_stab["body"].add_child(b_rst)
 
@@ -313,37 +315,37 @@ func tracking_install_message(info: Dictionary) -> Dictionary:
 	var lines := PackedStringArray()
 	var script_ok := bool(info.get("script_found", false))
 	if not script_ok:
-		lines.append("インストール用スクリプトが見つかりません。")
-		lines.append("確認先: " + str(info.get("tracker_dir", "")))
+		lines.append(I18n.t("インストール用スクリプトが見つかりません。"))
+		lines.append(I18n.t("確認先: ") + str(info.get("tracker_dir", "")))
 		return {"text": "\n".join(lines), "enough": false}
 
-	lines.append("Webカメラトラッキングに必要な Python 環境 (MediaPipe / OpenCV / NumPy) をインストールします。")
-	lines.append("要求スペック: Windows 10/11 (64bit) / メモリ 8 GB 以上推奨 / Webカメラ")
+	lines.append(I18n.t("Webカメラトラッキングに必要な Python 環境 (MediaPipe / OpenCV / NumPy) をインストールします。"))
+	lines.append(I18n.t("要求スペック: Windows 10/11 (64bit) / メモリ 8 GB 以上推奨 / Webカメラ"))
 	lines.append("")
 	var app_drive := str(info.get("app_drive", ""))
 	var app_need := int(info.get("app_need_mb", 400))
 	var app_free := int(info.get("app_free_mb", 0))
-	lines.append("必要な空き容量 (%s): 約 %d MB（今の空き: %d MB）" % [app_drive, app_need, app_free])
+	lines.append(I18n.tf("必要な空き容量 (%s): 約 %d MB（今の空き: %d MB）", [app_drive, app_need, app_free]))
 
 	var same := bool(info.get("same_drive", true))
 	var user_drive := str(info.get("user_drive", ""))
 	var user_need := int(info.get("user_need_mb", 500))
 	var user_free := int(info.get("user_free_mb", 0))
 	if not same:
-		lines.append("キャッシュ用に必要な空き容量 (%s): 約 %d MB（今の空き: %d MB）" % [user_drive, user_need, user_free])
+		lines.append(I18n.tf("キャッシュ用に必要な空き容量 (%s): 約 %d MB（今の空き: %d MB）", [user_drive, user_need, user_free]))
 
 	var enough_app := app_free < 0 or app_free >= app_need
 	var enough_user := same or user_free < 0 or user_free >= user_need
 	var enough := script_ok and enough_app and enough_user
 	if not enough:
 		lines.append("")
-		lines.append("⚠ 注意: 空き容量が不足しています。空き容量を確保してからやり直してください。")
+		lines.append(I18n.t("⚠ 注意: 空き容量が不足しています。空き容量を確保してからやり直してください。"))
 
 	lines.append("")
 	if bool(info.get("uv_found", false)):
-		lines.append("パッケージ構築ツール: 既存の環境を使用します (%s)" % str(info.get("uv_path", "")))
+		lines.append(I18n.tf("パッケージ構築ツール: 既存の環境を使用します (%s)", [str(info.get("uv_path", ""))]))
 	else:
-		lines.append("公式のインストーラー (uv) を自動取得して Python 環境を構築します。")
+		lines.append(I18n.t("公式のインストーラー (uv) を自動取得して Python 環境を構築します。"))
 	return {"text": "\n".join(lines), "enough": enough}
 
 
@@ -368,12 +370,12 @@ func refresh_install() -> void:
 	_install_box.visible = not installed or installing
 	_start_row.visible = installed and not installing
 	_install_btn.disabled = installing
-	_install_btn.text = "インストール中..." if installing else _installing_btn_label
+	_install_btn.text = I18n.t("インストール中..." if installing else _installing_btn_label)
 	var msg := ""
 	if installing:
-		msg = "手順: %s  %s" % [str(trk.install_step), str(trk.install_last_line)]
+		msg = I18n.tf("手順: %s  %s", [str(trk.install_step), str(trk.install_last_line)])
 	elif str(trk.install_error) != "":
-		msg = "エラー: " + str(trk.install_error)
+		msg = I18n.t("エラー: ") + str(trk.install_error)
 	_install_prg_lbl.text = msg
 	_install_prg_lbl.visible = (msg != "")
 	if _calib_lbl != null:
@@ -411,29 +413,29 @@ func update_live() -> void:
 	var st_d: Dictionary = td.get("status", {})
 	var err := str(td.get("error", ""))
 	if err != "":
-		_status_lbl.text = "● エラー: " + err
+		_status_lbl.text = I18n.t("● エラー: ") + err
 		_status_lbl.add_theme_color_override("font_color", UiTheme.STATUS_WARN)
 	elif running:
 		var fps := float(st_d.get("fps", 0.0))
 		var det_parts: Array[String] = []
 		if bool(st_d.get("face", false)):
-			det_parts.append("顔")
+			det_parts.append(I18n.t("顔"))
 		if bool(st_d.get("pose", false)):
-			det_parts.append("体")
+			det_parts.append(I18n.t("体"))
 		var h_cnt := int(st_d.get("hands", 0))
 		if h_cnt > 0:
-			det_parts.append("手(%d)" % h_cnt)
+			det_parts.append(I18n.tf("手(%d)", [h_cnt]))
 		if det_parts.is_empty():
 			for x in st_d.get("detected", []):
 				det_parts.append(str(x))
-		_status_lbl.text = "● 動作中  %.1f FPS  検出: %s" % [fps, "・".join(det_parts) if not det_parts.is_empty() else "待機中"]
+		_status_lbl.text = I18n.tf("● 動作中  %.1f FPS  検出: %s", [fps, I18n.t("・").join(det_parts) if not det_parts.is_empty() else I18n.t("待機中")])
 		_status_lbl.add_theme_color_override("font_color", UiTheme.STATUS_OK)
 	else:
-		_status_lbl.text = "● 停止中"
+		_status_lbl.text = I18n.t("● 停止中")
 		_status_lbl.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 
 	var cal := str(td.get("calibrated_at", ""))
-	_calib_lbl.text = ("最終キャリブレーション: " + cal) if cal != "" else "キャリブレーション: 未実行"
+	_calib_lbl.text = (I18n.t("最終キャリブレーション: ") + cal) if cal != "" else I18n.t("キャリブレーション: 未実行")
 	_calib_btn.disabled = not running
 	if bool(td.get("install", {}).get("running", false)):
 		refresh_install()
@@ -443,17 +445,17 @@ func sync(st: Dictionary) -> void:
 	refresh_install()
 	var tr: Dictionary = st.get("tracking", {})
 	var running := bool(tr.get("running", false))
-	_start_btn.text = "トラッキング停止" if running else "トラッキング開始"
+	_start_btn.text = I18n.t("トラッキング停止" if running else "トラッキング開始")
 	_start_btn.theme_type_variation = "DangerButton" if running else "AccentButton"
 
 	var s: Dictionary = tr.get("settings", {})
 	var cams: Array = tr.get("cameras", [])
 	var cam_val := str(s.get("camera", "auto"))
-	var ckey := JSON.stringify(cams) + "|" + cam_val
+	var ckey := JSON.stringify(cams) + "|" + cam_val + "|" + I18n.lang()
 	if ckey != _last_cams_key:
 		_last_cams_key = ckey
 		_opt_cam.clear()
-		_opt_cam.add_item("自動検出 (auto)")
+		_opt_cam.add_item(I18n.t("自動検出 (auto)"))
 		_opt_cam.set_item_metadata(0, "auto")
 		var i := 1
 		var found := (cam_val == "auto")
@@ -467,7 +469,7 @@ func sync(st: Dictionary) -> void:
 					found = true
 				i += 1
 		if not found and cam_val != "":
-			_opt_cam.add_item("カメラ " + cam_val)
+			_opt_cam.add_item(I18n.t("カメラ ") + cam_val)
 			_opt_cam.set_item_metadata(i, cam_val)
 	UiWidgets.select_option_by_meta(_opt_cam, cam_val)
 

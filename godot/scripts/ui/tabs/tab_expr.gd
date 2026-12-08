@@ -3,6 +3,7 @@ extends RefCounted
 const VrmExpressionsScript := preload("res://scripts/vrm/vrm_expressions.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const LipSyncCardScript := preload("res://scripts/ui/tabs/lipsync_card.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var lipsync_card = LipSyncCardScript.new()
@@ -63,7 +64,7 @@ func build(win, vb: VBoxContainer) -> void:
 		var ename: String = item[0]
 		var elabel: String = item[1]
 		var b := Button.new()
-		b.text = elabel
+		b.text = I18n.t(elabel)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func():
 			if _win.controller != null:
@@ -72,7 +73,7 @@ func build(win, vb: VBoxContainer) -> void:
 		qg.add_child(b)
 
 	var b_rst := Button.new()
-	b_rst.text = "すべてリセット"
+	b_rst.text = I18n.t("すべてリセット")
 	b_rst.theme_type_variation = "DangerButton"
 	b_rst.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_rst.pressed.connect(func():

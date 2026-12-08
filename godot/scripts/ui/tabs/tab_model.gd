@@ -3,6 +3,7 @@ extends RefCounted
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _lbl_path: Label
@@ -43,7 +44,7 @@ func build(win, vb: VBoxContainer) -> void:
 	c_mod["body"].add_child(row_act)
 
 	var b_open := Button.new()
-	b_open.text = "VRM を開く..."
+	b_open.text = I18n.t("VRM を開く...")
 	b_open.theme_type_variation = "AccentButton"
 	b_open.pressed.connect(func():
 		if _win.controller != null:
@@ -52,7 +53,7 @@ func build(win, vb: VBoxContainer) -> void:
 	row_act.add_child(b_open)
 
 	var b_sample := Button.new()
-	b_sample.text = "サンプル読込 (Seed-san)"
+	b_sample.text = I18n.t("サンプル読込 (Seed-san)")
 	b_sample.pressed.connect(func():
 		if _win.controller != null:
 			_win.controller.load_vrm(ConfigManagerScript.get_app_root_dir().path_join("assets/samples/Seed-san.vrm"))
@@ -60,15 +61,15 @@ func build(win, vb: VBoxContainer) -> void:
 	row_act.add_child(b_sample)
 
 	var b_unload := Button.new()
-	b_unload.text = "モデルを外す"
+	b_unload.text = I18n.t("モデルを外す")
 	b_unload.theme_type_variation = "DangerButton"
 	b_unload.pressed.connect(func():
 		if _win.controller == null or _win.controller.current_vrm == null:
 			return
 		_win.confirm(
-			"モデルを外す",
-			"現在表示中の VRM モデルを外しますか？\n（いつでも右クリックやこの画面から読み直せます）",
-			"モデルを外す",
+			I18n.t("モデルを外す"),
+			I18n.t("現在表示中の VRM モデルを外しますか？\n（いつでも右クリックやこの画面から読み直せます）"),
+			I18n.t("モデルを外す"),
 			func():
 				if _win.controller != null:
 					_win.controller.unload_vrm()
@@ -79,7 +80,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_path = Label.new()
 	_lbl_path.theme_type_variation = "DimLabel"
 	_lbl_path.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lbl_path.text = "未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます"
+	_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
 	c_mod["body"].add_child(_lbl_path)
 	UiWidgets.path_link(_lbl_path, func(): return _model_path)
 
@@ -116,7 +117,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_scale = UiWidgets.slider(c_xf["body"], "スケール", 0.1, 3.0, 0.01, 1.0, apply_xf, is_sync)
 
 	var b_reset_xf := Button.new()
-	b_reset_xf.text = "配置をリセット"
+	b_reset_xf.text = I18n.t("配置をリセット")
 	b_reset_xf.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_reset_xf.pressed.connect(func():
 		if _win.controller != null:
@@ -167,7 +168,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_sb_turb = UiWidgets.slider(c_sb["body"], "風のゆらぎ", 0.0, 1.0, 0.05, 0.35, func(_v: float): apply_sb.call(), is_sync)
 
 	var b_calm := Button.new()
-	b_calm.text = "風を止める"
+	b_calm.text = I18n.t("風を止める")
 	b_calm.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b_calm.pressed.connect(func():
 		if _win.controller != null:
@@ -192,15 +193,15 @@ func sync(st: Dictionary) -> void:
 				var meta: Dictionary = vrm.first_person.meta
 				var auth = meta.get("authors", [])
 				if typeof(auth) == TYPE_ARRAY and not auth.is_empty():
-					meta_parts.append("作者: " + ", ".join(auth.map(func(x): return str(x))))
+					meta_parts.append(I18n.t("作者: ") + ", ".join(auth.map(func(x): return str(x))))
 				elif typeof(auth) == TYPE_STRING and str(auth) != "":
-					meta_parts.append("作者: " + str(auth))
+					meta_parts.append(I18n.t("作者: ") + str(auth))
 				if str(meta.get("version", "")) != "":
 					meta_parts.append("Ver: " + str(meta["version"]))
 		_lbl_meta.text = " / ".join(meta_parts)
 	else:
-		_lbl_path.text = "未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます"
-		_lbl_meta.text = "サンプル読込や「VRM を開く...」からも読み込めます。"
+		_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
+		_lbl_meta.text = I18n.t("サンプル読込や「VRM を開く...」からも読み込めます。")
 
 	_chk_first_person.button_pressed = bool(st.get("first_person", false))
 
