@@ -91,6 +91,11 @@ const HELP := {
 	"空気抵抗・収まり": "Damping/air drag multiplier. Lower values allow longer follow-through and swing.",
 	"動きへの追従・慣性": "How strongly chains lag behind head and body movement before catching up.",
 	"毛先のしなり": "Softens tips relative to roots so motion ripples in a natural S-curve wave.",
+	"口を止める強さ": "When the model's expressions have overrideMouth: block, the mouth (A/I/U/E/O) stops moving while such an expression (happy, surprised, etc.) is even slightly active. Tracking adds a little emotion from your face, so the mouth tends to freeze.
+• 1 … Block (as the VRM spec says)
+• 0 … Do not block
+• In between … This value caps how much the mouth is held back; stronger emotion reaches the cap sooner
+Remembered per model.",
 	"床との当たり判定": "Prevents long hair and skirts from clipping below the floor (y = 0) when crouching or sitting.",
 	"風のゆらぎ": "Adds per-strand turbulence and gusts when Wind X/Y/Z is non-zero.",
 }

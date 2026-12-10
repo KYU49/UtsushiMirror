@@ -10,6 +10,9 @@ var _lbl_path: Label
 var _model_path := ""
 var _lbl_meta: Label
 var _chk_first_person: CheckBox
+var _mb_box: VBoxContainer
+var _sl_mouth_block: HSlider
+var _lbl_mouth_block: Label
 var _recent_box: VBoxContainer
 var _last_recent_key: String = "__init__"
 
@@ -94,6 +97,18 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_first_person_mode(on),
 		is_sync
 	)
+
+	# overrideMouth: block の表情があるモデルだけ出す
+	_mb_box = VBoxContainer.new()
+	_mb_box.add_theme_constant_override("separation", 4)
+	_mb_box.visible = false
+	c_mod["body"].add_child(_mb_box)
+	_sl_mouth_block = UiWidgets.slider(_mb_box, "口を止める強さ", 0.0, 1.0, 0.05, 1.0, func(v: float):
+		if _win.controller != null:
+			_win.controller.set_mouth_block_strength(v),
+		is_sync
+	)
+	_lbl_mouth_block = UiWidgets.note(_mb_box, "")
 
 	# ---- 最近使った VRM
 	var c_rec: Dictionary = UiWidgets.card(vb, "最近使った VRM")
@@ -204,6 +219,13 @@ func sync(st: Dictionary) -> void:
 		_lbl_meta.text = I18n.t("サンプル読込や「VRM を開く...」からも読み込めます。")
 
 	_chk_first_person.button_pressed = bool(st.get("first_person", false))
+
+	var mb: Dictionary = st.get("mouth_block", {})
+	var mb_names: Array = mb.get("names", [])
+	_mb_box.visible = loaded and not mb_names.is_empty()
+	if _mb_box.visible:
+		_sl_mouth_block.value = float(mb.get("strength", 1.0))
+		_lbl_mouth_block.text = I18n.tf("このモデルでは %s が出ているあいだ口の動きを止めます (overrideMouth: block)。1 で止める (VRM の仕様どおり)、0 で止めません。モデルごとに覚えます。", [", ".join(mb_names)])
 
 	var rec: Array = st.get("recent_vrm_paths", [])
 	var rkey := JSON.stringify(rec)

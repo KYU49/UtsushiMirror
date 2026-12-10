@@ -60,6 +60,8 @@ const LIPSYNC_MODES := ["off", "audio", "text"]
 const LIPSYNC_MODE_NAMES := {"off": "なし", "audio": "音声から", "text": "テキストから"}
 var procedural_idle
 var recent_vrm_paths: Array[String] = []
+## モデルごとの overrideMouth: block の強度 (モデルの絶対パス -> 0〜1)。無いモデルは 1 (仕様どおり)
+var mouth_block_by_model: Dictionary = {}
 ## 書き出した・読み込んだ設定ファイル (.umset) の場所。新しい順。
 var recent_settings_paths: Array[String] = []
 const RECENT_SETTINGS_MAX := 10
@@ -1252,11 +1254,58 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	if not keep_camera:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
 
+	_apply_mouth_block_strength()
+	_notify_mouth_block_if_needed()
+
 	_update_overlay_visibility()
 	var info: Dictionary = current_vrm.get_model_info()
 	model_loaded.emit(info)
 	_emit_state_changed()
 	return {"ok": true, "model_info": info}
+
+
+## 今のモデルの overrideMouth: block の強度 (決めていなければ 1)
+func get_mouth_block_strength() -> float:
+	if current_vrm == null:
+		return 1.0
+	return clampf(float(mouth_block_by_model.get(current_vrm.model_path, 1.0)), 0.0, 1.0)
+
+
+## 今のモデルの overrideMouth: block の強度を決める (モデルごとに覚える)
+func set_mouth_block_strength(v: float) -> void:
+	if current_vrm == null:
+		return
+	mouth_block_by_model[current_vrm.model_path] = clampf(v, 0.0, 1.0)
+	_apply_mouth_block_strength()
+	_emit_state_changed()
+
+
+func _apply_mouth_block_strength() -> void:
+	if current_vrm != null and current_vrm.expressions != null:
+		current_vrm.expressions.mouth_block_strength = get_mouth_block_strength()
+
+
+func _get_mouth_block_names() -> PackedStringArray:
+	if current_vrm == null or current_vrm.expressions == null:
+		return PackedStringArray()
+	return current_vrm.expressions.get_mouth_block_names()
+
+
+## 感情などの表情が口を止める (overrideMouth: block) モデルを読み込んだとき、強度をまだ決めていなければ知らせる
+func _notify_mouth_block_if_needed() -> void:
+	if current_vrm == null or mouth_block_by_model.has(current_vrm.model_path):
+		return
+	if _get_mouth_block_names().is_empty():
+		return
+	var model_path: String = current_vrm.model_path
+	call_deferred("notify",
+		I18n.t("このモデルは、感情の表情が出ているあいだ口が止まります (overrideMouth: block)。
+トラッキングで口が動きにくいときは、止めないようにできます。"),
+		I18n.t("口を止めない (強度 0)"),
+		func():
+			if current_vrm != null and current_vrm.model_path == model_path:
+				set_mouth_block_strength(0.0),
+		15.0)
 
 
 func unload_vrm(restore_window_if_empty: bool = true) -> void:
@@ -1589,6 +1638,7 @@ func build_config_dict() -> Dictionary:
 		"idle": procedural_idle.get_params(),
 		"hotkeys": hotkey_manager.to_dict(),
 		"update": updater.to_dict(),
+		"mouth_block_by_model": mouth_block_by_model.duplicate(),
 		"api": {"ws_port": ws_port, "osc_port": osc_port},
 		"vmc": {
 			"recv_enabled": vmc_recv_enabled,
@@ -1646,6 +1696,7 @@ func get_full_state() -> Dictionary:
 		"capture": capture_manager.to_dict(),
 		"vcam_status": capture_manager.get_vcam_status(),
 		"hotkeys": hotkey_manager.to_dict(),
+		"mouth_block": {"names": Array(_get_mouth_block_names()), "strength": get_mouth_block_strength()},
 		"update": {"check_on_start": updater.check_on_start, "current": updater.current_version, "latest": updater.latest_version, "url": updater.latest_url, "available": updater.has_update()},
 		"api": {"ws_port": ws_port, "osc_port": osc_port, "running": bridge.is_servers_running() if bridge != null else false},
 		"vmc": get_vmc_state(),
@@ -1715,6 +1766,11 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		hotkey_manager.apply_params(cfg["hotkeys"])
 	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY:
 		updater.apply_params(cfg["update"])
+	if cfg.has("mouth_block_by_model") and typeof(cfg["mouth_block_by_model"]) == TYPE_DICTIONARY:
+		mouth_block_by_model.clear()
+		for k in cfg["mouth_block_by_model"].keys():
+			mouth_block_by_model[str(k)] = clampf(float(cfg["mouth_block_by_model"][k]), 0.0, 1.0)
+		_apply_mouth_block_strength()
 	if cfg.has("api") and typeof(cfg["api"]) == TYPE_DICTIONARY:
 		ws_port = int(cfg["api"].get("ws_port", ws_port))
 		osc_port = int(cfg["api"].get("osc_port", osc_port))
