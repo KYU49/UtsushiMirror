@@ -12,7 +12,6 @@ var _lbl_meta: Label
 var _chk_first_person: CheckBox
 var _mb_box: VBoxContainer
 var _sl_mouth_block: HSlider
-var _lbl_mouth_block: Label
 var _recent_box: VBoxContainer
 var _last_recent_key: String = "__init__"
 
@@ -108,7 +107,6 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_mouth_block_strength(v),
 		is_sync
 	)
-	_lbl_mouth_block = UiWidgets.note(_mb_box, "")
 
 	# ---- 最近使った VRM
 	var c_rec: Dictionary = UiWidgets.card(vb, "最近使った VRM")
@@ -225,7 +223,6 @@ func sync(st: Dictionary) -> void:
 	_mb_box.visible = loaded and not mb_names.is_empty()
 	if _mb_box.visible:
 		_sl_mouth_block.value = float(mb.get("strength", 1.0))
-		_lbl_mouth_block.text = I18n.tf("このモデルでは %s が出ているあいだ口の動きを止めます (overrideMouth: block)。1 で止める (VRM の仕様どおり)、0 で止めません。モデルごとに覚えます。", [", ".join(mb_names)])
 
 	var rec: Array = st.get("recent_vrm_paths", [])
 	var rkey := JSON.stringify(rec)

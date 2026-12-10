@@ -195,11 +195,8 @@ const STRINGS := {
 	"動きへの追従・慣性": "Inertia / Follow",
 	"毛先のしなり": "Tip Flexibility",
 	"口を止める強さ": "Mouth Block",
-	"このモデルでは %s が出ているあいだ口の動きを止めます (overrideMouth: block)。1 で止める (VRM の仕様どおり)、0 で止めません。モデルごとに覚えます。": "This model stops the mouth while %s is active (overrideMouth: block). 1 blocks (as the VRM spec says), 0 does not. Remembered per model.",
-	"このモデルは、感情の表情が出ているあいだ口が止まります (overrideMouth: block)。
-トラッキングで口が動きにくいときは、止めないようにできます。": "This model stops the mouth while an emotion is shown (overrideMouth: block).
-If the mouth barely moves during tracking, you can turn this off.",
-	"口を止めない (強度 0)": "Don't block mouth (strength 0)",
+	"このモデルは、感情が出ているあいだ口が止まります。": "This model stops the mouth while an emotion is shown.",
+	"口を止めない": "Don't block mouth",
 	"床との当たり判定": "Floor Collision",
 	"風 X (横 m/s)": "Wind X (Side m/s)",
 	"風 Y (上下 m/s)": "Wind Y (Vert m/s)",

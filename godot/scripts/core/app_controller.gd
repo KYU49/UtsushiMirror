@@ -1299,13 +1299,12 @@ func _notify_mouth_block_if_needed() -> void:
 		return
 	var model_path: String = current_vrm.model_path
 	call_deferred("notify",
-		I18n.t("このモデルは、感情の表情が出ているあいだ口が止まります (overrideMouth: block)。
-トラッキングで口が動きにくいときは、止めないようにできます。"),
-		I18n.t("口を止めない (強度 0)"),
+		I18n.t("このモデルは、感情が出ているあいだ口が止まります。"),
+		I18n.t("口を止めない"),
 		func():
 			if current_vrm != null and current_vrm.model_path == model_path:
 				set_mouth_block_strength(0.0),
-		15.0)
+		10.0)
 
 
 func unload_vrm(restore_window_if_empty: bool = true) -> void:
