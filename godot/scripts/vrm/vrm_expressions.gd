@@ -37,9 +37,10 @@ var _applied_once: bool = false
 ## リップシンク (音声・テキスト) が口を動かしている間は true。
 ## アニメ・トラッキングの口を混ぜず、ほかの表情の overrideMouth でも口を抑えない (app_controller が毎フレーム決める)
 var mouth_locked: bool = false
-## overrideMouth が "block" の表情が口を止める強さ (0〜1)。1 で仕様どおり (感情が少しでも出ると口を止める)、
-## 0 で block を無視する。間の値では、止める量の上限が強度になり、感情が強いほど早くそこまで止まる
-var mouth_block_strength: float = 1.0
+## override (Blink / LookAt / Mouth) が "block" の表情が、まばたき・視線・口を止める強さ (0〜1)。
+## 1 で仕様どおり (表情が少しでも出ると止める)、0 で block を無視する。
+## 間の値では、止める量の上限が強度になり、表情が強いほど早くそこまで止まる
+var block_strength: float = 1.0
 
 
 class ExpressionDef:
@@ -266,13 +267,10 @@ func update(dt: float, lookat_expr_weights: Dictionary = {}, auto_blink_weight: 
 		if w <= 0.0:
 			continue
 		var def: ExpressionDef = expressions[ename]
-		blink_mul = _apply_override(blink_mul, def.override_blink, w)
-		lookat_mul = _apply_override(lookat_mul, def.override_lookat, w)
+		blink_mul = _apply_override_s(blink_mul, def.override_blink, w, block_strength)
+		lookat_mul = _apply_override_s(lookat_mul, def.override_lookat, w, block_strength)
 		if not mouth_locked:
-			if def.override_mouth == "block":
-				mouth_mul *= mouth_block_factor(mouth_block_strength, w)
-			else:
-				mouth_mul = _apply_override(mouth_mul, def.override_mouth, w)
+			mouth_mul = _apply_override_s(mouth_mul, def.override_mouth, w, block_strength)
 
 	var effective: Dictionary = {}
 	for ename in expressions.keys():
@@ -381,9 +379,9 @@ func update(dt: float, lookat_expr_weights: Dictionary = {}, auto_blink_weight: 
 	return _prev_result
 
 
-## overrideMouth が "block" の表情を、強度 s で弱めたときの口の倍率。
+## "block" の override を強度 s で弱めたときの倍率。
 ## s = 1 は仕様どおり (weight > 0 なら 0)、s = 0 は 1 (止めない)。間は 1 - s * min(1, weight / (1 - s))
-static func mouth_block_factor(strength: float, weight: float) -> float:
+static func block_factor(strength: float, weight: float) -> float:
 	var s: float = clampf(strength, 0.0, 1.0)
 	if weight <= 0.0 or s <= 0.0:
 		return 1.0
@@ -392,14 +390,30 @@ static func mouth_block_factor(strength: float, weight: float) -> float:
 	return 1.0 - s * clampf(weight / (1.0 - s), 0.0, 1.0)
 
 
-## overrideMouth が "block" の表情の名前
-func get_mouth_block_names() -> PackedStringArray:
-	var out := PackedStringArray()
+## override が "block" の表情。{"names": 表情の名前, "kinds": 止めるもの ("blink" / "lookat" / "mouth")}
+func get_block_info() -> Dictionary:
+	var names := PackedStringArray()
+	var kinds := {}
 	for ename in expressions.keys():
 		var def: ExpressionDef = expressions[ename]
-		if def.override_mouth == "block":
-			out.append(str(ename))
-	return out
+		var any := false
+		for pair in [["blink", def.override_blink], ["lookat", def.override_lookat], ["mouth", def.override_mouth]]:
+			if pair[1] == "block":
+				kinds[pair[0]] = true
+				any = true
+		if any:
+			names.append(str(ename))
+	var kind_list := PackedStringArray()
+	for k in ["blink", "lookat", "mouth"]:
+		if kinds.has(k):
+			kind_list.append(k)
+	return {"names": names, "kinds": kind_list}
+
+
+static func _apply_override_s(cur: float, mode: String, weight: float, strength: float) -> float:
+	if mode == "block":
+		return cur * block_factor(strength, weight)
+	return _apply_override(cur, mode, weight)
 
 
 static func _apply_override(cur: float, mode: String, weight: float) -> float:

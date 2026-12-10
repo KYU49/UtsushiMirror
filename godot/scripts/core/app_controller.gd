@@ -60,8 +60,8 @@ const LIPSYNC_MODES := ["off", "audio", "text"]
 const LIPSYNC_MODE_NAMES := {"off": "なし", "audio": "音声から", "text": "テキストから"}
 var procedural_idle
 var recent_vrm_paths: Array[String] = []
-## モデルごとの overrideMouth: block の強度 (モデルの絶対パス -> 0〜1)。無いモデルは 1 (仕様どおり)
-var mouth_block_by_model: Dictionary = {}
+## モデルごとの、表情のブロック (override の block) の強度 (モデルの絶対パス -> 0〜1)。無いモデルは 1 (仕様どおり)
+var expr_block_by_model: Dictionary = {}
 ## 書き出した・読み込んだ設定ファイル (.umset) の場所。新しい順。
 var recent_settings_paths: Array[String] = []
 const RECENT_SETTINGS_MAX := 10
@@ -274,9 +274,16 @@ func _ready() -> void:
 	_build_context_menu()
 
 	# Load saved config before starting servers so ports/settings apply cleanly
+	# 設定ファイル (.umset) を開いて起動したときは、前回のモデルを読まずに、そのファイルの設定を読み込む
+	var cmd_settings: String = _cmdline_settings_path()
 	var cfg_res: Dictionary = ConfigManagerScript.load_config()
 	if cfg_res.get("ok", false):
-		_apply_config_dict(cfg_res["config"])
+		var base_cfg: Dictionary = cfg_res["config"]
+		if cmd_settings != "":
+			base_cfg.erase("last_vrm_path")
+		_apply_config_dict(base_cfg)
+	if cmd_settings != "":
+		_import_settings_and_notify(cmd_settings)
 
 	var env_ws := OS.get_environment("VRMVIEWER_WS_PORT")
 	if env_ws != "" and env_ws.is_valid_int():
@@ -311,6 +318,34 @@ func _ready() -> void:
 	updater.call_deferred("check_on_startup")
 
 
+## 起動の引数で渡された設定ファイル (.umset) のパス。無ければ ""
+func _cmdline_settings_path() -> String:
+	var skip_next: bool = false
+	for raw_arg in OS.get_cmdline_args():
+		var arg: String = str(raw_arg)
+		if skip_next:
+			skip_next = false
+			continue
+		if arg in ["--path", "--script", "-s"]:
+			skip_next = true
+			continue
+		if arg.begins_with("-") or not arg.to_lower().ends_with(".umset"):
+			continue
+		var resolved: String = _resolve_input_path(arg)
+		if FileAccess.file_exists(resolved):
+			return resolved
+	return ""
+
+
+## 設定ファイルを読み込み、結果を知らせる (開いて起動したとき・ドロップしたとき)
+func _import_settings_and_notify(path: String) -> void:
+	var r: Dictionary = import_settings(path)
+	if r.get("ok", false):
+		call_deferred("notify", I18n.t("設定を読み込みました: ") + path.get_file())
+	else:
+		call_deferred("notify", I18n.t("読み込み失敗: ") + str(r.get("error", "")), "", Callable(), 8.0)
+
+
 func _load_initial_cmdline_model() -> void:
 	var args: PackedStringArray = OS.get_cmdline_args()
 	var skip_next: bool = false
@@ -339,6 +374,8 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 			load_vrm(path)
 		elif lower.ends_with(".vrma") or lower.ends_with(".npz"):
 			load_vrma_file(path, "", true)
+		elif lower.ends_with(".umset"):
+			_import_settings_and_notify.call_deferred(path)
 		elif LipSyncScript.is_media_file(path):
 			# ドロップの受け取り (Windows の OLE) をすぐに返し、解析は次のフレームで行う
 			_start_dropped_lipsync.call_deferred(path)
@@ -1254,8 +1291,8 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	if not keep_camera:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
 
-	_apply_mouth_block_strength()
-	_notify_mouth_block_if_needed()
+	_apply_expr_block_strength()
+	_notify_expr_block_if_needed()
 
 	_update_overlay_visibility()
 	var info: Dictionary = current_vrm.get_model_info()
@@ -1264,47 +1301,60 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	return {"ok": true, "model_info": info}
 
 
-## 今のモデルの overrideMouth: block の強度 (決めていなければ 1)
-func get_mouth_block_strength() -> float:
+## 今のモデルの、表情のブロック (override の block) の強度 (決めていなければ 1)
+func get_expr_block_strength() -> float:
 	if current_vrm == null:
 		return 1.0
-	return clampf(float(mouth_block_by_model.get(current_vrm.model_path, 1.0)), 0.0, 1.0)
+	return clampf(float(expr_block_by_model.get(current_vrm.model_path, 1.0)), 0.0, 1.0)
 
 
-## 今のモデルの overrideMouth: block の強度を決める (モデルごとに覚える)
-func set_mouth_block_strength(v: float) -> void:
+## 今のモデルの、表情のブロックの強度を決める (モデルごとに覚える)
+func set_expr_block_strength(v: float) -> void:
 	if current_vrm == null:
 		return
-	mouth_block_by_model[current_vrm.model_path] = clampf(v, 0.0, 1.0)
-	_apply_mouth_block_strength()
+	expr_block_by_model[current_vrm.model_path] = clampf(v, 0.0, 1.0)
+	_apply_expr_block_strength()
 	_emit_state_changed()
 
 
-func _apply_mouth_block_strength() -> void:
+func _apply_expr_block_strength() -> void:
 	if current_vrm != null and current_vrm.expressions != null:
-		current_vrm.expressions.mouth_block_strength = get_mouth_block_strength()
+		current_vrm.expressions.block_strength = get_expr_block_strength()
 
 
-func _get_mouth_block_names() -> PackedStringArray:
+## {"names": block の付いた表情, "kinds": 止めるもの ("blink" / "lookat" / "mouth")}
+func _get_expr_block_info() -> Dictionary:
 	if current_vrm == null or current_vrm.expressions == null:
-		return PackedStringArray()
-	return current_vrm.expressions.get_mouth_block_names()
+		return {"names": PackedStringArray(), "kinds": PackedStringArray()}
+	return current_vrm.expressions.get_block_info()
 
 
-## 感情などの表情が口を止める (overrideMouth: block) モデルを読み込んだとき、強度をまだ決めていなければ知らせる
-func _notify_mouth_block_if_needed() -> void:
-	if current_vrm == null or mouth_block_by_model.has(current_vrm.model_path):
+const _BLOCK_KIND_NAMES := {"blink": "まばたき", "lookat": "視線", "mouth": "口"}
+
+
+## 表情がまばたき・視線・口を止める (override の block) モデルを読み込んだとき、強度をまだ決めていなければ知らせる
+func _notify_expr_block_if_needed() -> void:
+	if current_vrm == null or expr_block_by_model.has(current_vrm.model_path):
 		return
-	if _get_mouth_block_names().is_empty():
+	var kinds: PackedStringArray = _get_expr_block_info()["kinds"]
+	if kinds.is_empty():
 		return
+	var parts := PackedStringArray()
+	for k in kinds:
+		parts.append(I18n.t(_BLOCK_KIND_NAMES[k]))
 	var model_path: String = current_vrm.model_path
 	call_deferred("notify",
-		I18n.t("このモデルは、感情が出ているあいだ口が止まります。"),
-		I18n.t("口を止めない"),
+		I18n.tf("このモデルは、感情が出ているあいだ%sが止まります。", [I18n.t("・").join(parts)]),
+		I18n.t("止めない"),
 		func():
 			if current_vrm != null and current_vrm.model_path == model_path:
-				set_mouth_block_strength(0.0),
+				set_expr_block_strength(0.0),
 		10.0)
+
+
+func _expr_block_state() -> Dictionary:
+	var info: Dictionary = _get_expr_block_info()
+	return {"names": Array(info["names"]), "kinds": Array(info["kinds"]), "strength": get_expr_block_strength()}
 
 
 func unload_vrm(restore_window_if_empty: bool = true) -> void:
@@ -1637,7 +1687,7 @@ func build_config_dict() -> Dictionary:
 		"idle": procedural_idle.get_params(),
 		"hotkeys": hotkey_manager.to_dict(),
 		"update": updater.to_dict(),
-		"mouth_block_by_model": mouth_block_by_model.duplicate(),
+		"expr_block_by_model": expr_block_by_model.duplicate(),
 		"api": {"ws_port": ws_port, "osc_port": osc_port},
 		"vmc": {
 			"recv_enabled": vmc_recv_enabled,
@@ -1695,7 +1745,7 @@ func get_full_state() -> Dictionary:
 		"capture": capture_manager.to_dict(),
 		"vcam_status": capture_manager.get_vcam_status(),
 		"hotkeys": hotkey_manager.to_dict(),
-		"mouth_block": {"names": Array(_get_mouth_block_names()), "strength": get_mouth_block_strength()},
+		"expr_block": _expr_block_state(),
 		"update": {"check_on_start": updater.check_on_start, "current": updater.current_version, "latest": updater.latest_version, "url": updater.latest_url, "available": updater.has_update()},
 		"api": {"ws_port": ws_port, "osc_port": osc_port, "running": bridge.is_servers_running() if bridge != null else false},
 		"vmc": get_vmc_state(),
@@ -1765,11 +1815,14 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		hotkey_manager.apply_params(cfg["hotkeys"])
 	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY:
 		updater.apply_params(cfg["update"])
-	if cfg.has("mouth_block_by_model") and typeof(cfg["mouth_block_by_model"]) == TYPE_DICTIONARY:
-		mouth_block_by_model.clear()
-		for k in cfg["mouth_block_by_model"].keys():
-			mouth_block_by_model[str(k)] = clampf(float(cfg["mouth_block_by_model"][k]), 0.0, 1.0)
-		_apply_mouth_block_strength()
+	# v0.6.6 は口だけで "mouth_block_by_model" に保存していた
+	for key in ["mouth_block_by_model", "expr_block_by_model"]:
+		if cfg.has(key) and typeof(cfg[key]) == TYPE_DICTIONARY:
+			if key == "expr_block_by_model" or not cfg.has("expr_block_by_model"):
+				expr_block_by_model.clear()
+				for k in cfg[key].keys():
+					expr_block_by_model[str(k)] = clampf(float(cfg[key][k]), 0.0, 1.0)
+				_apply_expr_block_strength()
 	if cfg.has("api") and typeof(cfg["api"]) == TYPE_DICTIONARY:
 		ws_port = int(cfg["api"].get("ws_port", ws_port))
 		osc_port = int(cfg["api"].get("osc_port", osc_port))

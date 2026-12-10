@@ -11,7 +11,7 @@ var _model_path := ""
 var _lbl_meta: Label
 var _chk_first_person: CheckBox
 var _mb_box: VBoxContainer
-var _sl_mouth_block: HSlider
+var _sl_expr_block: HSlider
 var _recent_box: VBoxContainer
 var _last_recent_key: String = "__init__"
 
@@ -97,14 +97,14 @@ func build(win, vb: VBoxContainer) -> void:
 		is_sync
 	)
 
-	# overrideMouth: block の表情があるモデルだけ出す
+	# override が block の表情 (まばたき・視線・口を止める) があるモデルだけ出す
 	_mb_box = VBoxContainer.new()
 	_mb_box.add_theme_constant_override("separation", 4)
 	_mb_box.visible = false
 	c_mod["body"].add_child(_mb_box)
-	_sl_mouth_block = UiWidgets.slider(_mb_box, "口を止める強さ", 0.0, 1.0, 0.05, 1.0, func(v: float):
+	_sl_expr_block = UiWidgets.slider(_mb_box, "表情のブロックの強さ", 0.0, 1.0, 0.05, 1.0, func(v: float):
 		if _win.controller != null:
-			_win.controller.set_mouth_block_strength(v),
+			_win.controller.set_expr_block_strength(v),
 		is_sync
 	)
 
@@ -218,11 +218,11 @@ func sync(st: Dictionary) -> void:
 
 	_chk_first_person.button_pressed = bool(st.get("first_person", false))
 
-	var mb: Dictionary = st.get("mouth_block", {})
+	var mb: Dictionary = st.get("expr_block", {})
 	var mb_names: Array = mb.get("names", [])
 	_mb_box.visible = loaded and not mb_names.is_empty()
 	if _mb_box.visible:
-		_sl_mouth_block.value = float(mb.get("strength", 1.0))
+		_sl_expr_block.value = float(mb.get("strength", 1.0))
 
 	var rec: Array = st.get("recent_vrm_paths", [])
 	var rkey := JSON.stringify(rec)
