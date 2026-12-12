@@ -188,6 +188,7 @@ class VrmaPlayer:
 
 	# Crossfade state
 	var _prev_pose: Dictionary = {}
+	var _prev_weights: Dictionary = {} # つなぐ前の動きの効き具合 (名前 -> 0〜1)
 	var _blend_elapsed: float = 0.0
 	var _blend_duration: float = 0.0
 	var _last_pose: Dictionary = {}
@@ -246,6 +247,7 @@ class VrmaPlayer:
 		if target_clip == null:
 			return false
 		if playing and not _last_pose.is_empty() and blend_sec > 0.001:
+			_prev_weights = get_clip_weights()
 			_prev_pose = _last_pose.duplicate(true)
 			# 次の動きの最初の姿勢が今の姿勢から大きく違うほど、ゆっくりつなぐ
 			var first: Dictionary = target_clip.evaluate(0.0, _last_dst_y)
@@ -264,6 +266,19 @@ class VrmaPlayer:
 		paused = false
 		playing = true
 		return true
+
+	## 今の姿勢に混ざっている動きと、その割合 (名前 -> 0〜1)
+	func get_clip_weights() -> Dictionary:
+		if not playing or current_clip == null:
+			return {}
+		if _prev_pose.is_empty() or _blend_duration <= 0.001:
+			return {current_name: 1.0}
+		var w := ease_out(_blend_elapsed / _blend_duration)
+		var out := {}
+		for k in _prev_weights:
+			out[k] = float(_prev_weights[k]) * (1.0 - w)
+		out[current_name] = float(out.get(current_name, 0.0)) + w
+		return out
 
 	func stop() -> void:
 		playing = false

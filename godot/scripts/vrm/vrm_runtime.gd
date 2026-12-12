@@ -16,6 +16,7 @@ const VrmLookAtScript := preload("res://scripts/vrm/vrm_lookat.gd")
 const VrmConstraintsScript := preload("res://scripts/vrm/vrm_constraints.gd")
 const VrmSpringBoneScript := preload("res://scripts/vrm/vrm_springbone.gd")
 const VrmArmAvoidanceScript := preload("res://scripts/vrm/vrm_arm_avoidance.gd")
+const VrmHandContactScript := preload("res://scripts/vrm/vrm_hand_contact.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 
 var model_path: String = ""
@@ -27,6 +28,8 @@ var lookat
 var constraints
 var spring_bone
 var arm_avoidance = VrmArmAvoidanceScript.new()
+## 拍手・祈るで、体型によらず手のひらを合わせる
+var hand_contact = VrmHandContactScript.new()
 ## 手に持つ小物と、手の動きの決まり
 var props = VrmPropsScript.new()
 var materials: Array = []
@@ -154,6 +157,9 @@ func step(dt: float) -> void:
 	if hips_delta.length_squared() > 1e-10:
 		humanoid.set_hips_translation_delta(hips_delta)
 
+	if animation_player != null and animation_player.has_method("get_clip_weights"):
+		hand_contact.apply(self, humanoid, animation_player, composed_bones, animation_player.get_clip_weights(), _hand_contact_gain())
+
 	if avoid_body_enabled and arm_avoidance != null and not vmc_bone_overrides.is_empty():
 		arm_avoidance.apply(self, humanoid, spring_bone, composed_bones, dt)
 	if props != null and props.is_active():
@@ -212,6 +218,20 @@ func step(dt: float) -> void:
 		if arm_avoidance != null:
 			arm_avoidance.apply_soft_bust_yield(self, humanoid, spring_bone, composed_bones, dt)
 			arm_avoidance.apply_soft_sleeve_yield(self, humanoid, spring_bone, composed_bones, dt)
+
+
+## 両手を合わせる補正の効き具合。腕をトラッキングや直接の指定で動かしているとき・小物を持っているときは効かせない
+func _hand_contact_gain() -> float:
+	var gain := 1.0
+	for s in ["left", "right"]:
+		for p in ["Shoulder", "UpperArm", "LowerArm", "Hand"]:
+			if vmc_bone_overrides.has(s + p):
+				return 0.0
+			if direct_bone_overrides.has(s + p):
+				gain = minf(gain, 1.0 - clampf(float(direct_bone_weights.get(s + p, 1.0)), 0.0, 1.0))
+	if props != null and props.is_active():
+		gain *= 1.0 - clampf(props.weight, 0.0, 1.0)
+	return gain
 
 
 func get_model_info() -> Dictionary:
