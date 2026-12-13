@@ -4,7 +4,7 @@ extends RefCounted
 ## Official VRMC_springBone-1.0 + VRMC_springBone_extended_collider + VRMC_springBone_limit
 ## Time-step-invariant exponential Verlet integration solver with substep parent/collider
 ## interpolation, quadratic air drag, multi-pass collider resolution with surface slide,
-## midpoint/floor collision, scale awareness, hierarchical chain sorting, and organic wind.
+## floor collision, scale awareness, hierarchical chain sorting, and organic wind.
 
 const REF_DT := 1.0 / 60.0
 const FIXED_SUBSTEP := 1.0 / 120.0
@@ -706,7 +706,7 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 			var had_collision := false
 
 			# World-space colliders:
-			# 1) extra_colliders (手・前腕) -> 2) VRM固有コライダー中間点補助 -> 3) VRM固有コライダー2パス(体幹・頭最優先) -> 4) 床
+			# 1) extra_colliders (手・前腕) -> 2) VRM固有コライダーマルチパス tail_world 判定(体幹・頭最優先) -> 3) 床
 			var need_floor := floor_collision_enabled and not chain.is_bust
 			if chain_has_extra or not chain.collider_indices.is_empty() or need_floor:
 				var tail_world := center_xf * next_tail
@@ -718,21 +718,6 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 						if not _should_apply_extra_collider(chain, cdef_ex):
 							continue
 						tail_world = _apply_collider_to_tail(cdef_ex, tail_world, head_world, scaled_hit_r, scaled_len)
-
-				# Midpoint check prevents long bones from slicing through shoulders/thighs
-				if scaled_len >= 0.05 and not chain.collider_indices.is_empty():
-					var mid_world := head_world.lerp(tail_world, 0.5)
-					var mid_pushed := mid_world
-					var mid_hit_r := scaled_hit_r * 0.7
-					for col_idx in chain.collider_indices:
-						var cdef_mid: ColliderDef = colliders[col_idx]
-						if cdef_mid == null or cdef_mid.shape == "plane" or cdef_mid.shape == "sphereInside" or cdef_mid.shape == "capsuleInside":
-							continue
-						mid_pushed = _resolve_collider(cdef_mid, mid_pushed, mid_hit_r)
-					if mid_pushed.distance_squared_to(mid_world) > 1e-10:
-						var d_mid := mid_pushed - head_world
-						if d_mid.length_squared() > 1e-10:
-							tail_world = head_world + d_mid.normalized() * scaled_len
 
 				# Multi-pass VRM collider resolution (up to 3 passes, exits early if converged; final priority)
 				if not chain.collider_indices.is_empty():

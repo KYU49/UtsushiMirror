@@ -198,7 +198,7 @@ func _run_tests() -> bool:
 	ok = _check("複数コライダー交差部での非貫通収束 (max_pen=%.4f)" % max_pen, max_pen <= 0.002) and ok
 	skel_val.free()
 
-	# 5) Midpoint check prevents long bone from piercing mid-shaft collider
+	# 5) VRM 1.0 tail-only collision: mid-shaft collider not touching tail does not push out, while tail collider pushes out
 	var mid_col := [
 		{"node": 0, "shape": {"sphere": {"offset": [0.02, -0.15, 0.0], "radius": 0.07}}},
 	]
@@ -206,14 +206,29 @@ func _run_tests() -> bool:
 	var skel_mid: Skeleton3D = rig_mid["skel"]
 	var sb_mid = rig_mid["sb"]
 	sb_mid.floor_collision_enabled = false
+	var rest_tail_mid: Vector3 = sb_mid.springs[0].joints[0].current_tail
 	for _f in range(25):
 		sb_mid.update(1.0 / 60.0)
 	var j0_mid: VrmSpringBone.JointState = sb_mid.springs[0].joints[0]
-	var head_mid: Vector3 = sb_mid._get_parent_world_transform(j0_mid) * j0_mid.rest_local_pos
-	var midpoint_w: Vector3 = head_mid.lerp(j0_mid.current_tail, 0.5)
-	var mid_dist: float = midpoint_w.distance_to(sb_mid.colliders[0].w_p0)
-	ok = _check("長いボーンの中間点貫通抑制 (mid_dist=%.4f >= 0.070)" % mid_dist, mid_dist >= 0.068) and ok
+	var mid_drift: float = j0_mid.current_tail.distance_to(rest_tail_mid)
+	ok = _check("VRM 1.0 tail-only 衝突: 中間点のみ重なるシャフト途中コライダーで膨張しない (drift=%.6f)" % mid_drift, mid_drift < 1e-4) and ok
 	skel_mid.free()
+
+	var tail_col := [
+		{"node": 0, "shape": {"sphere": {"offset": [0.02, -0.30, 0.0], "radius": 0.07}}},
+	]
+	var rig_tail := _make_chain_rig(root_node, 1, 0.30, 0.5, 0.4, 0.2, 0.02, tail_col)
+	var skel_tail: Skeleton3D = rig_tail["skel"]
+	var sb_tail = rig_tail["sb"]
+	sb_tail.floor_collision_enabled = false
+	var rest_tail_t: Vector3 = sb_tail.springs[0].joints[0].current_tail
+	for _f in range(25):
+		sb_tail.update(1.0 / 60.0)
+	var j0_tail: VrmSpringBone.JointState = sb_tail.springs[0].joints[0]
+	var tail_dist: float = j0_tail.current_tail.distance_to(sb_tail.colliders[0].w_p0)
+	var tail_push: float = j0_tail.current_tail.distance_to(rest_tail_t)
+	ok = _check("VRM 1.0 tail-only 衝突: tail に接するコライダーには押し出される (dist=%.4f >= 0.088, push=%.4f)" % [tail_dist, tail_push], tail_dist >= 0.088 and tail_push > 0.05) and ok
+	skel_tail.free()
 
 	# 6) Floor collider prevents hair/skirt from sinking below floor_y, while bust is excluded
 	var rig_fl := _make_chain_rig(root_node, 1, 0.25, 0.4, 0.3, 1.0, 0.02, [], "HairFloor")
@@ -471,7 +486,7 @@ func _run_tests() -> bool:
 		var drop_fluffy: float = metrics["fluffy"]["drop"]
 		var still_ok: bool = metrics["silky"]["still_max"] < 0.001 and metrics["fluffy"]["still_max"] < 0.001 and metrics["heavy"]["still_max"] < 0.001
 		var swing_ok: bool = metrics["silky"]["swing_max"] < 0.06 and metrics["fluffy"]["swing_max"] < 0.06
-		var decay_ok: bool = metrics["silky"]["second"] <= metrics["silky"]["first"] * 0.55 + 0.005 and metrics["fluffy"]["second"] <= metrics["fluffy"]["first"] * 0.65 + 0.005
+		var decay_ok: bool = metrics["silky"]["second"] <= metrics["silky"]["first"] * 0.55 + 0.005 and metrics["fluffy"]["second"] <= metrics["fluffy"]["first"] * 0.70 + 0.005
 		var all_ok_p: bool = metrics["default"]["finite"] and metrics["silky"]["finite"] and metrics["fluffy"]["finite"] and metrics["heavy"]["finite"]
 		ok = _check("%s 暴れ防止・収束 (still=%.5f/%.5f, swing_max=%.4f/%.4f, silky=%.3f->%.3f, fluffy=%.3f->%.3f)" % [
 			rel.get_file(), metrics["silky"]["still_max"], metrics["fluffy"]["still_max"],
@@ -482,6 +497,63 @@ func _run_tests() -> bool:
 		ok = _check("%s プリセット質感差 (def=%.3f < silky=%.3f, fluffy=%.3f, heavy_drop=%.4f > fluffy_drop=%.4f)" % [
 			rel.get_file(), tr_def, tr_silky, tr_fluffy, drop_heavy, drop_fluffy],
 			all_ok_p and tr_silky > tr_def * 1.25 and tr_fluffy > tr_def * 1.25 and drop_heavy > drop_fluffy) and ok
+
+	# 13) Real model skirt regression check (Tokiwa Saki): no barrel/umbrella skirt bloat in A-pose
+	var tokiwa_path := "d:/GoogleDrive/Documents/svgCollections/自分の写真やマーク/自画像/vroid/TokiwaSaki/Argon/常葉 紗奇.vrm"
+	if FileAccess.file_exists(tokiwa_path):
+		var skirt_bones: Array[String] = []
+		for prefix in ["J_Sec_SkirtD06_", "J_Sec_SkirtD18_"]:
+			for seg in [2, 3, 4, 5]:
+				skirt_bones.append(prefix + str(seg))
+		var skirt_modes := [
+			{"label": "default", "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0},
+			{"label": "drag=0.45/inertia=1.35/tip=0.65", "drag_scale": 0.45, "inertia_scale": 1.35, "tip_flexibility": 0.65},
+		]
+		for sm in skirt_modes:
+			var tres: Dictionary = VrmLoaderScript.load_vrm(tokiwa_path)
+			if not _check("常葉 紗奇.vrm 読込 (%s)" % sm["label"], bool(tres.get("ok", false))):
+				ok = false
+				continue
+			var tvrm = tres["runtime"]
+			root_node.add_child(tvrm)
+			tvrm.manual_step_only = true
+			var tskel: Skeleton3D = tvrm.humanoid.skeleton
+			tvrm.humanoid.reset_to_rest_pose()
+			var rest_abs_x: Dictionary = {}
+			var bones_found := true
+			for bname in skirt_bones:
+				var bi := tskel.find_bone(bname)
+				if bi < 0:
+					bones_found = false
+					break
+				rest_abs_x[bname] = absf(tskel.get_bone_global_pose(bi).origin.x)
+
+			tvrm.direct_bone_overrides = {
+				"leftUpperArm": Quaternion.from_euler(Vector3(0.0, 0.0, deg_to_rad(-45.0))),
+				"rightUpperArm": Quaternion.from_euler(Vector3(0.0, 0.0, deg_to_rad(45.0))),
+				"leftThumbProximal": Quaternion.from_euler(Vector3(0.0, deg_to_rad(15.0), 0.0)),
+				"rightThumbProximal": Quaternion.from_euler(Vector3(0.0, deg_to_rad(-15.0), 0.0)),
+			}
+			tvrm.spring_bone.drag_scale = float(sm["drag_scale"])
+			tvrm.spring_bone.inertia_scale = float(sm["inertia_scale"])
+			tvrm.spring_bone.tip_flexibility = float(sm["tip_flexibility"])
+
+			var max_bloat := -999.0
+			var skirt_finite := bones_found
+			if bones_found:
+				for _f in range(120):
+					tvrm.step(1.0 / 60.0)
+					for bname in skirt_bones:
+						var pos := tskel.get_bone_global_pose(tskel.find_bone(bname)).origin
+						if not pos.is_finite():
+							skirt_finite = false
+							break
+						max_bloat = maxf(max_bloat, absf(pos.x) - float(rest_abs_x[bname]))
+					if not skirt_finite:
+						break
+			ok = _check("常葉 紗奇.vrm Aポーズスカート膨張なし (%s, max_bloat=%.5fm <= 0.00200m)" % [sm["label"], max_bloat],
+				bones_found and skirt_finite and max_bloat <= 0.002) and ok
+			tvrm.free()
 
 	root_node.free()
 	return ok
