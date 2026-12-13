@@ -17,6 +17,7 @@ const VrmConstraintsScript := preload("res://scripts/vrm/vrm_constraints.gd")
 const VrmSpringBoneScript := preload("res://scripts/vrm/vrm_springbone.gd")
 const VrmArmAvoidanceScript := preload("res://scripts/vrm/vrm_arm_avoidance.gd")
 const VrmHandContactScript := preload("res://scripts/vrm/vrm_hand_contact.gd")
+const VrmHandClearanceScript := preload("res://scripts/vrm/vrm_hand_clearance.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 
 var model_path: String = ""
@@ -30,6 +31,9 @@ var spring_bone
 var arm_avoidance = VrmArmAvoidanceScript.new()
 ## 拍手・祈るで、体型によらず手のひらを合わせる
 var hand_contact = VrmHandContactScript.new()
+## アニメーションの再生中に、手が体や服に埋まるのを直す (animation_hand_fix がオンのとき)
+var hand_clearance = VrmHandClearanceScript.new()
+var animation_hand_fix: bool = false
 ## 手に持つ小物と、手の動きの決まり
 var props = VrmPropsScript.new()
 var materials: Array = []
@@ -161,6 +165,15 @@ func step(dt: float) -> void:
 
 	if animation_player != null and animation_player.has_method("get_clip_weights"):
 		hand_contact.apply(self, humanoid, animation_player, composed_bones, animation_player.get_clip_weights(), _hand_contact_gain())
+	if animation_hand_fix and vmc_bone_overrides.is_empty() and animation_player != null and animation_player.playing:
+		var clip_weights: Dictionary = animation_player.get_clip_weights()
+		var clear_gain := 1.0
+		for cname in clip_weights:
+			if VrmHandContactScript.is_contact_clip(cname):
+				clear_gain -= float(clip_weights[cname])
+		hand_clearance.apply(self, humanoid, composed_bones, dt, clampf(clear_gain, 0.0, 1.0))
+	else:
+		hand_clearance.reset()
 
 	if avoid_body_enabled and arm_avoidance != null and not vmc_bone_overrides.is_empty():
 		arm_avoidance.apply(self, humanoid, spring_bone, composed_bones, dt)

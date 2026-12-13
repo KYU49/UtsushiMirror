@@ -140,7 +140,9 @@ def smooth_quats(q: np.ndarray, times: np.ndarray, strength: float) -> np.ndarra
 
 def fill_quats(q: np.ndarray, ok: np.ndarray, times: np.ndarray, rest: np.ndarray, hold: float = 0.6,
                back: float = 0.5) -> np.ndarray:
-    """見えないあいだの回転: 短ければ前後をつなぎ、長ければ自然な姿勢に下ろして、見えたら戻す。"""
+    """見えないあいだの回転: 短ければ前後をつなぎ、長ければ自然な姿勢に下ろして、見えたら戻す。
+    rest は 1 つの回転か、フレームごとの回転 (T, 4)。"""
+    rest = np.broadcast_to(np.asarray(rest, dtype=float), np.shape(q))
     idx = np.flatnonzero(ok)
     out = np.array(q, dtype=float)
     if len(idx) == 0:
@@ -164,7 +166,7 @@ def fill_quats(q: np.ndarray, ok: np.ndarray, times: np.ndarray, rest: np.ndarra
                 continue
             ka = ease((t - ta - hold) / back) if ta is not None else 1.0   # 0 = 見失う直前の姿勢, 1 = 下ろした姿勢
             kb = ease((tb - t) / back) if tb is not None else 1.0          # 見える直前に 0 へ
-            cur = q_slerp(out[a], rest, ka) if ta is not None else rest
+            cur = q_slerp(out[a], rest[i], ka) if ta is not None else rest[i]
             out[i] = q_slerp(q[b], cur, kb) if tb is not None else cur
     return out
 
@@ -183,6 +185,32 @@ class _HandSolver(Solver):
         res.bones[f"__{side}LowerArmWorld"] = lower_world
         self._solve_one_hand(side, lms, res)
         return res.bones
+
+
+def _along_body(d: np.ndarray, wrist: np.ndarray, p: np.ndarray, hips_w: np.ndarray) -> np.ndarray:
+    """見えない手 (ポケットの中・腰の後ろなど) の向き。前腕の向き d のままだと体に刺さるとき、体の面に沿わせる。
+    体は、腰から肩までを楕円の柱とみなす。戻り値: d からの回転 (世界)"""
+    hip_c, sh_c = (p[P_L_HIP] + p[P_R_HIP]) / 2, (p[P_L_SH] + p[P_R_SH]) / 2
+    tall = max(0.2, float(np.linalg.norm(sh_c - hip_c)))
+    v = q_rot(q_inv(hips_w), wrist - hip_c) / tall
+    if not -0.5 < v[1] < 1.0:
+        return IDENT
+    half = np.array([0.36, 0.26])                   # 体の幅と厚みの半分 (胴の長さ = 1)
+    e = np.array([v[0], v[2]]) / half
+    far = float(np.linalg.norm(e))                  # 1 = 体の表面
+    g = 1.0 - max(0.0, min(1.0, (far - 1.15) / 0.5))
+    g *= min(1.0, (v[1] + 0.5) / 0.15, (1.0 - v[1]) / 0.15)
+    if g <= 0.0 or far < 1e-3:
+        return IDENT
+    n = e / half
+    n = q_rot(hips_w, norm(np.array([n[0], 0.0, n[1]])))
+    into = float(d @ n)
+    if into >= 0.12:
+        return IDENT
+    want = norm(d - n * (into - 0.12))              # 面に沿って、わずかに外向き
+    q = q_from_to(d, want)
+    ang = 2.0 * math.acos(min(1.0, abs(float(q[3]))))
+    return q_scale(q, g * min(1.0, math.radians(50) / max(ang, 1e-6)))
 
 
 def _limb(rest_dir, rest_hinge, d1, d2, parent_world, hint=None, hint_w: float = 0.0):
@@ -330,6 +358,7 @@ def solve_motion(frames: list[FrameObs], cfg: SolverConfig, smooth: float = 0.5,
             bones[name][i] = q
             valid[name][i] = True
 
+    hidden = {f"{s}Hand": np.tile(rest_pose(f"{s}Hand"), (n, 1)) for s in ("left", "right")}  # 見えない手の向き
     hs = _HandSolver(cfg)
     hs.cfg.mirror = False
     face_cfg = SolverConfig(**{**cfg.__dict__, "mirror": False, "smooth": 0.0})
@@ -391,6 +420,11 @@ def solve_motion(frames: list[FrameObs], cfg: SolverConfig, smooth: float = 0.5,
                     got = hs.hand(side, lms, lo_w, lower, float(times[i]))
                     lower = got.pop(f"{side}LowerArm", lower)
                 put(i, f"{side}LowerArm", lower, fore)
+                if fore:
+                    q = _along_body(norm(d2), p[w_i], p, hips_w)
+                    hidden[f"{side}Hand"][i] = q_mul(q_mul(q_inv(lo_w), q_mul(q, lo_w)), rest_pose(f"{side}Hand"))
+                elif i > 0:
+                    hidden[f"{side}Hand"][i] = hidden[f"{side}Hand"][i - 1]
                 if cfg.use_hands:
                     for b in HAND_BONES:
                         put(i, f"{side}{b}", got.get(f"{side}{b}", IDENT), f"{side}{b}" in got)
@@ -443,11 +477,14 @@ def solve_motion(frames: list[FrameObs], cfg: SolverConfig, smooth: float = 0.5,
 
     # ---- 見えないあいだをつなぎ、なめらかにする
     out: dict[str, np.ndarray] = {}
+    for name in hidden:
+        bones.setdefault(name, hidden[name].copy())
+        valid.setdefault(name, np.zeros(n, dtype=bool))
     for name, q in bones.items():
-        if not valid[name].any():
+        if not valid[name].any() and name not in hidden:
             continue
         is_finger = any(b in name for names in FINGER_BONES.values() for b in names)
-        q = fill_quats(align_signs(q), valid[name], times, _rest(name))
+        q = fill_quats(align_signs(q), valid[name], times, hidden[name] if name in hidden else _rest(name))
         out[name] = smooth_quats(q, times, min(1.0, smooth * (1.3 if is_finger else 1.0)) if name not in EYE_BONES else smooth * 0.4)
     say(0.9)
 

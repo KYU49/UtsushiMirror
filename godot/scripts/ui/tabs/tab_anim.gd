@@ -122,6 +122,11 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_animation_params({"looping": on}),
 		is_sync
 	)
+	_chk_hand_fix = UiWidgets.check(c_ply["body"], "手の位置を補正", false, func(on: bool):
+		if _win.controller != null:
+			_win.controller.set_animation_params({"hand_fix": on}),
+		is_sync
+	)
 	_sl_speed = UiWidgets.slider(c_ply["body"], "再生速度 (倍)", 0.1, 3.0, 0.05, 1.0, func(v: float):
 		if _win.controller != null:
 			_win.controller.set_animation_params({"speed": v}),
@@ -242,6 +247,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_idle_int = UiWidgets.slider(c_idle["body"], "待機モーションの強さ", 0.0, 2.5, 0.05, 1.0, func(_v: float): push_idle.call(), is_sync)
 
 
+var _chk_hand_fix: CheckBox
 var _clip_menu: PopupMenu  # 追加したモーションの右クリックのメニュー
 var _menu_clip := ""
 
@@ -425,6 +431,7 @@ func sync(st: Dictionary) -> void:
 	_lbl_time.text = "%.1fs / %.1fs" % [t, dur]
 
 	_chk_loop.button_pressed = bool(anim.get("looping", true))
+	_chk_hand_fix.button_pressed = bool(anim.get("hand_fix", false))
 	_sl_speed.value = float(anim.get("speed", 1.0))
 
 	var idl: Dictionary = st.get("idle", {})

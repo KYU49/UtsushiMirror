@@ -1007,6 +1007,7 @@ const STRINGS := {
 	"あと %d 秒で始まります": "Starts in %d s",
 	"● 記録中  ": "● Recording  ",
 	"保存しました: ": "Saved: ",
+	"手の位置を補正": "Correct Hand Position",
 	"削除 (ごみ箱へ移す)": "Delete (Move to Recycle Bin)",
 	"ごみ箱へ移しました: ": "Moved to Recycle Bin: ",
 	"ごみ箱へ移せません: ": "Could not move to Recycle Bin: ",

@@ -194,6 +194,7 @@ The **Tracking** page can save motion as VRM Animation (`.vrma`) files. They go 
   - Works best with a single person, filmed large and unobstructed with a fixed camera.
   - **High** body detection quality downloads a detection model (about 30 MB) from Google's servers on first use.
   - Not suited to anime or illustrated footage.
+  - If hands sink into the hips or clothes during playback, turn on **Correct Hand Position** under **Playback Controls** on the **Pose & Motion** page.
 - **Record Motion to VRMA**: Saves exactly what you see between **Start Recording** and **Stop and Save**. You can set a start delay and a fixed length. Works for any motion source, not just the webcam.
 
 ## Tracking Setup

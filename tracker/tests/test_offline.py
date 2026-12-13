@@ -140,6 +140,27 @@ def test_lean_bias_is_removed():
     assert math.degrees(angle_between(q_rot(c, Y), Y)) < 3.0, m.info
 
 
+def test_hidden_hand_lies_along_body():
+    """見えない手は、腰に当てた腕では体の面に沿い、体から離れた腕では前腕の向きのまま"""
+    for x, near in ((0.02, True), (0.5, False)):
+        f = clip(60, lambda t: {})
+        for o in f:
+            p = o.pose_world = o.pose_world.copy()
+            p[15] = [0.2 + x, 0.08, 0.02]            # 腰の横の手首
+            p[13] = p[15] + [0.2, 0.15, -0.02]       # 肘は外 → 前腕は体の方を向く
+            for j in (13, 15):
+                o.pose_image[j] = [0.9 + p[j][0] * 0.45, 0.95 - (p[j][1] + 0.91) * 0.45]
+        m = solve_motion(f, SolverConfig())
+        fore = arm_dir(m, 30, part="LowerArm")
+        q = IDENT
+        for b in ("hips", "spine", "chest", "upperChest", "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand"):
+            q = q_mul(q, m.bones[b][30])
+        hand = q_rot(q, X)
+        turn = math.degrees(angle_between(fore, hand))
+        assert fore[0] < -0.6, fore
+        assert (hand[0] > fore[0] + 0.3 and 20 < turn < 60) if near else turn < 12, (near, fore, hand, turn)
+
+
 def test_long_loss_returns_to_rest():
     t = np.arange(150) / FPS
     q = np.tile(q_axis_angle(X, 1.0), (150, 1))

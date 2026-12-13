@@ -1333,6 +1333,7 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	model_root.add_child(current_vrm)
 	current_vrm.animation_player = vrma_player
 	current_vrm.procedural_idle = procedural_idle
+	current_vrm.animation_hand_fix = animation_hand_fix
 	current_vrm.lookat.mode = _last_lookat_mode
 	current_vrm.lookat.manual_target = _last_lookat_manual_target
 	current_vrm.first_person.set_first_person_mode(_last_first_person)
@@ -1471,6 +1472,9 @@ func stop_animation_internal() -> void:
 	_emit_state_changed()
 
 
+var animation_hand_fix := false  # 再生中に、手が体や服に埋まるのを直す
+
+
 func set_animation_params(params: Dictionary) -> void:
 	if params.get("speed", null) != null:
 		vrma_player.speed = clampf(float(params["speed"]), 0.0, 5.0)
@@ -1480,6 +1484,10 @@ func set_animation_params(params: Dictionary) -> void:
 		vrma_player.paused = bool(params["paused"])
 	if params.get("seek_sec", null) != null:
 		vrma_player.seek(float(params["seek_sec"]))
+	if params.get("hand_fix", null) != null:
+		animation_hand_fix = bool(params["hand_fix"])
+		if current_vrm != null:
+			current_vrm.animation_hand_fix = animation_hand_fix
 	_emit_state_changed()
 
 
@@ -1750,6 +1758,7 @@ func build_config_dict() -> Dictionary:
 		"window": win_dict,
 		"output": out_dict,
 		"idle": procedural_idle.get_params(),
+		"animation_hand_fix": animation_hand_fix,
 		"hotkeys": hotkey_manager.to_dict(),
 		"update": updater.to_dict(),
 		"expr_block_by_model": expr_block_by_model.duplicate(),
@@ -1876,6 +1885,8 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		capture_manager.record_lipsync_audio = bool(out_d.get("record_lipsync_audio", capture_manager.record_lipsync_audio))
 	if cfg.has("idle") and typeof(cfg["idle"]) == TYPE_DICTIONARY:
 		procedural_idle.apply_params(cfg["idle"])
+	if cfg.has("animation_hand_fix"):
+		set_animation_params({"hand_fix": bool(cfg["animation_hand_fix"])})
 	if cfg.has("hotkeys") and typeof(cfg["hotkeys"]) == TYPE_DICTIONARY:
 		hotkey_manager.apply_params(cfg["hotkeys"])
 	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY:
@@ -1958,6 +1969,7 @@ func _anim_state_dict() -> Dictionary:
 		"playing": vrma_player.playing,
 		"name": vrma_player.current_name,
 		"looping": vrma_player.looping,
+		"hand_fix": animation_hand_fix,
 		"speed": vrma_player.speed,
 		"paused": vrma_player.paused,
 		"time_sec": vrma_player.time_sec,
