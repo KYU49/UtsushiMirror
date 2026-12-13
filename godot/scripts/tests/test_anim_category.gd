@@ -49,6 +49,13 @@ func _initialize() -> void:
 	var g: Array = C.group(["Walk_Loop", "female_greeting_bow_01", "Idle_Loop", "male_greeting_bow_01"])
 	_check("決めた順に並ぶ", g.size() == 3 and g[0][0] == "待機" and g[1][0] == "あいさつ" and g[2][0] == "歩く")
 	_check("カテゴリーの中は名前順", g[1][1] == ["female_greeting_bow_01", "male_greeting_bow_01"])
+
+	var g_added: Array = C.group(["Idle_Loop", "my_video", "my_dance"], ["my_video", "my_dance"])
+	_check("追加モーションは「追加」カテゴリーで最上位に出る",
+		g_added.size() == 2 and g_added[0][0] == "追加" and g_added[0][1] == ["my_dance", "my_video"])
+	var g_other: Array = C.group(["Idle_Loop", "custom_clip"])
+	_check("分類外の「その他」も待機より上に並ぶ",
+		g_other.size() == 2 and g_other[0][0] == "その他" and g_other[1][0] == "待機")
 	# 女性・男性の 2 列と共通
 	_check("短い名前", C.short_name("female_turn_cute_01") == "turn_cute" and C.short_name("male_cheer_banzai_02") == "cheer_banzai_02" and C.short_name("Idle_Loop") == "Idle_Loop")
 	var rows: Array = C.layout(["female_turn_cute_01", "male_turn_cool_01", "female_turn_spread_01", "male_turn_spread_01", "Roll", "for-test_neck"], false, "回る")

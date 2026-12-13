@@ -27,6 +27,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(_dir)
 	_test_record()
 	_test_convert()
+	await _test_video_finish_opens_pose_and_tops_added()
 	for f in DirAccess.get_files_at(_dir):
 		DirAccess.remove_absolute(_dir.path_join(f))
 	DirAccess.remove_absolute(_dir)
@@ -136,3 +137,62 @@ func _test_convert() -> void:
 	_check("動画の結果の回転・移動・表情", (e["bones"]["rightUpperArm"] as Quaternion).angle_to(q) < 0.01
 		and absf(e["hips_delta"].y - 0.08) < 0.002 and float(e["expressions"]["happy"]) > 0.99)
 	_check("壊れた結果は理由を返す", VM._convert(_dir.path_join("none.json"), _dir, "x")[1] != "")
+
+
+func _test_video_finish_opens_pose_and_tops_added() -> void:
+	var tmp_cfg := _dir.path_join("cfg.json")
+	var tmp_presets := _dir.path_join("presets")
+	var anim_dir := tmp_presets.path_join("animations")
+	DirAccess.make_dir_recursive_absolute(anim_dir)
+	OS.set_environment("VRMVIEWER_CONFIG", tmp_cfg)
+	OS.set_environment("VRMVIEWER_PRESETS_DIR", tmp_presets)
+	OS.set_environment("VRMVIEWER_NO_UPDATE_CHECK", "1")
+	OS.set_environment("VRMVIEWER_NO_SETTINGS", "1")
+
+	var b64 := func(a: Array) -> String: return Marshalls.raw_to_base64(PackedFloat32Array(a).to_byte_array())
+	var src := _dir.path_join("m_ui.json")
+	var f := FileAccess.open(src, FileAccess.WRITE)
+	f.store_string(JSON.stringify({
+		"times": b64.call([0.0, 0.5]),
+		"hips": b64.call([0, 0, 0, 0, 0, 0]),
+		"bones": {"spine": b64.call([0, 0, 0, 1, 0, 0, 0, 1])},
+		"expressions": {},
+	}))
+	f.close()
+	var conv: Array = VM._convert(src, anim_dir, "video_test_clip")
+	var vrma_path: String = conv[0]
+	var clip_name := vrma_path.get_file().get_basename()
+
+	var m: Node = load("res://scenes/main.tscn").instantiate()
+	get_root().add_child(m)
+	await process_frame
+	await process_frame
+
+	var sw = m.settings_window
+	sw._select_tab("Pose")
+	sw._tab_anim._search_edit.text = "zzzz_no_match"
+	sw._select_tab("Tracking")
+	_check("完了前はトラッキングタブにいる", sw._active_tab_id == "Tracking")
+
+	m._on_video_motion_finished(vrma_path, "")
+	await process_frame
+
+	var ta = sw._tab_anim
+	var first_hdr := ""
+	if ta._clip_list_vb.get_child_count() > 0:
+		var hdr = ta._clip_list_vb.get_child(0)
+		if hdr.get_child_count() > 0 and hdr.get_child(0) is Label:
+			first_hdr = (hdr.get_child(0) as Label).text
+	_check("動画変換完了でポーズタブへ切り替わる", sw._active_tab_id == "Pose")
+	_check("生成された VRMA が再生状態になる", m.vrma_player.playing and m.vrma_player.current_name == clip_name)
+	_check("生成された VRMA が検索を解除してリストに表示される", ta._clip_btns.has(clip_name))
+	_check("追加カテゴリーがリストの一番上にある", first_hdr.begins_with("追加"))
+
+	m.queue_free()
+	await process_frame
+	for af in DirAccess.get_files_at(anim_dir):
+		DirAccess.remove_absolute(anim_dir.path_join(af))
+	if DirAccess.dir_exists_absolute(anim_dir):
+		DirAccess.remove_absolute(anim_dir)
+	if DirAccess.dir_exists_absolute(tmp_presets):
+		DirAccess.remove_absolute(tmp_presets)

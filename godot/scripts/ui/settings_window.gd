@@ -556,6 +556,15 @@ func _select_tab(tab_id: String) -> void:
 	_sync_active_tab()
 
 
+func open_pose_animation(clip_name: String) -> void:
+	_ensure_built()
+	if not visible and DisplayServer.get_name() != "headless":
+		show()
+	_select_tab("Pose")
+	if _tab_anim != null and clip_name != "":
+		_tab_anim.focus_clip(clip_name)
+
+
 func _update_active_polling() -> void:
 	if _trk_timer == null:
 		return

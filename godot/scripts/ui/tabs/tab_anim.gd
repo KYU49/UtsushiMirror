@@ -9,6 +9,8 @@ var _win
 var _search_edit: LineEdit
 var _opt_cat: OptionButton
 var _lbl_count: Label
+var _list_card: Control
+var _list_scroll: ScrollContainer
 var _clip_list_vb: VBoxContainer
 var _clip_btns: Dictionary = {} # clip_name -> Button
 var _last_list_key: String = "__init__"
@@ -149,6 +151,7 @@ func build(win, vb: VBoxContainer) -> void:
 
 	# ---- アニメーション一覧 (コンパクトな専用スクロール枠)
 	var c_list: Dictionary = UiWidgets.card(vb, "アニメーション一覧")
+	_list_card = c_list["card"]
 	var frow := HBoxContainer.new()
 	frow.add_theme_constant_override("separation", 8)
 	c_list["body"].add_child(frow)
@@ -201,6 +204,7 @@ func build(win, vb: VBoxContainer) -> void:
 	var list_scroll := ScrollContainer.new()
 	list_scroll.custom_minimum_size = Vector2(0, 260)
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_list_scroll = list_scroll
 	c_list["body"].add_child(list_scroll)
 
 	_clip_menu = PopupMenu.new()
@@ -254,7 +258,8 @@ static func _clip_variation(nm: String) -> String:
 func _rebuild_clip_list(anims: Array) -> void:
 	var cat_meta: String = str(_opt_cat.get_item_metadata(_opt_cat.selected)) if _opt_cat.selected >= 0 else "__all__"
 	var q: String = _search_edit.text.strip_edges().to_lower()
-	var list_key := JSON.stringify(anims) + "|" + cat_meta + "|" + q
+	var added_names: Array = _win.controller.get_preset_animation_names() if _win.controller != null else []
+	var list_key := JSON.stringify(anims) + "|" + JSON.stringify(added_names) + "|" + cat_meta + "|" + q
 	if list_key == _last_list_key:
 		return
 	_last_list_key = list_key
@@ -264,7 +269,7 @@ func _rebuild_clip_list(anims: Array) -> void:
 	_clip_btns.clear()
 
 	var only_cat := "" if cat_meta == "__all__" else cat_meta
-	var groups: Array = AnimCategoryScript.group(anims)
+	var groups: Array = AnimCategoryScript.group(anims, added_names)
 	var shown := 0
 	for g in groups:
 		var gname := str(g[0])
@@ -329,6 +334,37 @@ func _rebuild_clip_list(anims: Array) -> void:
 			_clip_btns[nm] = b
 
 	_lbl_count.text = I18n.tf("%d 件表示 / 全 %d 件", [shown, anims.size()])
+
+
+func focus_clip(clip_name: String) -> void:
+	if clip_name == "":
+		return
+	if _win != null and _win.controller != null:
+		_cached_anims = _win.controller.get_full_state().get("available_animations", _cached_anims)
+	_selected_clip = clip_name
+	if _search_edit != null and _search_edit.text != "":
+		_search_edit.text = ""
+	if _opt_cat != null and _opt_cat.selected >= 0:
+		var cat_meta := str(_opt_cat.get_item_metadata(_opt_cat.selected))
+		if cat_meta != "__all__" and cat_meta != "追加":
+			_opt_cat.select(0)
+	_last_list_key = "__dirty__"
+	_rebuild_clip_list(_cached_anims)
+	_refresh_active_clip_style(clip_name)
+	call_deferred("_scroll_to_clip", clip_name)
+
+
+func _scroll_to_clip(clip_name: String) -> void:
+	if _list_card != null and is_instance_valid(_list_card) and _list_card.is_inside_tree():
+		var p: Node = _list_card.get_parent()
+		while p != null and not (p is ScrollContainer):
+			p = p.get_parent()
+		if p is ScrollContainer and is_instance_valid(p) and (p as ScrollContainer).is_inside_tree():
+			(p as ScrollContainer).ensure_control_visible(_list_card)
+	if _list_scroll != null and is_instance_valid(_list_scroll) and _list_scroll.is_inside_tree() and _clip_btns.has(clip_name):
+		var btn: Control = _clip_btns[clip_name]
+		if btn != null and is_instance_valid(btn) and btn.is_inside_tree():
+			_list_scroll.ensure_control_visible(btn)
 
 
 func _refresh_active_clip_style(new_playing: String) -> void:

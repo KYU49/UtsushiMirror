@@ -435,6 +435,7 @@ const STRINGS := {
 	"ダンス": "Dance",
 	"アクション": "Action",
 	"確認用": "Test / Debug",
+	"追加": "Added",
 	"その他": "Other",
 	"バンザイ": "Cheer (Arms Up)",
 	"拍手": "Clap",

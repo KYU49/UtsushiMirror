@@ -534,6 +534,10 @@ var _preset_clip_names: Array[String] = []
 var _bundled_clip_paths := {}  # 同梱のモーション {名前: パス}
 
 
+func get_preset_animation_names() -> Array[String]:
+	return _preset_clip_names.duplicate()
+
+
 ## プリセットのフォルダに入れたモーションのファイル。同梱のものや、ほかの場所から開いたものは "" (= 削除できない)
 func preset_animation_path(clip_name: String) -> String:
 	if not clip_name in _preset_clip_names:
@@ -3012,8 +3016,11 @@ func start_video_motion(path: String) -> Dictionary:
 func _on_video_motion_finished(path: String, error: String) -> void:
 	video_motion_path = path
 	if path != "":
+		var clip_name: String = path.get_file().get_basename()
 		reload_animation_presets()
-		play_animation_internal(path.get_file().get_basename(), true)
+		play_animation_internal(clip_name, true)
+		if settings_window != null:
+			settings_window.open_pose_animation(clip_name)
 		_notify_saved(path)
 	elif error != "" and settings_window != null:
 		settings_window.show_snackbar(I18n.t("動画から動きを取り込めません: ") + error)

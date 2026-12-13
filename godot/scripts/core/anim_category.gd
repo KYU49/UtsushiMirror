@@ -9,8 +9,8 @@ const I18n := preload("res://scripts/core/i18n.gd")
 
 ## 一覧に並べる順
 const ORDER: Array[String] = [
-	"待機", "あいさつ", "ポーズ", "応援・喜び", "歩く", "走る", "跳ぶ", "回る", "座る・しゃがむ",
-	"しぐさ", "ダンス", "アクション", "確認用", "その他",
+	"追加", "その他", "待機", "あいさつ", "ポーズ", "応援・喜び", "歩く", "走る", "跳ぶ", "回る", "座る・しゃがむ",
+	"しぐさ", "ダンス", "アクション", "確認用",
 ]
 
 ## <大分類> → カテゴリー
@@ -55,13 +55,17 @@ static func category_of(clip_name: String) -> String:
 
 
 ## 名前の並び → [[カテゴリー, [名前, ...]], ...] (ORDER の順。空のカテゴリーは出さない)
-static func group(names: Array) -> Array:
+static func group(names: Array, added_names: Array = []) -> Array:
+	var added_set := {}
+	for an in added_names:
+		added_set[str(an)] = true
 	var by := {}
 	for n in names:
-		var c := category_of(str(n))
+		var s := str(n)
+		var c := "追加" if added_set.has(s) else category_of(s)
 		if not by.has(c):
 			by[c] = []
-		by[c].append(str(n))
+		by[c].append(s)
 	var out := []
 	for c in ORDER:
 		if by.has(c):
