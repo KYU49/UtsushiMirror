@@ -134,6 +134,7 @@ class VrmaClip:
 	# expr_name -> VrmaSampler (translation.x)
 	var expr_tracks: Dictionary = {}
 	var lookat_sampler: VrmaSampler = null
+	var gaze_sampler: VrmaSampler = null # 頭から見た目の向き (lookAt のノードの回転)
 
 	func evaluate(time_sec: float, dst_hips_rest_y: float) -> Dictionary:
 		var bones: Dictionary = {}
@@ -170,6 +171,7 @@ class VrmaClip:
 			"expressions": exprs,
 			"has_lookat": has_lookat,
 			"lookat_target": lookat_target,
+			"gaze": gaze_sampler.sample_quat(time_sec) if gaze_sampler != null else null,
 		}
 
 
@@ -383,6 +385,7 @@ class VrmaPlayer:
 			"expressions": b.get("expressions", {}),
 			"has_lookat": b.get("has_lookat", false),
 			"lookat_target": b.get("lookat_target", Vector3.ZERO),
+			"gaze": b.get("gaze", null),
 		}
 
 
@@ -510,6 +513,8 @@ static func load_vrma(path: String, bridge: Node = null, clip_name: String = "")
 		var lnode: int = int(vrma_ext["lookAt"].get("node", -1))
 		if node_trans_samplers.has(lnode):
 			clip.lookat_sampler = node_trans_samplers[lnode]
+		elif node_rot_samplers.has(lnode):
+			clip.gaze_sampler = node_rot_samplers[lnode]
 
 	return {"ok": true, "clip": clip}
 

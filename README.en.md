@@ -7,6 +7,8 @@ Visual styling, transparent desktop mascot mode, live streaming outputs, and vid
 
 - **VRM 1.0 / 0.x Support**: Load `.vrm` models directly by dragging and dropping onto the window.
 - **Webcam Motion Tracking**: Track head pose, facial expressions, blinks, gaze, hands/fingers, upper body, and (when visible) full legs—without ever showing your webcam feed in the app.
+- **Motion Capture from Video**: Turn the body, finger, face and gaze movement of a real person in a video into a `.vrma`, start to finish. Processed entirely on your PC.
+- **Motion Recording**: Save whatever the model is doing (webcam tracking, VMC, ...) to a `.vrma` from start to stop.
 - **Transparent Desktop Mode**: Remove the window frame and background so the character sits right on your desktop (with optional click-through).
 - **Rich Visual Controls**: Adjust camera presets, directional lighting, dynamic YAML light rigs, cast shadows, post-processing styles (Anime, Cinema, Drama, Vintage Film, VHS, Painterly, Noir), and MToon shading sliders.
 - **Streaming & Capture**: PNG screenshots, MP4 / alpha-transparent WebM recording, OBS **Spout2** output, and Virtual Camera for Discord / Zoom.
@@ -183,6 +185,16 @@ Configure lip-sync in **Face & Lipsync** -> **Lip-Sync (Audio & Text)**:
 When **Click-Through** is enabled in **Background & Window**, mouse clicks pass through the main window. Right-click the UtsushiMirror icon in the **Windows System Tray** to disable click-through or restore normal window borders. Whenever no VRM model is loaded, transparent/borderless/click-through/always-on-top flags are automatically cleared for safety.
 
 ---
+
+## Turning Motion into VRMA
+
+The **Tracking** page can save motion as VRM Animation (`.vrma`) files. They go to `presets\animations` and show up on the **Pose & Motion** page.
+
+- **Motion Capture from Video (Real People)**: Click **Choose Video...**. Every frame is analyzed first, then the result plays automatically. Requires [Tracking Setup](#tracking-setup).
+  - Works best with a single person, filmed large and unobstructed with a fixed camera.
+  - **High** body detection quality downloads a detection model (about 30 MB) from Google's servers on first use.
+  - Not suited to anime or illustrated footage.
+- **Record Motion to VRMA**: Saves exactly what you see between **Start Recording** and **Stop and Save**. You can set a start delay and a fixed length. Works for any motion source, not just the webcam.
 
 ## Tracking Setup
 

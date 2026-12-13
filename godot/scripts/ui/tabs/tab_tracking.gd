@@ -4,10 +4,12 @@ const TrackingManagerScript := preload("res://scripts/core/tracking_manager.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
+const MotionCaptureCardsScript := preload("res://scripts/ui/tabs/motion_capture_cards.gd")
 
 var _win
 # 互換用 (実体は 表情・口パク タブ側の lipsync_card)
 var lipsync_card = null
+var motion_cards = MotionCaptureCardsScript.new()
 
 # テスト契約 (test_tracker_install.gd / test_tracking_ui.gd) 互換フィールド
 var _install_box: VBoxContainer
@@ -136,6 +138,8 @@ func build(win, vb: VBoxContainer) -> void:
 	_calib_lbl = Label.new()
 	_calib_lbl.theme_type_variation = "MutedLabel"
 	c_ctl["body"].add_child(_calib_lbl)
+
+	motion_cards.build(win, vb)
 
 	# ---- カメラ設定
 	var c_cam: Dictionary = UiWidgets.card(vb, "カメラ設定")
@@ -415,6 +419,7 @@ func on_installed(_ok: bool) -> void:
 func update_live() -> void:
 	if _win.controller == null or _win.controller.tracking == null:
 		return
+	motion_cards.update_live()
 	var trk = _win.controller.tracking
 	var td: Dictionary = trk.to_dict()
 	var running := bool(td.get("running", false))
@@ -457,6 +462,7 @@ func sync(st: Dictionary) -> void:
 	_start_btn.theme_type_variation = "DangerButton" if running else "AccentButton"
 
 	var s: Dictionary = tr.get("settings", {})
+	motion_cards.sync(s)
 	var cams: Array = tr.get("cameras", [])
 	var cam_val := str(s.get("camera", "auto"))
 	var ckey := JSON.stringify(cams) + "|" + cam_val + "|" + I18n.lang()

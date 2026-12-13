@@ -98,4 +98,9 @@ const HELP := {
 	# ---- Tracking: Depth / Forward Lean
 	"前後の動きの反映度": "Controls how strongly leaning toward or away from the camera moves the avatar (0 = off, 1.0 = natural scale). Use Calibrate to reset your neutral depth.",
 	"上半身・顔モードでは腰を固定して前傾する": "When enabled, Upper Body and Face modes keep the hips fixed and lean the torso forward/back; when disabled, the whole body translates forward/back.",
+
+	# ---- Tracking: Motion Capture from Video / Motion Recording
+	"動画から動きを取り込む (実写)": "Extracts the body, finger, face and gaze movement of a person in a video and saves the whole clip as a VRMA (.vrma). It plays automatically when done.\n• Works best with one person, filmed large and unobstructed\n• Works best with a fixed camera\n• Every frame is analyzed, so it takes longer than the video itself\n• The video is processed only on this PC and never sent anywhere\nSaved in the presets animations folder and listed on the Pose & Motion tab.",
+	"左右を反転して取り込む": "Off: the model moves the same way as the video (right hand up in the video = model's right hand up). On: mirrored.",
+	"動きを記録して VRMA にする": "Records the model's body, fingers, expressions and gaze, driven by tracking or anything else, from start to stop and saves it as a VRMA (.vrma), exactly as you see it.\nSaved in the presets animations folder and listed on the Pose & Motion tab.",
 }

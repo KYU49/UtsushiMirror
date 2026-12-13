@@ -22,6 +22,9 @@ const DynamicLightingScript := preload("res://scripts/core/dynamic_lighting.gd")
 const FfmpegManagerScript := preload("res://scripts/core/ffmpeg_manager.gd")
 const UpdateCheckerScript := preload("res://scripts/core/update_checker.gd")
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
+const MotionRecorderScript := preload("res://scripts/core/motion_recorder.gd")
+const VideoMotionManagerScript := preload("res://scripts/core/video_motion_manager.gd")
+const VrmaWriterScript := preload("res://scripts/vrm/vrma_writer.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const VmcInterpolatorScript := preload("res://scripts/core/vmc_interpolator.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
@@ -95,6 +98,10 @@ var _last_lookat_manual_target: Vector3 = Vector3(0.0, 1.4, 2.0)
 var _last_first_person: bool = false
 var _shutting_down: bool = false
 var tracking = TrackingManagerScript.new()
+var video_motion = VideoMotionManagerScript.new()
+var motion_recorder = MotionRecorderScript.new()
+var video_motion_path := ""   # 最後に動画から作った .vrma
+var motion_record_path := ""  # 最後に記録した .vrma
 var ffmpeg = FfmpegManagerScript.new()
 var updater = UpdateCheckerScript.new()
 var _manual_expr_overrides: Dictionary = {} # ename -> true (UI/hotkey で固定中の表情)
@@ -259,6 +266,9 @@ func _ready() -> void:
 	updater.setup(bridge)
 	capture_manager.lip_sync = lip_sync
 	capture_manager.tracking = tracking
+	video_motion.tracking = tracking
+	video_motion.finished.connect(_on_video_motion_finished)
+	motion_recorder.finished.connect(_on_motion_recorded)
 
 	hotkey_manager.hotkey_triggered.connect(_on_hotkey_action)
 	camera_rig.camera_changed.connect(_emit_state_changed)
@@ -433,6 +443,8 @@ func lipsync_state() -> Dictionary:
 
 
 func _exit_tree() -> void:
+	motion_recorder.stop()
+	video_motion.cancel()
 	tracking.stop(true)
 	tracking.stop_install()
 	if capture_manager != null and capture_manager.recording_active:
@@ -448,6 +460,8 @@ func _process(delta: float) -> void:
 		hotkey_manager.poll_global()
 	_step_vmc_interpolation(delta)
 	tracking.poll()
+	video_motion.poll()
+	motion_recorder.process(delta, current_vrm)
 	ffmpeg.poll()
 
 	if current_vrm != null:
@@ -2952,6 +2966,51 @@ func stop_tracking() -> void:
 	tracking.stop()
 	_reset_vrm_tracking_state()
 	state_changed.emit()
+
+
+## 動画に映る人の動きを取り出して、プリセットのフォルダに .vrma で保存する (終わったら再生する)
+func start_video_motion(path: String) -> Dictionary:
+	video_motion_path = ""
+	return video_motion.start(path, presets_dir("animations"))
+
+
+func _on_video_motion_finished(path: String, error: String) -> void:
+	video_motion_path = path
+	if path != "":
+		reload_animation_presets()
+		play_animation_internal(path.get_file().get_basename(), true)
+		_notify_saved(path)
+	elif error != "" and settings_window != null:
+		settings_window.show_snackbar(I18n.t("動画から動きを取り込めません: ") + error)
+
+
+## 動きの記録を始める。記録中なら止めて保存する
+func toggle_motion_record() -> Dictionary:
+	if motion_recorder.is_active():
+		motion_recorder.stop()
+		return {"ok": true}
+	if current_vrm == null:
+		return {"ok": false, "error": I18n.t("先に VRM モデルを読み込んでください")}
+	motion_record_path = ""
+	var s: Dictionary = tracking.settings
+	motion_recorder.start(float(s.rec_delay), float(s.rec_length), func() -> String:
+		return VrmaWriterScript.free_path(presets_dir("animations"), "motion_" + Time.get_datetime_string_from_system().replace("-", "").replace(":", "").replace("T", "_")))
+	return {"ok": true}
+
+
+func _on_motion_recorded(path: String, error: String) -> void:
+	motion_record_path = path
+	if path != "":
+		if not _shutting_down:
+			reload_animation_presets()
+			_notify_saved(path)
+	elif error != "" and settings_window != null:
+		settings_window.show_snackbar(I18n.t("動きを保存できません: ") + error)
+
+
+func _notify_saved(path: String) -> void:
+	if settings_window != null:
+		settings_window.show_snackbar(I18n.t("保存しました: ") + path.get_file())
 
 
 # ---------------------------------------------------------------------------

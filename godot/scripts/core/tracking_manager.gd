@@ -71,12 +71,22 @@ const DEFAULTS := {
 	"hand_spring_collide": true,
 	# キャリブレーション
 	"calib_delay": 0,
+	# 動画から動きを取り込む (video_motion_manager.gd)
+	"video_model": "heavy",   # heavy / full
+	"video_legs": "auto",     # auto / on / off
+	"video_smooth": 0.5,
+	"video_move": true,
+	"video_mirror": false,
+	# 動きを記録して .vrma にする (motion_recorder.gd)
+	"rec_delay": 0,
+	"rec_length": 0,          # 秒 (0 = 停止を押すまで)
 }
 const LIVE_KEYS := ["mirror", "smooth", "stabilize", "responsiveness", "head_gain", "body_follow", "gaze", "gaze_mode", "gaze_gain",
 	"gaze_link", "gaze_limit_h", "gaze_limit_up", "gaze_limit_down", "blink_link", "blink_sens", "mouth_gain", "expressions", "happy_sens", "happy_gain", "angry_sens", "angry_gain",
 	"surprised_sens", "surprised_gain", "fingers", "forearm_twist", "arm_from_hand", "shoulder_gain", "shoulder_sens", "hand_edge", "arms_rest",
 	"lost_hold", "lost_return", "hips_move", "depth_gain", "depth_lean"]
-const NO_RESTART_KEYS := ["calib_delay", "avoid_body", "hand_spring_collide", "preview_rect"]
+const NO_RESTART_KEYS := ["calib_delay", "avoid_body", "hand_spring_collide", "preview_rect",
+	"video_model", "video_legs", "video_smooth", "video_move", "video_mirror", "rec_delay", "rec_length"]
 const MODES := {
 	"face": {"label": "顔だけ", "parts": [true, false, false, false]},
 	"upper": {"label": "顔と手 (上半身)", "parts": [true, true, true, false]},

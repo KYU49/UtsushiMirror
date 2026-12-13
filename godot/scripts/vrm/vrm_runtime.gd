@@ -111,6 +111,7 @@ func step(dt: float) -> void:
 	var anim_exprs: Dictionary = {}
 	var anim_has_lookat := false
 	var anim_lookat_target := Vector3.ZERO
+	var anim_gaze = null # 動きに入っている目の向き (Quaternion)
 
 	if animation_player != null and animation_player.has_method("sample_pose"):
 		var anim_res: Dictionary = animation_player.sample_pose(dt, humanoid)
@@ -122,6 +123,7 @@ func step(dt: float) -> void:
 		if anim_res.get("has_lookat", false):
 			anim_has_lookat = true
 			anim_lookat_target = anim_res.get("lookat_target", Vector3.ZERO)
+		anim_gaze = anim_res.get("gaze", null)
 
 	var idle_blink_weight := 0.0
 	var idle_saccade := Vector3.ZERO
@@ -185,7 +187,10 @@ func step(dt: float) -> void:
 		lookat_exprs = lookat.apply_tracked_eyes(
 			vmc_bone_overrides.get("leftEye", vmc_bone_overrides.get("rightEye", Quaternion.IDENTITY)),
 			vmc_bone_overrides.get("rightEye", vmc_bone_overrides.get("leftEye", Quaternion.IDENTITY)))
+	elif lookat != null and anim_gaze != null and lookat.mode == "camera" and not force_camera_gaze:
+		lookat_exprs = _apply_anim_gaze(anim_gaze, 1.0)
 	elif lookat != null:
+		anim_gaze = null
 		lookat_exprs = _apply_auto_lookat(anim_has_lookat, anim_lookat_target, idle_saccade, 1.0)
 
 	# Merge any VRMA expression channels without clobbering manual expressions
@@ -203,7 +208,10 @@ func step(dt: float) -> void:
 		# Re-apply bone LookAt attenuated if overrideLookAt blocked/blended eye bones
 		var lookat_mul: float = float(expr_res.get("lookat_mul", 1.0))
 		if lookat != null and lookat.lookat_type == "bone" and lookat_mul < 0.999 and not tracked_eyes:
-			_apply_auto_lookat(anim_has_lookat, anim_lookat_target, idle_saccade, lookat_mul)
+			if anim_gaze != null:
+				_apply_anim_gaze(anim_gaze, lookat_mul)
+			else:
+				_apply_auto_lookat(anim_has_lookat, anim_lookat_target, idle_saccade, lookat_mul)
 	else:
 		last_effective_expressions.clear()
 
@@ -264,6 +272,18 @@ func _apply_auto_lookat(anim_has_lookat: bool, anim_lookat_target: Vector3, idle
 		tgt = anim_lookat_target
 		active = true
 	return lookat.compute_and_apply(humanoid, tgt, active, mul)
+
+
+## 動きに入っている目の向き (頭から見た回転) を、目のボーンか表情に反映する。白目にならない範囲に収める
+func _apply_anim_gaze(gaze: Quaternion, mul: float) -> Dictionary:
+	var d := gaze * Vector3.BACK
+	var yaw := clampf(atan2(d.x, d.z), -deg_to_rad(30.0), deg_to_rad(30.0)) * mul
+	var pitch := clampf(asin(clampf(d.y, -1.0, 1.0)), -deg_to_rad(20.0), deg_to_rad(20.0)) * mul
+	var q := Quaternion.from_euler(Vector3(-pitch, yaw, 0.0))
+	if lookat.lookat_type == "bone":
+		humanoid.set_normalized_bone_rotation("leftEye", q)
+		humanoid.set_normalized_bone_rotation("rightEye", q)
+	return lookat.apply_tracked_eyes(q, q)
 
 
 func get_approx_bounds() -> AABB:
