@@ -8,6 +8,7 @@ const VIDEO_FILTER := "*.mp4,*.webm,*.mov,*.mkv,*.avi,*.m4v,*.wmv ; 動画"
 
 var _win
 var video_btn: Button
+var video_stop_btn: Button  # 取り込んだ動きの再生を止める (再生中だけ出す)
 var video_bar: ProgressBar
 var video_lbl: Label
 var video_path_lbl: Label
@@ -36,6 +37,15 @@ func build(win, vb: VBoxContainer) -> void:
 	video_btn.theme_type_variation = "AccentButton"
 	video_btn.pressed.connect(_on_video_pressed)
 	row.add_child(video_btn)
+	video_stop_btn = Button.new()
+	video_stop_btn.text = I18n.t("■ 停止")
+	video_stop_btn.visible = false
+	video_stop_btn.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.stop_animation_internal()
+		update_live()
+	)
+	row.add_child(video_stop_btn)
 	video_bar = ProgressBar.new()
 	video_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	video_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -111,6 +121,12 @@ func _on_video_pressed() -> void:
 		_dlg.popup_centered(Vector2i(760, 520))
 
 
+func _is_video_motion_playing() -> bool:
+	var p := str(_win.controller.video_motion_path)
+	var pl = _win.controller.vrma_player
+	return p != "" and pl != null and pl.playing and pl.current_name == p.get_file().get_basename()
+
+
 static func _clock(sec: float) -> String:
 	var s := int(maxf(0.0, sec))
 	return "%d:%02d" % [s / 60, s % 60]
@@ -125,6 +141,7 @@ func update_live() -> void:
 	video_btn.theme_type_variation = "DangerButton" if busy else "AccentButton"
 	video_btn.disabled = vm == null or (not busy and not _win.controller.tracking.is_installed())
 	video_bar.visible = busy
+	video_stop_btn.visible = not busy and vm != null and _is_video_motion_playing()
 	var msg := ""
 	var warn := false
 	if busy:
