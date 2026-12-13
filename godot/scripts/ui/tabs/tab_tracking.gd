@@ -283,6 +283,13 @@ func build(win, vb: VBoxContainer) -> void:
 	_checks["hand_spring_collide"] = UiWidgets.check(c_up["body"], "手で髪・揺れものを押す", true, func(on: bool): apply_set.call({"hand_spring_collide": on}), is_sync)
 	_sliders["forearm_twist"] = UiWidgets.slider(c_up["body"], "前腕のねじり配分", 0.0, 1.0, 0.05, 0.7, func(v: float): apply_set.call({"forearm_twist": v}), is_sync)
 
+	# ---- 前後の動き・前かがみ (depth)
+	var c_depth: Dictionary = UiWidgets.card(vb, "前後の動き (前かがみ)", true, false)
+	_sec["depth"] = c_depth["body"]
+	_cards["depth"] = c_depth["card"]
+	_sliders["depth_gain"] = UiWidgets.slider(c_depth["body"], "前後の動きの反映度", 0.0, 2.0, 0.05, 0.0, func(v: float): apply_set.call({"depth_gain": v}), is_sync)
+	_checks["depth_lean"] = UiWidgets.check(c_depth["body"], "上半身・顔モードでは腰を固定して前傾する", true, func(on: bool): apply_set.call({"depth_lean": on}), is_sync)
+
 	# ---- 脚・腰 (legs)
 	var c_legs: Dictionary = UiWidgets.card(vb, "脚・腰の移動", true, false)
 	_sec["legs"] = c_legs["body"]
@@ -390,6 +397,7 @@ func _apply_part_visibility(mode: String, face_on: bool, hands_on: bool, pose_on
 	(_cards["expr"] as PanelContainer).visible = face_on
 	(_cards["hands"] as PanelContainer).visible = hands_on
 	(_cards["upper"] as PanelContainer).visible = pose_on
+	(_cards["depth"] as PanelContainer).visible = face_on or pose_on
 	(_cards["legs"] as PanelContainer).visible = legs_on
 
 

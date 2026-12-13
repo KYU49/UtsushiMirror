@@ -94,4 +94,8 @@ const HELP := {
 	"表情のブロックの強さ": "When the model's expressions are set to block blinking, gaze or the mouth (override: block), those stop while such an expression (happy, surprised, etc.) is even slightly active. Tracking adds a little emotion from your face, so they tend to freeze.\n• 1 … Block (as the VRM spec says)\n• 0 … Do not block\n• In between … This value caps how much they are held back; a stronger expression reaches the cap sooner\nRemembered per model.",
 	"床との当たり判定": "Prevents long hair and skirts from clipping below the floor (y = 0) when crouching or sitting.",
 	"風のゆらぎ": "Adds per-strand turbulence and gusts when Wind X/Y/Z is non-zero.",
+
+	# ---- Tracking: Depth / Forward Lean
+	"前後の動きの反映度": "Controls how strongly leaning toward or away from the camera moves the avatar (0 = off, 1.0 = natural scale). Use Calibrate to reset your neutral depth.",
+	"上半身・顔モードでは腰を固定して前傾する": "When enabled, Upper Body and Face modes keep the hips fixed and lean the torso forward/back; when disabled, the whole body translates forward/back.",
 }

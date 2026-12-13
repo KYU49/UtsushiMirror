@@ -1024,5 +1024,186 @@ r_f2_same = sv_f2.solve(pose_world=bw_f2, pose_image=im_f2,
 ok &= check("Fig.2回帰(瞬間同ラベル): 両手が出ている状態で瞬間同handednessでも左手が落ちない",
             "rightHand" in r_f2_same.bones and "leftHand" in r_f2_same.bones)
 
+# 25) 1フレーム裏返り(>110°)棄却時に前腕ねじり・手・指が欠落せず維持される
+from vrmtrack.solver import q_angle  # noqa: E402
+sv_flp = Solver(SolverConfig(mirror=False, smooth=0.0, forearm_twist=0.7, use_face=False))
+im_flp = img_pose(0.5)
+im_flp[13] = L(x=0.60, y=0.55, z=0.0, visibility=1.0)
+im_flp[15] = L(x=0.60, y=0.675, z=0.0, visibility=1.0)
+h_flp_img = [L(x=0.60, y=0.675, z=0.0) for _ in range(21)]
+h_flp_img[9] = L(x=0.60, y=0.58, z=0.0)
+bw_flp = body(True)
+q80 = q_axis_angle([1.0, 0.0, 0.0], math.radians(80.0))
+q215 = q_axis_angle([1.0, 0.0, 0.0], math.radians(215.0))  # 80° から 135° ジャンプ
+for i in range(3):
+    r_flp_base = sv_flp.solve(pose_world=bw_flp, pose_image=im_flp,
+                              hands=[(h_flp_img, flat_hand(q80), ("Left", 0.95))], t=i / 15.0)
+lo_base = r_flp_base.bones["leftLowerArm"].copy()
+r_flp_1 = sv_flp.solve(pose_world=bw_flp, pose_image=im_flp,
+                       hands=[(h_flp_img, flat_hand(q215), ("Left", 0.95))], t=3 / 15.0)
+flip_keep_ok = (
+    "leftHand" in r_flp_1.bones
+    and "leftIndexProximal" in r_flp_1.bones
+    and q_angle(lo_base, r_flp_1.bones["leftLowerArm"]) < math.radians(2.0)
+)
+# 交互に 80° ↔ 215° を入れても裏返らない
+alt_flip_ok = True
+for k in range(4, 10):
+    qh = q80 if (k % 2 == 0) else q215
+    rk = sv_flp.solve(pose_world=bw_flp, pose_image=im_flp,
+                      hands=[(h_flp_img, flat_hand(qh), ("Left", 0.95))], t=k / 15.0)
+    alt_flip_ok &= q_angle(lo_base, rk.bones["leftLowerArm"]) < math.radians(2.0)
+ok &= check("15fps 1F裏返り(>110°)で前腕ねじり・手・指が落ちず交互フリップも抑止される", flip_keep_ok and alt_flip_ok)
+
+# 26) 持続的な 135° ひねりは 15fps でも2フレーム連続一致で採用され滑らかに追従する
+sv_sus = Solver(SolverConfig(mirror=False, smooth=0.85, responsiveness=0.5, stabilize=0.5, use_face=False))
+q0 = np.array([0.0, 0.0, 0.0, 1.0])
+q135 = q_axis_angle([1.0, 0.0, 0.0], math.radians(135.0))
+def hand_world_rot(r):
+    return q_mul(q_mul(r.bones["chest"], r.bones["spine"]),
+                 q_mul(r.bones["leftShoulder"], q_mul(r.bones["leftUpperArm"],
+                 q_mul(r.bones["leftLowerArm"], r.bones["leftHand"]))))
+hw_seq = []
+for i in range(4):
+    rs = sv_sus.solve(pose_world=bw_flp, pose_image=im_flp,
+                      hands=[(h_flp_img, flat_hand(q0), ("Left", 0.95))], t=i / 15.0)
+    hw_seq.append(hand_world_rot(rs))
+for i in range(4, 20):
+    rs = sv_sus.solve(pose_world=bw_flp, pose_image=im_flp,
+                      hands=[(h_flp_img, flat_hand(q135), ("Left", 0.95))], t=i / 15.0)
+    hw_seq.append(hand_world_rot(rs))
+sus_steps = [math.degrees(q_angle(hw_seq[i], hw_seq[i - 1])) for i in range(1, len(hw_seq))]
+sus_err = math.degrees(q_angle(hw_seq[-1], hw_seq[0] if False else q_mul(
+    q_mul(rs.bones["chest"], rs.bones["spine"]),
+    q_mul(rs.bones["leftShoulder"], q_mul(rs.bones["leftUpperArm"],
+    q_mul(Solver(SolverConfig(mirror=False, smooth=0.0, use_face=False)).solve(
+        pose_world=bw_flp, pose_image=im_flp, hands=[(h_flp_img, flat_hand(q135), ("Left", 0.95))], t=0.0
+    ).bones["leftLowerArm"], Solver(SolverConfig(mirror=False, smooth=0.0, use_face=False)).solve(
+        pose_world=bw_flp, pose_image=im_flp, hands=[(h_flp_img, flat_hand(q135), ("Left", 0.95))], t=0.0
+    ).bones["leftHand"]))))))
+ok &= check(f"持続135°ひねり(15fps)は最大ステップ<55°で滑らかに追従 (max={max(sus_steps):.1f}°, err={sus_err:.1f}°)",
+            max(sus_steps) < 55.0 and sus_err < 12.0)
+
+# 27) 15fps での 80° 交互バウンス (0° ↔ 80°) は default smooth=0.85 で強く減衰される
+sv_bnc = Solver(SolverConfig(mirror=False, smooth=0.85, responsiveness=0.5, stabilize=0.5, use_face=False))
+q80_b = q_axis_angle([1.0, 0.0, 0.0], math.radians(80.0))
+bnc_angs = []
+for i in range(20):
+    qb = q0 if (i % 2 == 0) else q80_b
+    rb = sv_bnc.solve(pose_world=bw_flp, pose_image=im_flp,
+                      hands=[(h_flp_img, flat_hand(qb), ("Left", 0.95))], t=i / 15.0)
+    palm_up = q_rot(hand_world_rot(rb), np.array([0.0, 0.0, 1.0]))
+    bnc_angs.append(math.degrees(math.atan2(palm_up[1], palm_up[2])))
+bnc_span = max(bnc_angs[10:]) - min(bnc_angs[10:])
+ok &= check(f"15fps 80°交互ジャンプは大きく減衰される (振幅幅={bnc_span:.1f}°)", bnc_span < 35.0)
+
+# 28) 前腕ひねりが ±180° を跨いでも LowerArm が反対側へ 240° 反転しない
+sv_unw = Solver(SolverConfig(mirror=False, smooth=0.0, forearm_twist=0.7, use_face=False))
+lo_seq = []
+for k, deg in enumerate((140.0, 165.0, -175.0, -165.0)):
+    ru = sv_unw.solve(pose_world=bw_flp, pose_image=im_flp,
+                      hands=[(h_flp_img, flat_hand(q_axis_angle([1.0, 0.0, 0.0], math.radians(deg))), ("Left", 0.95))],
+                      t=k / 15.0)
+    lo_seq.append(ru.bones["leftLowerArm"].copy())
+unw_steps = [math.degrees(q_angle(lo_seq[i], lo_seq[i - 1])) for i in range(1, len(lo_seq))]
+ok &= check(f"前腕ひねりの ±180° 跨ぎでブランチ反転しない (最大={max(unw_steps):.1f}°)", max(unw_steps) < 25.0)
+
+# 29) 微細動作 (15fps, default smooth=0.85, stabilize=0.5 での 3° ステップ) の追従性を損なわない
+sv_sub = Solver(SolverConfig(mirror=False, smooth=0.85, responsiveness=0.5, stabilize=0.5, use_face=False))
+for i in range(10):
+    r_sub0 = sv_sub.solve(pose_world=bw_flp, pose_image=im_flp,
+                          hands=[(h_flp_img, flat_hand(q0), ("Left", 0.95))], t=i / 15.0)
+hw_sub0 = hand_world_rot(r_sub0)
+q3 = q_axis_angle([1.0, 0.0, 0.0], math.radians(3.0))
+for i in range(10, 14):
+    r_sub1 = sv_sub.solve(pose_world=bw_flp, pose_image=im_flp,
+                          hands=[(h_flp_img, flat_hand(q3), ("Left", 0.95))], t=i / 15.0)
+sub_deg = math.degrees(q_angle(hw_sub0, hand_world_rot(r_sub1)))
+ok &= check(f"微細な 3° の動きへ素早く追従する (4F後={sub_deg:.2f}°)", sub_deg >= 2.0)
+
+# 30) 奥行き反転等で手首が前腕側 (160°) へ逆折りされても 92° 以内にクランプされ袖の中へめり込まない
+sv_wcl = Solver(SolverConfig(mirror=False, smooth=0.0, forearm_twist=0.7))
+res_wcl = SolveResult()
+res_wcl.bones["leftLowerArm"] = np.array([0.0, 0.0, 0.0, 1.0])
+res_wcl.bones["__leftLowerArmWorld"] = np.array([0.0, 0.0, 0.0, 1.0])
+sv_wcl._solve_one_hand("left", flat_hand(q_axis_angle([0.0, 1.0, 0.0], math.radians(160.0))), res_wcl)
+swing_wcl = math.degrees(angle_between(np.array([1.0, 0.0, 0.0]), q_rot(res_wcl.bones["leftHand"], np.array([1.0, 0.0, 0.0]))))
+res_wnorm = SolveResult()
+res_wnorm.bones["leftLowerArm"] = np.array([0.0, 0.0, 0.0, 1.0])
+res_wnorm.bones["__leftLowerArmWorld"] = np.array([0.0, 0.0, 0.0, 1.0])
+sv_wcl._solve_one_hand("left", flat_hand(q_axis_angle([0.0, 1.0, 0.0], math.radians(75.0))), res_wnorm)
+swing_wnorm = math.degrees(angle_between(np.array([1.0, 0.0, 0.0]), q_rot(res_wnorm.bones["leftHand"], np.array([1.0, 0.0, 0.0]))))
+ok &= check(f"手首逆折り(160°)を92°以内に抑え通常曲げ(75°)は保つ (160->{swing_wcl:.1f}°, 75->{swing_wnorm:.1f}°)",
+            swing_wcl <= 93.0 and abs(swing_wnorm - 75.0) < 2.0)
+
+# 31) 前後の動き・前かがみ: depth_gain=0.0 (既定) では前後移動・前傾は一切起きない
+def face_at_z(z_cm: float) -> dict:
+    mat = np.eye(4)
+    mat[2, 3] = z_cm
+    return {"matrix": mat, "blendshapes": {}}
+
+sv_d0 = Solver(SolverConfig(mirror=False, smooth=0.0, hips_move=False))
+sv_d0.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-60.0), t=0.0)
+r_d0 = sv_d0.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.05)
+spine_dir0 = q_rot(q_mul(r_d0.bones["spine"], r_d0.bones["chest"]), np.array([0.0, 1.0, 0.0]))
+ok &= check("既定(depth_gain=0.0)では前かがみでも腰・上体が前後に動かない",
+            r_d0.hips_pos is None and abs(float(spine_dir0[2])) < 0.05)
+
+# 32) 上半身モード (depth_gain=1.0, depth_lean=True): 顔を近づけると腰固定のまま前傾し、顔は正面(+Z)を向く
+sv_dl = Solver(SolverConfig(mirror=False, smooth=0.0, hips_move=False, depth_gain=1.0, depth_lean=True))
+sv_dl.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-60.0), t=0.0)
+r_dl = sv_dl.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.05)
+chest_fwd_dir = q_rot(q_mul(r_dl.bones["spine"], r_dl.bones["chest"]), np.array([0.0, 1.0, 0.0]))
+head_full_dl = q_mul(q_mul(r_dl.bones["spine"], r_dl.bones["chest"]), q_mul(r_dl.bones["neck"], r_dl.bones["head"]))
+head_nose_dl = q_rot(head_full_dl, np.array([0.0, 0.0, 1.0]))
+ok &= check(f"上半身前傾モードで腰固定のまま上体が+Z方向へ前傾し頭は正面維持 (z={chest_fwd_dir[2]:.2f}, nose_z={head_nose_dl[2]:.2f})",
+            r_dl.hips_pos is None and float(chest_fwd_dir[2]) > 0.25 and float(head_nose_dl[2]) > 0.95)
+
+# 33) 上半身モード (depth_gain=1.0, depth_lean=False): 腰Zが前方へ移動し、0へ戻すとゼロ復帰する
+sv_dz = Solver(SolverConfig(mirror=False, smooth=0.0, hips_move=False, depth_gain=1.0, depth_lean=False))
+sv_dz.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-60.0), t=0.0)
+r_dz = sv_dz.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.05)
+sv_dz.cfg.depth_gain = 0.0
+r_dz_off = sv_dz.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.10)
+ok &= check("depth_lean=False で前後Z移動し depth_gain=0 でゼロに戻る",
+            r_dz.hips_pos is not None and float(r_dz.hips_pos[2]) > 0.15
+            and r_dz_off.hips_pos is not None and abs(float(r_dz_off.hips_pos[2])) < 1e-6)
+
+# 34) 顔だけモード (use_body=False, depth_gain=1.0, depth_lean=True): 顔距離だけで背骨が前傾し頭は前を向く
+sv_df = Solver(SolverConfig(mirror=False, smooth=0.0, use_body=False, use_hands=False, hips_move=False,
+                            depth_gain=1.0, depth_lean=True))
+sv_df.solve(face=face_at_z(-60.0), t=0.0)
+r_df = sv_df.solve(face=face_at_z(-40.0), t=0.05)
+df_spine_dir = q_rot(q_mul(r_df.bones["spine"], r_df.bones["chest"]), np.array([0.0, 1.0, 0.0]))
+df_nose = q_rot(q_mul(q_mul(r_df.bones["spine"], r_df.bones["chest"]), q_mul(r_df.bones["neck"], r_df.bones["head"])),
+                np.array([0.0, 0.0, 1.0]))
+ok &= check(f"顔だけモードでも前傾し頭は正面維持 (z={df_spine_dir[2]:.2f}, nose_z={df_nose[2]:.2f})",
+            "spine" in r_df.bones and float(df_spine_dir[2]) > 0.25 and float(df_nose[2]) > 0.95)
+
+# 35) キャリブレーションで現在位置 (-40cm) を基準にリセットできる
+sv_dc = Solver(SolverConfig(mirror=False, smooth=0.0, hips_move=False, depth_gain=1.0, depth_lean=True))
+sv_dc.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-60.0), t=0.0)
+sv_dc.start_capture()
+for i in range(4):
+    sv_dc.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.05 + i * 0.03)
+cal_dc = sv_dc.finish_capture()
+r_dc = sv_dc.solve(pose_world=body(True), pose_image=img_pose(0.5), face=face_at_z(-40.0), t=0.25)
+dc_spine_dir = q_rot(q_mul(r_dc.bones["spine"], r_dc.bones["chest"]), np.array([0.0, 1.0, 0.0]))
+ok &= check("キャリブレーションで前後の基準位置(-40cm)が記憶され前傾が0へ戻る",
+            cal_dc.depth is not None and abs(float(cal_dc.depth[0]) - 40.0) < 0.5 and abs(float(dc_spine_dir[2])) < 0.05)
+
+# 36) 顔が取れないときは肩幅の変化にフォールバックして前傾する
+def img_pose_sw(half_w: float):
+    pts = [L(x=0.5, y=0.5, z=0, visibility=1.0) for _ in range(33)]
+    for i, (x, y) in {11: (0.5 + half_w, 0.4), 12: (0.5 - half_w, 0.4), 23: (0.55, 0.7), 24: (0.45, 0.7)}.items():
+        pts[i] = L(x=x, y=y, z=0, visibility=1.0)
+    return pts
+
+sv_sw = Solver(SolverConfig(mirror=False, smooth=0.0, use_face=False, hips_move=False, depth_gain=1.0, depth_lean=True))
+sv_sw.solve(pose_world=body(True), pose_image=img_pose_sw(0.10), t=0.0)
+r_sw = sv_sw.solve(pose_world=body(True), pose_image=img_pose_sw(0.15), t=0.05)
+sw_spine_dir = q_rot(q_mul(r_sw.bones["spine"], r_sw.bones["chest"]), np.array([0.0, 1.0, 0.0]))
+ok &= check(f"顔なし時も肩幅増で前傾へフォールバックする (z={sw_spine_dir[2]:.2f})", float(sw_spine_dir[2]) > 0.25)
+
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

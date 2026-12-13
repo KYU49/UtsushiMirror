@@ -113,6 +113,8 @@ class SolverConfig:
     use_hands: bool = True
     use_legs: bool = False         # 脚 (Webカメラでは映らないことが多いので既定はオフ)
     hips_move: bool = True         # 全身: 立ち位置の移動・しゃがみを腰の位置へ
+    depth_gain: float = 0.0        # 前後の動きの反映度 (0 = 従来どおり無効, 1 = 標準, 最大 2)
+    depth_lean: bool = True        # True: 上半身・顔モードでは腰を固定して上体を前傾 / False: 腰ごと前後移動
     min_visibility: float = 0.55
     head_gain: float = 1.0         # 頭の回転の大きさ
     body_follow: float = 0.35      # 体が映っていないとき、頭の回転の何割を上半身へ回すか
@@ -166,6 +168,7 @@ class Calibration:
     gaze: list | None = None       # 正面を見たときの視線 [左右, 上下]
     hip: list | None = None        # 腰の中心 (画像座標) [x, y, 肩幅]
     shoulder: list | None = None   # 肩の高さ (耳からの距離 / 肩幅) [左, 右]
+    depth: list | None = None      # 前後の基準 [顔の距離(cm), 肩幅]
     mirror: bool = True
     time: str = ""
 
@@ -225,7 +228,8 @@ class _Euro:
         self.vel_env = 0.0
         self.vel_vec.fill(0.0)
 
-    def quat(self, q: np.ndarray, dt: float, mc: float, beta: float, stab: float = 0.0) -> np.ndarray:
+    def quat(self, q: np.ndarray, dt: float, mc: float, beta: float, stab: float = 0.0,
+             max_omega: float = 0.0) -> np.ndarray:
         q = np.asarray(q, dtype=float)
         if not np.all(np.isfinite(q)):
             out = self.stage2 if self.stage2 is not None else self.prev
@@ -245,21 +249,38 @@ class _Euro:
             dq = -dq
         v_norm = float(np.linalg.norm(dq[:3]))
         theta = 2.0 * math.atan2(v_norm, max(0.0, float(dq[3])))
-        vel = (theta / dt) * (dq[:3] / v_norm) if v_norm > 1e-9 else np.zeros(3, dtype=float)
+        axis_in = (dq[:3] / v_norm) if v_norm > 1e-9 else np.zeros(3, dtype=float)
+        omega_cap = max(10.0, max_omega * 1.15) if max_omega > 0.0 else 14.0
+        eff_speed = min(theta / dt, omega_cap)
+        vel = eff_speed * axis_in if v_norm > 1e-9 else np.zeros(3, dtype=float)
         self.raw_prev = q
+
+        prev_vmag = float(np.linalg.norm(self.vel_vec))
+        dir_cos = float(np.dot(axis_in, self.vel_vec)) / prev_vmag if (prev_vmag > 1e-6 and v_norm > 1e-9) else 0.0
+        is_jump = theta > math.radians(28.0)
+        is_cold_jump = is_jump and (prev_vmag < 1.5 or dir_cos < 0.25)
+        is_bounce = is_jump and prev_vmag > 1.0 and dir_cos < -0.25
 
         a_d = self.alpha(3.0, dt)
         self.vel_vec = self.vel_vec + a_d * (vel - self.vel_vec)
-        self.speed_ema += a_d * (theta / dt - self.speed_ema)
+        self.speed_ema += a_d * (eff_speed - self.speed_ema)
         v_mag = float(np.linalg.norm(self.vel_vec))
         self.speed = v_mag
         c_inst = min(1.0, v_mag / max(1e-6, self.speed_ema)) if self.speed_ema > 1e-6 else 0.0
 
         # 速い立ち上がり・緩やかな減衰 (150ms 級) により、手振り折り返しでの遮断周波数急落 (位相鞭打ち) を防ぐ
-        a_rel = self.alpha(1.2, dt)
-        self.coh_env = c_inst if c_inst > self.coh_env else self.coh_env + a_rel * (c_inst - self.coh_env)
+        # ただし突発ジャンプ (is_cold_jump) は急激な追従上げを緩め、A↔B の往復ジャンプ (is_bounce) は素早く減衰させる
+        a_rel = self.alpha(6.0 if is_bounce else 1.2, dt)
+        a_jump_atk = self.alpha(2.5, dt)
+        if c_inst > self.coh_env:
+            self.coh_env = self.coh_env + a_jump_atk * (c_inst - self.coh_env) if is_cold_jump else c_inst
+        else:
+            self.coh_env = self.coh_env + a_rel * (c_inst - self.coh_env)
         v_stroke = v_mag * self.coh_env
-        self.vel_env = v_stroke if v_stroke > self.vel_env else self.vel_env + a_rel * (v_stroke - self.vel_env)
+        if v_stroke > self.vel_env:
+            self.vel_env = self.vel_env + a_jump_atk * (v_stroke - self.vel_env) if is_cold_jump else v_stroke
+        else:
+            self.vel_env = self.vel_env + a_rel * (v_stroke - self.vel_env)
 
         mc_eff = mc
         if stab > 0.0:
@@ -274,20 +295,37 @@ class _Euro:
         s1 = q_slerp(self.prev, q, a)
         base2 = self.stage2 if self.stage2 is not None else self.prev
         s2 = q_slerp(base2, s1, a)
+        if max_omega > 0.0:
+            max_step1 = 1.25 * max_omega * dt
+            d1 = q_angle(self.prev, s1)
+            if d1 > max_step1 and d1 > 1e-9:
+                s1 = q_slerp(self.prev, s1, max_step1 / d1)
+            max_step2 = max_omega * dt
+            d2 = q_angle(base2, s2)
+            if d2 > max_step2 and d2 > 1e-9:
+                s2 = q_slerp(base2, s2, max_step2 / d2)
         if np.all(np.isfinite(s1)) and np.all(np.isfinite(s2)):
             self.prev = s1
             self.stage2 = s2
         return self.stage2 if self.stage2 is not None else self.prev
 
-    def value(self, v, dt: float, mc: float, beta: float):
+    def value(self, v, dt: float, mc: float, beta: float, max_speed: float = 0.0):
         v = np.asarray(v, dtype=float)
         if not np.all(np.isfinite(v)):
             return self.prev if self.prev is not None else np.zeros_like(v)
         if self.prev is None:
             self.prev = v
             return v
-        a = self._cut(float(np.linalg.norm(v - self.prev)), dt, mc, beta)
+        dist = float(np.linalg.norm(v - self.prev))
+        if max_speed > 0.0:
+            dist = min(dist, max_speed * 1.25 * dt)
+        a = self._cut(dist, dt, mc, beta)
         out = self.prev + a * (v - self.prev)
+        if max_speed > 0.0:
+            step_n = float(np.linalg.norm(out - self.prev))
+            max_step = max_speed * dt
+            if step_n > max_step and step_n > 1e-9:
+                out = self.prev + (out - self.prev) * (max_step / step_n)
         if np.all(np.isfinite(out)):
             self.prev = out
         return self.prev
@@ -347,10 +385,21 @@ class Solver:
         self._pose_wrist_mem: dict[str, tuple[np.ndarray, float]] = {}
         self._hand_streak: dict[str, int] = {}
         self._hand_cand: dict[str, tuple[np.ndarray, int, float]] = {}
+        self._flip_cand: dict[str, tuple[np.ndarray, int, float, float]] = {}
+        self._prev_twist: dict[str, float] = {}
+        self._prev_fingers: dict[str, dict[str, np.ndarray]] = {}
+        self._palm_scale_f: dict[str, _Euro] = {}
+        self._depth_base: list | None = None
+        self._depth_base_mirror: bool | None = None
+        self._depth_f = _Euro()
+        self._depth_last: float = 0.0
+        self._depth_seen_t: float = -1e9
+        self._hips_pos_sent: bool = False
 
     # ------------------------------------------------------------------ キャリブレーション
     def start_capture(self) -> None:
-        self._capture = {"n": 0, "head": [], "body": [], "blends": [], "gaze": [], "hip": [], "shoulder": []}
+        self._capture = {"n": 0, "head": [], "body": [], "blends": [], "gaze": [], "hip": [], "shoulder": [],
+                         "depth_face": [], "depth_sw": []}
 
     @property
     def capturing(self) -> bool:
@@ -380,6 +429,13 @@ class Solver:
         if cap.get("shoulder"):
             c.shoulder = np.mean(np.asarray(cap["shoulder"]), axis=0).tolist()
             self._sh_base = None
+        f0 = float(np.mean(cap["depth_face"])) if cap.get("depth_face") else None
+        s0 = float(np.mean(cap["depth_sw"])) if cap.get("depth_sw") else None
+        if f0 is not None or s0 is not None:
+            c.depth = [f0, s0]
+            self._depth_base = None
+            self._depth_f = _Euro()
+            self._depth_last = 0.0
         self.calib = c
         return c
 
@@ -388,6 +444,10 @@ class Solver:
         self._sh_base = None
         self._hip_base = None
         self._hip_base_mirror = None
+        self._depth_base = None
+        self._depth_base_mirror = None
+        self._depth_f = _Euro()
+        self._depth_last = 0.0
         self._palm_base.clear()
 
     def _cal_q(self, key: str):
@@ -431,20 +491,39 @@ class Solver:
         self._img = pose_image
         self._chest_world = None
         self._sh_q = {}
+        dz = self._estimate_depth(face, pose_image, dt, t)
+        depth_active = cfg.depth_gain > 1e-4
+        dz_eff = max(-0.8, min(0.8, dz * max(0.0, cfg.depth_gain))) if depth_active else 0.0
+        # 脚・腰移動モード (use_legs / hips_move) と異なり、上半身/顔モードで depth_lean=True なら腰を固定して前傾させる
+        use_lean = depth_active and cfg.depth_lean and not (cfg.hips_move and cfg.use_legs)
+        lean_ang = self._lean_angle(dz_eff) if use_lean else 0.0
+
         if body_ok:
-            chest_world = self._solve_body(pose_world, res)
+            chest_world = self._solve_body(pose_world, res, lean_ang=lean_ang)
             if cfg.hips_move and pose_image is not None:
                 self._solve_hips(pose_image, res)
 
+        if depth_active and not use_lean:
+            if res.hips_pos is None:
+                res.hips_pos = np.array([0.0, 0.0, float(np.clip(dz_eff, -0.8, 0.8))], dtype=float)
+            elif not cfg.use_legs or abs(float(res.hips_pos[2])) < 1e-4:
+                res.hips_pos[2] = float(np.clip(dz_eff, -1.0, 1.0))
+
+        if res.hips_pos is not None:
+            self._hips_pos_sent = True
+        elif self._hips_pos_sent:
+            res.hips_pos = np.zeros(3, dtype=float)
+            self._hips_pos_sent = False
+
         if cfg.use_face and face is not None:
-            self._solve_face(face, chest_world, res, body_ok)
+            self._solve_face(face, chest_world, res, body_ok, lean_ang=lean_ang)
 
         if cfg.use_hands and hands and body_ok and pose_image is not None:
             self._solve_hands(hands, pose_image, res)
 
         if self._capture is not None:
             self._capture["n"] += 1
-            for k in ("head", "body", "blends", "gaze", "hip", "shoulder"):
+            for k in ("head", "body", "blends", "gaze", "hip", "shoulder", "depth_face", "depth_sw"):
                 if k in self._raw:
                     self._capture[k].append(self._raw[k])
 
@@ -463,7 +542,7 @@ class Solver:
         v = getattr(lms[i], "visibility", 1.0)
         return 1.0 if v is None else float(v)
 
-    def _solve_body(self, w, res: SolveResult) -> np.ndarray:
+    def _solve_body(self, w, res: SolveResult, lean_ang: float = 0.0) -> np.ndarray:
         cfg = self.cfg
         ls, rs = self._side(P_L_SH, P_R_SH)
         le, re = self._side(P_L_EL, P_R_EL)
@@ -493,8 +572,10 @@ class Solver:
 
         # 胸: X = 肩ライン (右肩→左肩), Y = 背骨方向
         chest_world = chest_of(p)
-        # 体のひねり・傾きを spine と chest に半分ずつ
-        half = q_scale(chest_world, 0.5)
+        if abs(lean_ang) > 1e-5:
+            chest_world = q_mul(q_axis_angle([1.0, 0.0, 0.0], lean_ang), chest_world)
+        # 体のひねり・傾きを spine と chest に配分
+        half = q_scale(chest_world, 0.55)
         res.bones["spine"] = half
         res.bones["chest"] = q_mul(q_inv(half), chest_world)
         res.bones["upperChest"] = IDENT.copy()
@@ -720,8 +801,77 @@ class Solver:
         z = 1.5 * (1.0 - sw0 / sw)
         res.hips_pos = np.clip(np.array([x, y, z]), -1.0, 1.0)
 
+    @staticmethod
+    def _lean_angle(dz_eff: float) -> float:
+        """前後変位 (m, 正=カメラへ近づく) を、自然な上体前傾/後傾角 (rad) へソフト飽和変換する。"""
+        theta_raw = dz_eff / 0.58
+        if theta_raw >= 0.0:
+            max_fwd = math.radians(38.0)
+            return max_fwd * math.tanh(theta_raw / max_fwd)
+        max_back = math.radians(16.0)
+        return -max_back * math.tanh((-theta_raw) / max_back)
+
+    def _estimate_depth(self, face, pose_image, dt: float, t: float) -> float:
+        """顔変換行列の距離 (cm) と肩幅からカメラ前後の変位 (m, 正=手前) を推定する。"""
+        cfg = self.cfg
+        face_dist = None
+        if face is not None:
+            mat = face.get("matrix")
+            if mat is not None:
+                m = np.asarray(mat, dtype=float)
+                if m.shape == (4, 4) and np.all(np.isfinite(m[:, 3])):
+                    tz = abs(float(m[2, 3]))
+                    if tz > 2.0:
+                        face_dist = tz
+                        self._raw["depth_face"] = face_dist
+
+        sw = None
+        if pose_image is not None:
+            ls, rs = self._side(P_L_SH, P_R_SH)
+            if len(pose_image) > max(ls, rs) and min(self._vis(pose_image, ls), self._vis(pose_image, rs)) >= cfg.min_visibility * 0.5:
+                sw_val = float(np.linalg.norm(self._pa(pose_image[ls]) - self._pa(pose_image[rs])))
+                if sw_val >= 0.04:
+                    sw = sw_val
+                    self._raw["depth_sw"] = sw
+
+        base = self.calib.depth if (self.calib.depth and len(self.calib.depth) >= 2 and self.calib.mirror == cfg.mirror) else None
+        if base is None:
+            if self._depth_base is None or self._depth_base_mirror != cfg.mirror:
+                self._depth_base = [face_dist, sw]
+                self._depth_base_mirror = cfg.mirror
+            else:
+                if self._depth_base[0] is None and face_dist is not None:
+                    self._depth_base[0] = face_dist
+                if self._depth_base[1] is None and sw is not None:
+                    self._depth_base[1] = sw
+            base = self._depth_base
+
+        f0, s0 = base[0], base[1]
+        if face_dist is not None and f0 is not None:
+            dz_raw = (float(f0) - face_dist) * 0.01
+        elif sw is not None and s0 is not None:
+            dz_raw = 0.75 * (1.0 - float(s0) / sw)
+        else:
+            if (t - self._depth_seen_t) > 1.0:
+                self._depth_last *= math.exp(-dt * 2.0)
+            return self._depth_last
+
+        self._depth_seen_t = t
+        if cfg.smooth > 0.0:
+            dead = 0.012 * (0.4 + 0.8 * _clamp01(cfg.stabilize))
+            dz_db = math.copysign(max(0.0, abs(dz_raw) - dead), dz_raw)
+            mc_d = 0.7 * 10 ** (0.9 * (1.0 - _clamp01(cfg.smooth)))
+            dz = float(self._depth_f.value(dz_db, dt, mc_d, 0.5, max_speed=1.2))
+        else:
+            self._depth_f.prev = np.asarray(dz_raw, dtype=float)
+            dz = float(dz_raw)
+        dz = max(-0.8, min(0.8, dz))
+        self._depth_last = dz
+        return dz
+
     # ------------------------------------------------------------------ 顔
-    def _solve_face(self, face: dict, chest_world: np.ndarray, res: SolveResult, body_ok: bool) -> None:
+    def _solve_face(self, face: dict, chest_world: np.ndarray, res: SolveResult, body_ok: bool,
+                    lean_ang: float = 0.0) -> None:
         cfg = self.cfg
         mat = face.get("matrix")
         if mat is not None:
@@ -738,12 +888,18 @@ class Solver:
                 head_world = q_mul(head_world, q_inv(head0))
             if cfg.head_gain != 1.0:
                 head_world = q_scale(head_world, cfg.head_gain)
-            if not body_ok and cfg.use_body is False and cfg.body_follow > 0.0:
-                # 顔だけのとき: 頭の回転の一部を背骨へ回して、首だけが回る不自然さを減らす
-                part = q_scale(head_world, cfg.body_follow * 0.5)
-                res.bones["spine"] = part
-                res.bones["chest"] = part.copy()
-                chest_world = q_mul(part, part)
+            if not body_ok and cfg.use_body is False and (cfg.body_follow > 0.0 or abs(lean_ang) > 1e-5):
+                # 顔だけのとき: 頭の回転の一部や前後の前傾を背骨へ回して、首だけが回る・棒立ちになるのを防ぐ
+                part = q_scale(head_world, cfg.body_follow * 0.5) if cfg.body_follow > 0.0 else IDENT.copy()
+                if abs(lean_ang) > 1e-5:
+                    sp = q_mul(q_axis_angle([1.0, 0.0, 0.0], lean_ang * 0.55), part)
+                    ch = q_mul(q_axis_angle([1.0, 0.0, 0.0], lean_ang * 0.45), part)
+                else:
+                    sp = part
+                    ch = part.copy()
+                res.bones["spine"] = sp
+                res.bones["chest"] = ch
+                chest_world = q_mul(sp, ch)
             rel = q_mul(q_inv(chest_world), head_world)
             neck = q_scale(rel, 0.4)
             res.bones["neck"] = neck
@@ -1222,11 +1378,19 @@ class Solver:
                 if (self._t_now - self._hand_seen_t.get(side, -1e9)) > 0.35:
                     self._prev_hand.pop(side, None)
                     self._flip[side] = 0
+                    self._flip_cand.pop(side, None)
+                    self._prev_twist.pop(side, None)
+                    self._prev_fingers.pop(side, None)
+                    self._palm_scale_f.pop(side, None)
                 continue
 
             if (self._t_now - self._hand_seen_t.get(side, -1e9)) > 0.35:
                 self._prev_hand.pop(side, None)
                 self._flip[side] = 0
+                self._flip_cand.pop(side, None)
+                self._prev_twist.pop(side, None)
+                self._prev_fingers.pop(side, None)
+                self._palm_scale_f.pop(side, None)
             self._hand_seen_t[side] = self._t_now
             self._hand_streak[side] = self._hand_streak.get(side, 0) + 1
             img_lms, world_lms, h2d, h2a, f_near = assigned[side]
@@ -1263,8 +1427,10 @@ class Solver:
             self._last_hand2d[side] = (h2a.copy(), self._t_now)
             f_near = 1.0 - _ramp(float(np.linalg.norm(h2a - face_c)), face_r * 0.5, face_r * 1.5)
 
-            # 2) 見かけの手の大きさ比による奥行き補助 + IK 前座標フィルタ
-            palm_px = float(np.linalg.norm(self._pa(img_lms[9]) - self._pa(img_lms[0])))
+            # 2) 見かけの手の大きさ比による奥行き補助 + IK 前座標フィルタ (2D 手首と奥行きスケールを分離)
+            palm_len_px = float(np.linalg.norm(self._pa(img_lms[9]) - self._pa(img_lms[0])))
+            palm_wid_px = float(np.linalg.norm(self._pa(img_lms[5]) - self._pa(img_lms[17])))
+            palm_px = max(palm_len_px, palm_wid_px * 1.2)
             if palm_px > 1e-4:
                 palm_rel = palm_px / swa
                 base_p = self._palm_base.get(side)
@@ -1275,17 +1441,21 @@ class Solver:
             else:
                 palm_scale = 1.0
 
-            hp = np.array([float(h2a[0]), float(h2a[1]), float(palm_scale)], dtype=float)
+            hp2 = np.array([float(h2a[0]), float(h2a[1])], dtype=float)
             f_hp = self._hand_pos_f.setdefault(side, _Euro())
+            f_ps = self._palm_scale_f.setdefault(side, _Euro())
             if cfg.smooth > 0.0:
                 s_sm = _clamp01(cfg.smooth)
                 mc_h = 0.5 * 10 ** (1.3 * (1.0 - s_sm)) * (1.8 - 1.1 * f_near)
                 beta_h = 0.1 + 2.4 * _clamp01(cfg.responsiveness)
-                hp = f_hp.value(hp, self._dt, mc_h, beta_h)
+                max_sp_2d = max(1.6, swa * (4.0 + 5.0 * _clamp01(cfg.responsiveness)))
+                hp2 = f_hp.value(hp2, self._dt, mc_h, beta_h, max_speed=max_sp_2d)
+                palm_scale_f = float(f_ps.value(palm_scale, self._dt, 1.5, 0.2, max_speed=2.5))
             else:
-                f_hp.prev = hp
-            h2a_f = hp[:2]
-            palm_scale_f = float(hp[2])
+                f_hp.prev = hp2
+                f_ps.prev = np.asarray(palm_scale, dtype=float)
+                palm_scale_f = float(palm_scale)
+            h2a_f = hp2
 
             # 3) Pose 腕の肘・奥行きへの連続ブレンド重み (瞬間的な欠損・飛びは保ちつつ緩やかに切替)
             agree = pose_ok and (d_pw <= max_d)
@@ -1336,25 +1506,70 @@ class Solver:
         rest = frame(np.array([sign, 0.0, 0.0]), np.array([0.0, 0.0, 1.0]))
         hand_world = q_from_matrix(meas @ rest.T)
         prev = self._prev_hand.get(side)
-        if prev is not None and q_angle(prev, hand_world) > math.radians(110) and self._flip.get(side, 0) < 3:
-            # 1 フレームで手のひらが裏返るのはたいてい誤検出。数フレームだけ無視する
-            self._flip[side] = self._flip.get(side, 0) + 1
-            return
-        self._flip[side] = 0
-        self._prev_hand[side] = hand_world
+        flip_rejected = False
+        if prev is not None and q_angle(prev, hand_world) > math.radians(110):
+            # 1 フレームで手のひらが裏返るのはたいてい誤検出。一貫して 2 フレーム以上続いたときだけ採用し、
+            # 棄却中も直前の向きを出力して前腕ねじり・手・指が途切れないようにする
+            cand = self._flip_cand.get(side)
+            if cand is not None and (self._t_now - cand[3]) < 0.20 and q_angle(cand[0], hand_world) < math.radians(45):
+                count = cand[1] + 1
+                first_t = cand[2]
+            else:
+                count = 1
+                first_t = self._t_now
+            if count >= 2:
+                self._flip_cand.pop(side, None)
+                self._flip[side] = 0
+                self._prev_hand[side] = hand_world
+            else:
+                self._flip_cand[side] = (hand_world, count, first_t, self._t_now)
+                self._flip[side] = count
+                hand_world = prev
+                flip_rejected = True
+        else:
+            self._flip_cand.pop(side, None)
+            self._flip[side] = 0
+            self._prev_hand[side] = hand_world
         lo_world = res.bones.pop(f"__{side}LowerArmWorld", None)
         if lo_world is not None:
             hand_local = q_mul(q_inv(lo_world), hand_world)
+            axis = np.array([sign, 0.0, 0.0])
+            f_dir = q_rot(hand_local, axis)
+            swing_ang = angle_between(axis, f_dir)
+            max_swing = math.radians(92.0)
+            if swing_ang > max_swing:
+                # 手首が前腕側・袖の中へ逆折りされる奥行き反転や swing-twist 特異点 (>92°) を防ぐ
+                swing_q = q_from_to(axis, f_dir)
+                tw_res = q_mul(q_inv(swing_q), hand_local)
+                hand_local = q_mul(q_scale(swing_q, max_swing / swing_ang), tw_res)
             k = _clamp01(self.cfg.forearm_twist)
             lower = res.bones.get(f"{side}LowerArm")
             if k > 0.0 and lower is not None:
-                # 手首のひねり (前腕の軸まわりの回転) の一部を前腕に移す。人の腕も前腕全体でひねっている
-                tw = q_scale(_twist(hand_local, np.array([sign, 0.0, 0.0])), k)
+                # 手首のひねり (前腕の軸まわりの回転) の一部を前腕に移す。±180° 境界での反転を防ぐため連続アンラップする
+                tw_q = _twist(hand_local, axis)
+                tw_ang = 2.0 * math.atan2(float(np.dot(tw_q[:3], axis)), float(tw_q[3]))
+                prev_tw = self._prev_twist.get(side)
+                if prev_tw is not None:
+                    cand_tw = tw_ang + 2.0 * math.pi * round((prev_tw - tw_ang) / (2.0 * math.pi))
+                    if abs(cand_tw) <= math.radians(230.0):
+                        self._prev_twist[side] = cand_tw
+                        tw_ang = max(-math.radians(170.0), min(math.radians(170.0), cand_tw))
+                    else:
+                        self._prev_twist[side] = tw_ang
+                else:
+                    self._prev_twist[side] = tw_ang
+                tw = q_axis_angle(axis, tw_ang * k)
                 res.bones[f"{side}LowerArm"] = q_mul(lower, tw)
                 hand_local = q_mul(q_inv(tw), hand_local)
             res.bones[f"{side}Hand"] = hand_local
         if not self.cfg.fingers:
             return
+
+        if flip_rejected:
+            cached_f = self._prev_fingers.get(side)
+            if cached_f:
+                res.bones.update(cached_f)
+                return
 
         # 指の曲げ: 各関節での折れ角を、掌側へ曲げる回転として与える
         finger_axis = np.array([0.0, 0.0, -sign])
@@ -1371,6 +1586,12 @@ class Solver:
                 ang = max(0.0, ang - math.radians(8))
                 ang = min(ang, math.radians(100))
                 res.bones[f"{side}{bname}"] = q_axis_angle(finger_axis, ang)
+        self._prev_fingers[side] = {
+            f"{side}{b}": res.bones[f"{side}{b}"]
+            for names in FINGER_BONES.values()
+            for b in names
+            if f"{side}{b}" in res.bones
+        }
 
     def _solve_thumb(self, side: str, p: list, hand_world: np.ndarray, res: SolveResult) -> None:
         """親指: 各節の向きを手の基準姿勢の空間で測り、基準の向き (T ポーズの親指) からの回転にする。
@@ -1442,6 +1663,7 @@ class Solver:
         mc = 0.5 * 10 ** (1.3 * (1.0 - s))          # 止まっているときの遮断周波数 (Hz)
         beta = 0.1 + 2.4 * _clamp01(self.cfg.responsiveness)
         stab_base = math.radians(2.0 * max(0.0, self.cfg.stabilize))
+        max_omega_base = math.radians(360.0 + 420.0 * _clamp01(self.cfg.responsiveness))
         out = {}
         for k, q in res.bones.items():
             f = self._bone_f.setdefault(k, _Euro())
@@ -1450,7 +1672,8 @@ class Solver:
             else:
                 eye_mul = 1.5 if "Eye" in k else 1.0
                 stab_thr = stab_base * (0.5 if "Eye" in k else 1.0)
-                q = f.quat(np.asarray(q, dtype=float), dt, mc * eye_mul, beta, stab=stab_thr)
+                max_om = 0.0 if "Eye" in k else max_omega_base
+                q = f.quat(np.asarray(q, dtype=float), dt, mc * eye_mul, beta, stab=stab_thr, max_omega=max_om)
             out[k] = q
         res.bones = out
         self._last_out.update(out)

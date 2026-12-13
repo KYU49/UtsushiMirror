@@ -23,6 +23,7 @@ const FfmpegManagerScript := preload("res://scripts/core/ffmpeg_manager.gd")
 const UpdateCheckerScript := preload("res://scripts/core/update_checker.gd")
 const PostEffectsScript := preload("res://scripts/core/post_effects.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const VmcInterpolatorScript := preload("res://scripts/core/vmc_interpolator.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
 
@@ -101,6 +102,7 @@ var _manual_expr_overrides: Dictionary = {} # ename -> true (UI/hotkey で固定
 const VMC_AUTO_EMOTION_KEYS := {"happy": true, "angry": true, "surprised": true, "sad": true, "relaxed": true}
 var post_effects = PostEffectsScript.new()
 var _last_vmc_msec: int = 0
+var _vmc_interp = VmcInterpolatorScript.new()
 const SPRING_PRESETS := {
 	"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0, "wind_turbulence": 0.35},
 	"silky": {"gravity_scale": 1.10, "stiffness_scale": 0.55, "drag_scale": 0.45, "inertia_scale": 1.35, "tip_flexibility": 0.65, "wind_turbulence": 0.45},
@@ -444,6 +446,7 @@ func _process(delta: float) -> void:
 		_poll_rpc()
 		_poll_vmc()
 		hotkey_manager.poll_global()
+	_step_vmc_interpolation(delta)
 	tracking.poll()
 	ffmpeg.poll()
 
@@ -910,27 +913,31 @@ func _poll_vmc() -> void:
 
 	var root_pose = frame.get("root", null)
 	var applied_root_pos := false
+	var has_hips := false
+	var hips_vec := Vector3.ZERO
+	var has_root_rot := false
+	var root_q := Quaternion.IDENTITY
 	if vmc_recv_apply_root and typeof(root_pose) == TYPE_DICTIONARY:
 		var rpos: Array = root_pose.get("pos", [0.0, 0.0, 0.0])
 		if rpos.size() >= 3:
-			current_vrm.vmc_hips_offset = Vector3(-float(rpos[0]), float(rpos[1]), float(rpos[2]))
-			current_vrm.has_vmc_hips_offset = true
+			hips_vec = Vector3(-float(rpos[0]), float(rpos[1]), float(rpos[2]))
+			has_hips = true
 			applied_root_pos = true
 		var rquat: Array = root_pose.get("quat", [0.0, 0.0, 0.0, 1.0])
 		if rquat.size() >= 4:
-			current_vrm.vmc_root_rot = Quaternion(float(rquat[0]), -float(rquat[1]), -float(rquat[2]), float(rquat[3])).normalized()
-			current_vrm.has_vmc_root_rot = true
-	else:
-		current_vrm.has_vmc_hips_offset = false
-		current_vrm.has_vmc_root_rot = false
+			root_q = Quaternion(float(rquat[0]), -float(rquat[1]), -float(rquat[2]), float(rquat[3])).normalized()
+			has_root_rot = true
 
 	var bones: Dictionary = frame.get("bones", {})
 	var track_running: bool = tracking != null and tracking.is_running()
+	var parsed_bones := {}
 	if vmc_recv_apply_bones:
 		# Web カメラ動作中の「カメラ目線」設定のみアイトラッキングを抑制する
 		var camera_gaze: bool = track_running and str(tracking.settings.get("gaze_mode", "track")) == "camera"
 		current_vrm.force_camera_gaze = camera_gaze
 		if camera_gaze:
+			_vmc_interp.erase_bone("leftEye")
+			_vmc_interp.erase_bone("rightEye")
 			current_vrm.vmc_bone_overrides.erase("leftEye")
 			current_vrm.vmc_bone_overrides.erase("rightEye")
 		for raw_name in bones.keys():
@@ -941,18 +948,21 @@ func _poll_vmc() -> void:
 			var q: Array = bdata.get("quat", [0.0, 0.0, 0.0, 1.0])
 			if q.size() >= 4:
 				# VMC は Unity 座標 (左手系) → VRM/Godot 座標へ (x, -y, -z, w)
-				current_vrm.vmc_bone_overrides[bname] = Quaternion(float(q[0]), -float(q[1]), -float(q[2]), float(q[3])).normalized()
-			if bname == "hips" and vmc_recv_apply_root and (not applied_root_pos or current_vrm.vmc_hips_offset.length_squared() < 1e-8) and bdata.has("pos"):
+				parsed_bones[bname] = Quaternion(float(q[0]), -float(q[1]), -float(q[2]), float(q[3])).normalized()
+			if bname == "hips" and vmc_recv_apply_root and (not applied_root_pos or hips_vec.length_squared() < 1e-8) and bdata.has("pos"):
 				var bp: Array = bdata.get("pos", [])
 				if bp.size() >= 3:
 					var bp_vec := Vector3(-float(bp[0]), float(bp[1]), float(bp[2]))
 					if bp_vec.length_squared() > 1e-5:
 						var rest_h: float = current_vrm.humanoid.hips_rest_height if current_vrm.humanoid != null else 0.9
-						current_vrm.vmc_hips_offset = Vector3(bp_vec.x, bp_vec.y - rest_h, bp_vec.z)
-						current_vrm.has_vmc_hips_offset = true
+						hips_vec = Vector3(bp_vec.x, bp_vec.y - rest_h, bp_vec.z)
+						has_hips = true
 	else:
+		_vmc_interp.clear_bones()
 		current_vrm.vmc_bone_overrides.clear()
 		current_vrm.force_camera_gaze = false
+
+	_vmc_interp.push_frame(parsed_bones, has_hips, hips_vec, has_root_rot, root_q, Time.get_ticks_usec() * 1e-6)
 
 	var blends: Dictionary = frame.get("blendshapes", {})
 	if vmc_recv_apply_expressions and not blends.is_empty():
@@ -1359,6 +1369,7 @@ func _expr_block_state() -> Dictionary:
 
 func unload_vrm(restore_window_if_empty: bool = true) -> void:
 	_direct_bone_euler_deg.clear()
+	_vmc_interp.reset()
 	if current_vrm != null:
 		current_vrm.queue_free()
 		current_vrm = null
@@ -1554,6 +1565,7 @@ func reset_bones_pose() -> void:
 	current_vrm.direct_bone_overrides.clear()
 	current_vrm.has_direct_hips_offset = false
 	current_vrm.direct_hips_offset = Vector3.ZERO
+	_vmc_interp.reset()
 	current_vrm.vmc_bone_overrides.clear()
 	current_vrm.force_camera_gaze = false
 	current_vrm.has_vmc_hips_offset = false
@@ -2886,8 +2898,39 @@ func _sync_vrm_tracking_flags() -> void:
 	current_vrm.hand_spring_collide_enabled = bool(tracking.settings.get("hand_spring_collide", true))
 
 
+func _step_vmc_interpolation(delta: float) -> void:
+	if current_vrm == null or not vmc_recv_enabled or not _vmc_interp.has_active_state():
+		return
+	var track_running: bool = tracking != null and tracking.is_running()
+	var smooth_on := true
+	var resp := 0.5
+	if track_running:
+		smooth_on = float(tracking.settings.get("smooth", 0.85)) > 0.0
+		resp = float(tracking.settings.get("responsiveness", 0.5))
+	var st: Dictionary = _vmc_interp.step(delta, smooth_on, resp)
+	if vmc_recv_apply_bones:
+		var interp_bones: Dictionary = st.get("bones", {})
+		for bname in interp_bones.keys():
+			current_vrm.vmc_bone_overrides[bname] = interp_bones[bname]
+	if vmc_recv_apply_root:
+		if bool(st.get("has_hips", false)):
+			current_vrm.vmc_hips_offset = st["hips_offset"]
+			current_vrm.has_vmc_hips_offset = true
+		else:
+			current_vrm.has_vmc_hips_offset = false
+		if bool(st.get("has_root_rot", false)):
+			current_vrm.vmc_root_rot = st["root_rot"]
+			current_vrm.has_vmc_root_rot = true
+		else:
+			current_vrm.has_vmc_root_rot = false
+	else:
+		current_vrm.has_vmc_hips_offset = false
+		current_vrm.has_vmc_root_rot = false
+
+
 func _reset_vrm_tracking_state() -> void:
 	_last_vmc_blend_apply_msec = 0
+	_vmc_interp.reset()
 	if current_vrm == null:
 		return
 	current_vrm.vmc_bone_overrides.clear()
