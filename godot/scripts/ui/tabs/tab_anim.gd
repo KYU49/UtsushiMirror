@@ -203,6 +203,16 @@ func build(win, vb: VBoxContainer) -> void:
 	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	c_list["body"].add_child(list_scroll)
 
+	_clip_menu = PopupMenu.new()
+	_clip_menu.add_item(I18n.t("削除 (ごみ箱へ移す)"), 0)
+	_clip_menu.id_pressed.connect(func(_id: int):
+		if _win.controller == null:
+			return
+		var r: Dictionary = _win.controller.delete_preset_animation(_menu_clip)
+		_win.show_snackbar(I18n.t("ごみ箱へ移しました: ") + _menu_clip if r.get("ok", false) else str(r.get("error", "")))
+	)
+	_win.add_child(_clip_menu)
+
 	_clip_list_vb = VBoxContainer.new()
 	_clip_list_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_clip_list_vb.add_theme_constant_override("separation", 10)
@@ -226,6 +236,10 @@ func build(win, vb: VBoxContainer) -> void:
 	_chk_saccade = UiWidgets.check(c_idle["body"], "視線の微動 (サッケード)", true, func(_on: bool): push_idle.call(), is_sync)
 	_chk_sway = UiWidgets.check(c_idle["body"], "体の重心揺れ", true, func(_on: bool): push_idle.call(), is_sync)
 	_sl_idle_int = UiWidgets.slider(c_idle["body"], "待機モーションの強さ", 0.0, 2.5, 0.05, 1.0, func(_v: float): push_idle.call(), is_sync)
+
+
+var _clip_menu: PopupMenu  # 追加したモーションの右クリックのメニュー
+var _menu_clip := ""
 
 
 static func _clip_variation(nm: String) -> String:
@@ -303,6 +317,13 @@ func _rebuild_clip_list(anims: Array) -> void:
 				_selected_clip = nm
 				if _win.controller != null:
 					_win.controller.play_animation_internal(nm, _chk_loop.button_pressed, _sl_speed.value, _sl_blend.value)
+			)
+			b.gui_input.connect(func(ev: InputEvent):
+				if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT \
+						and _win.controller != null and _win.controller.preset_animation_path(nm) != "":
+					_menu_clip = nm
+					_clip_menu.reset_size()
+					_clip_menu.popup(Rect2i(DisplayServer.mouse_get_position(), Vector2i.ZERO))
 			)
 			cat_grid.add_child(b)
 			_clip_btns[nm] = b

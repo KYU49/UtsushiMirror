@@ -505,6 +505,7 @@ func _preload_bundled_animations() -> void:
 		for fn in DirAccess.get_files_at(d):
 			if fn.ends_with(".vrma"):
 				var clip_name: String = fn.get_basename()
+				_bundled_clip_paths[clip_name] = d.path_join(fn)
 				vrma_player.register_lazy_clip(clip_name, _make_clip_loader(d.path_join(fn), clip_name))
 	print("Registered %d bundled animations from %s" % [vrma_player.get_clip_names().size(), anim_dir])
 
@@ -530,6 +531,40 @@ func open_presets_folder(kind: String) -> void:
 
 
 var _preset_clip_names: Array[String] = []
+var _bundled_clip_paths := {}  # 同梱のモーション {名前: パス}
+
+
+## プリセットのフォルダに入れたモーションのファイル。同梱のものや、ほかの場所から開いたものは "" (= 削除できない)
+func preset_animation_path(clip_name: String) -> String:
+	if not clip_name in _preset_clip_names:
+		return ""
+	for ext in [".vrma", ".npz"]:
+		for fn in DirAccess.get_files_at(presets_dir("animations")):
+			if str(fn).get_basename() == clip_name and str(fn).to_lower().ends_with(ext):
+				return presets_dir("animations").path_join(fn)
+	return ""
+
+
+## 追加したモーションをごみ箱へ移して、一覧から外す。同梱のものは削除しない
+func delete_preset_animation(clip_name: String) -> Dictionary:
+	var path := preset_animation_path(clip_name)
+	if path == "":
+		return {"ok": false, "error": I18n.t("このモーションは削除できません")}
+	var err := OS.move_to_trash(path)
+	if err != OK:
+		return {"ok": false, "error": I18n.t("ごみ箱へ移せません: ") + error_string(err)}
+	if vrma_player.current_name == clip_name:
+		stop_animation_internal()
+	if video_motion_path == path:
+		video_motion_path = ""
+	if motion_record_path == path:
+		motion_record_path = ""
+	vrma_player.erase_clip(clip_name)
+	reload_animation_presets()
+	if _bundled_clip_paths.has(clip_name) and not vrma_player.has_clip(clip_name):  # 同じ名前の同梱のものに戻す
+		vrma_player.register_lazy_clip(clip_name, _make_clip_loader(_bundled_clip_paths[clip_name], clip_name))
+		_emit_state_changed()
+	return {"ok": true}
 
 
 ## プリセットのフォルダのアニメーション (.vrma / .npz) を読み直す。登録した数を返す。
