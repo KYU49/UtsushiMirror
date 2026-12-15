@@ -17,10 +17,10 @@ func _run_tests() -> void:
 	var root_node := Node3D.new()
 	get_root().add_child(root_node)
 
-	var vrm_path := ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm")
+	var vrm_path := ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm")
 	var res: Dictionary = VrmLoaderScript.load_vrm(vrm_path)
 	if not res.get("ok", false):
-		push_error("Failed to load Seed-san.vrm")
+		push_error("Failed to load AsorGekki/麻生_月季.vrm")
 		quit(1)
 		return
 

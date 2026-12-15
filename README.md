@@ -94,8 +94,8 @@ OBS の仮想カメラと同じものなので、OBS を使い続けるなら登
 ## 使い方
 
 ### モデルを表示する
+- 同梱のキャラクターモデル（`assets/samples/`）は初期画面のサムネイルからすぐに選んで読み込めます。
 - `.vrm` ファイルをウィンドウにドラッグ&ドロップします。設定画面の「モデル」ページから選ぶこともできます。
-- 試しに使えるサンプルモデルが `assets/samples/Seed-san.vrm` にあります。
 - 前回のモデルと設定は、次に起動したときに自動で読み込まれます。
 
 ### 画面の操作
@@ -369,8 +369,8 @@ MCP では、モデル・表情・ポーズ・カメラ・撮影などの操作�
 ## ライセンス
 
 - うつしみらー本体: [GNU Affero General Public License v3.0](LICENSE)
-- 同梱しているライブラリ・モーション・サンプルモデルは、それぞれのライセンスに従います。一覧は設定画面の「ライセンス」ページか、[`assets/licenses/THIRD_PARTY_NOTICES.txt`](assets/licenses/THIRD_PARTY_NOTICES.txt) を見てください。
-  - サンプルモデル (`Seed-san.vrm` ほか) は VRM Public License 1.0 です。
+- 同梱している VRM モデル (`assets/samples/` 配下の美鏡エイ・美鏡ショウ・卯月ミラ・麻生 月季) には AGPL-3.0 は適用されず、[`VRM-model_license.md`](VRM-model_license.md)（各 `.vrm` ファイル内にも埋め込み済み）が優先して適用されます。
+- 同梱しているライブラリ・モーションは、それぞれのライセンスに従います。一覧は設定画面の「ライセンス」ページか、[`assets/licenses/THIRD_PARTY_NOTICES.txt`](assets/licenses/THIRD_PARTY_NOTICES.txt) を見てください。
   - 同梱モーションのうち、名前が英語の大文字で始まるものは Quaternius (CC0) のものです。`male_` / `female_` で始まるものは、このプロジェクトで NVIDIA の動き生成モデル (NVIDIA Open Model License) を使って作り、手で直したものです。
 
 ---

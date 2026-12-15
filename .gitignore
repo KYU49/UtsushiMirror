@@ -5,7 +5,10 @@ screenshots/
 recordings/
 **/*.log
 !assets/animations/*.vrma
-!assets/samples/*.vrm
+!assets/samples/**/*.vrm
+!assets/samples/**/*.umset
+!assets/samples/**/*.png
+!assets/samples/models.json
 dist/
 out/
 # FFmpeg installed by the app (settings > output)

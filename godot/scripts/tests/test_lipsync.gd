@@ -76,7 +76,7 @@ func _mouth_sum() -> float:
 func _process(_d: float) -> bool:
 	_f += 1
 	if _f == 5:
-		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
+		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 	if _f == 30:
 		_check("モデルを読み込めた", _m.current_vrm != null)
 		_wav = _tmp.path_join("tone.wav")

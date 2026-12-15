@@ -25,7 +25,7 @@ func _eye_local(vrm) -> Quaternion:
 func _process(_d: float) -> bool:
 	_f += 1
 	if _f == 10:
-		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"))
+		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 	if _f == 40:
 		var vrm = _m.current_vrm
 		_check("model loaded", vrm != null and vrm.humanoid.has_bone("leftEye"))

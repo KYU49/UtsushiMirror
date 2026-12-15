@@ -16,7 +16,7 @@ func _run_tests() -> void:
 	var root_node := Node3D.new()
 	get_root().add_child(root_node)
 
-	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
+	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
 		var path := ProjectSettings.globalize_path(rel)
 		print("=== Testing ", rel.get_file(), " ===")
 		var res: Dictionary = VrmLoaderScript.load_vrm(path)
@@ -45,16 +45,6 @@ func _run_tests() -> void:
 		if eff.get("aa", 0.0) < 0.79:
 			push_error("aa expression failed")
 			all_ok = false
-
-		if rel.contains("Seed-san"):
-			# relaxed has overrideBlink=block, isBinary=true, textureTransformBinds
-			vrm.expressions.set_weight("relaxed", 1.0, 0.0)
-			vrm.step(0.016)
-			var eff2: Dictionary = vrm.expressions.update(0.016, {}, 0.0)["effective"]
-			print("  with relaxed(overrideBlink=block): blink effective=", eff2.get("blink", 0.0))
-			if eff2.get("blink", 1.0) > 0.01:
-				push_error("overrideBlink=block did not block blink!")
-				all_ok = false
 
 		vrm.expressions.reset_all(0.0)
 

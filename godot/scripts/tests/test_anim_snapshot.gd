@@ -20,7 +20,7 @@ func _process(d: float) -> bool:
 		_started = true
 		_m.settings_window.visible = false
 		if _m.current_vrm == null:
-			_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
+			_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 		print("play ", _clip, " -> ", _m.play_animation_internal(_clip, true, 1.0, 0.0))
 	if _started and _t > 2.0 + _sec:
 		get_root().get_texture().get_image().save_png(_out)

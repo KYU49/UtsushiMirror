@@ -1,6 +1,7 @@
 extends RefCounted
 
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const BundledModelsScript := preload("res://scripts/core/bundled_models.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
@@ -14,6 +15,8 @@ var _mb_box: VBoxContainer
 var _sl_expr_block: HSlider
 var _recent_box: VBoxContainer
 var _last_recent_key: String = "__init__"
+var _bundled_box: HBoxContainer
+var _bundled_buttons: Array[Dictionary] = []
 
 var _sl_pos_x: HSlider
 var _sl_pos_y: HSlider
@@ -53,14 +56,6 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.open_vrm_file_dialog()
 	)
 	row_act.add_child(b_open)
-
-	var b_sample := Button.new()
-	b_sample.text = I18n.t("サンプル読込 (Seed-san)")
-	b_sample.pressed.connect(func():
-		if _win.controller != null:
-			_win.controller.load_vrm(ConfigManagerScript.get_app_root_dir().path_join("assets/samples/Seed-san.vrm"))
-	)
-	row_act.add_child(b_sample)
 
 	var b_unload := Button.new()
 	b_unload.text = I18n.t("モデルを外す")
@@ -107,6 +102,13 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.set_expr_block_strength(v),
 		is_sync
 	)
+
+	# ---- 同梱モデル
+	var c_bnd: Dictionary = UiWidgets.card(vb, "同梱モデル")
+	_bundled_box = HBoxContainer.new()
+	_bundled_box.add_theme_constant_override("separation", 8)
+	c_bnd["body"].add_child(_bundled_box)
+	_build_bundled_buttons()
 
 	# ---- 最近使った VRM
 	var c_rec: Dictionary = UiWidgets.card(vb, "最近使った VRM")
@@ -190,6 +192,64 @@ func build(win, vb: VBoxContainer) -> void:
 	c_sb["body"].add_child(b_calm)
 
 
+func _build_bundled_buttons() -> void:
+	if _bundled_box == null:
+		return
+	for ch in _bundled_box.get_children():
+		ch.queue_free()
+	_bundled_buttons.clear()
+	for entry in BundledModelsScript.list_bundled_models():
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(92, 140)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.08, 0.095, 0.13, 1.0)
+		sb.border_color = Color(0.24, 0.28, 0.36, 1.0)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(8)
+		sb.set_content_margin_all(5)
+		btn.add_theme_stylebox_override("normal", sb)
+		var sb_hov := sb.duplicate() as StyleBoxFlat
+		sb_hov.border_color = Color("#c8252e")
+		sb_hov.set_border_width_all(2)
+		btn.add_theme_stylebox_override("hover", sb_hov)
+		btn.add_theme_stylebox_override("pressed", sb_hov)
+		btn.add_theme_stylebox_override("focus", sb_hov)
+
+		var vb := VBoxContainer.new()
+		vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_theme_constant_override("separation", 4)
+		btn.add_child(vb)
+
+		var tr := TextureRect.new()
+		tr.custom_minimum_size = Vector2(78, 106)
+		tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.texture = BundledModelsScript.load_thumbnail_texture(entry)
+		vb.add_child(tr)
+
+		var lbl := Label.new()
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dname: String = BundledModelsScript.display_name(entry)
+		lbl.text = dname
+		vb.add_child(lbl)
+
+		btn.tooltip_text = I18n.t("同梱モデルを読み込む: %s") % dname
+		var vp := str(entry.get("vrm_path", ""))
+		btn.pressed.connect(func():
+			if _win.controller != null:
+				_win.controller.load_bundled_vrm(vp)
+		)
+		_bundled_box.add_child(btn)
+		_bundled_buttons.append({"button": btn, "label": lbl, "entry": entry})
+
+
 func sync(st: Dictionary) -> void:
 	var loaded := bool(st.get("model_loaded", false))
 	var mpath := str(st.get("model_path", ""))
@@ -214,7 +274,15 @@ func sync(st: Dictionary) -> void:
 		_lbl_meta.text = " / ".join(meta_parts)
 	else:
 		_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
-		_lbl_meta.text = I18n.t("サンプル読込や「VRM を開く...」からも読み込めます。")
+		_lbl_meta.text = I18n.t("同梱モデルのサムネイルや「VRM を開く...」からも読み込めます。")
+
+	for item in _bundled_buttons:
+		var lbl: Label = item["label"]
+		var btn: Button = item["button"]
+		var entry: Dictionary = item["entry"]
+		var dname: String = BundledModelsScript.display_name(entry)
+		lbl.text = dname
+		btn.tooltip_text = I18n.t("同梱モデルを読み込む: %s") % dname
 
 	_chk_first_person.button_pressed = bool(st.get("first_person", false))
 

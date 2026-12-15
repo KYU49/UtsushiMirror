@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var f := FileAccess.open(cfg_path, FileAccess.WRITE)
 	f.store_string(JSON.stringify({
 		"version": 1,
-		"last_vrm_path": ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"),
+		"last_vrm_path": ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"),
 		"window": {"transparent": true, "borderless": true, "click_through": true, "always_on_top": true},
 	}))
 	f.close()
@@ -29,7 +29,7 @@ func _process(_d: float) -> bool:
 		_check("model loaded", _m.current_vrm != null)
 		_check("model shown keeps transparent", _m.bg_manager.win_transparent and _m.bg_manager.win_click_through)
 		_check("tray icon exists", _m._tray != null or not DisplayServer.has_feature(DisplayServer.FEATURE_STATUS_INDICATOR))
-		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
+		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 		_check("model switch keeps transparent", _m.bg_manager.win_transparent)
 		_m.unload_vrm()
 	if _f == 50:

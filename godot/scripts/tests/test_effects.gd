@@ -49,7 +49,7 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	_f += 1
 	if _f == 5:
-		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
+		_m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 		_m.bg_manager.apply_background({"mode": "solid", "color": "#3a4150"})
 		_m.camera_rig.apply_preset("upper_body", 1.6)
 	if _f < 40:

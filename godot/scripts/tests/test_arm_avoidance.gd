@@ -31,7 +31,7 @@ func _run_tests() -> bool:
 	var root_node := Node3D.new()
 	get_root().add_child(root_node)
 
-	var path := ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm")
+	var path := ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm")
 	var res: Dictionary = VrmLoaderScript.load_vrm(path)
 	if not _check("Sample VRM loaded", bool(res.get("ok", false))):
 		return false

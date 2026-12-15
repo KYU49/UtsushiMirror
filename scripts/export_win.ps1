@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$SkipRustBuild,
     [switch]$Offline,
     [switch]$NoTrackerVenv,
@@ -34,6 +34,18 @@ try {
     } else {
         Write-Host "[1/6] Skipping Rust build (-SkipRustBuild)." -ForegroundColor Yellow
     }
+
+    $pyCandidates = @(
+        (Join-Path $RepoRoot "tracker\.venv\Scripts\python.exe"),
+        (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+    )
+    $pyExe = $pyCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $pyExe) {
+        throw "Python executable not found to run scripts/prepare_bundled_models.py"
+    }
+    Write-Host "      Syncing bundled VRM models & embedding VRM-model_license.md..." -ForegroundColor Cyan
+    & $pyExe (Join-Path $RepoRoot "scripts\prepare_bundled_models.py")
+    if ($LASTEXITCODE -ne 0) { throw "prepare_bundled_models.py failed" }
 
     Write-Host "[2/6] Staging release GDExtension DLL into godot/bin/..." -ForegroundColor Cyan
     $gdBinDir = Join-Path $RepoRoot "godot\bin"
@@ -90,9 +102,15 @@ try {
 
     $dstSampleDir = Join-Path $absOutDir "assets\samples"
     New-Item -ItemType Directory -Force -Path $dstSampleDir | Out-Null
-    $seedSample = Join-Path $RepoRoot "assets\samples\Seed-san.vrm"
-    if (Test-Path $seedSample) {
-        Copy-Item $seedSample (Join-Path $dstSampleDir "Seed-san.vrm") -Force
+    $manifestFile = Join-Path $RepoRoot "assets\samples\models.json"
+    if (Test-Path $manifestFile) {
+        Copy-Item $manifestFile (Join-Path $dstSampleDir "models.json") -Force
+    }
+    foreach ($sampleSub in @("MikagamiEi", "MikagamiSho", "卯月ミラ", "AsorGekki")) {
+        $srcSampleSub = Join-Path $RepoRoot ("assets\samples\" + $sampleSub)
+        if (Test-Path $srcSampleSub) {
+            Copy-Item $srcSampleSub $dstSampleDir -Recurse -Force
+        }
     }
 
     $dstScriptsDir = Join-Path $absOutDir "scripts"
@@ -120,6 +138,8 @@ try {
         Copy-Item (Join-Path $srcTracker ".venv") $dstTracker -Recurse -Force
     }
 
+    Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $absOutDir "LICENSE") -Force
+    Copy-Item (Join-Path $RepoRoot "VRM-model_license.md") (Join-Path $absOutDir "VRM-model_license.md") -Force
     Copy-Item (Join-Path $RepoRoot "README.md") (Join-Path $absOutDir "README.md") -Force
     Copy-Item (Join-Path $RepoRoot "README.en.md") (Join-Path $absOutDir "README.en.md") -Force
 

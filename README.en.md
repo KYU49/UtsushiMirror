@@ -85,8 +85,8 @@ Remove `%USERPROFILE%\.local\bin` from your user `Path` environment variable if 
 ## Usage
 
 ### Loading a Model
+- Bundled VRM models (`assets/samples/`) can be loaded directly from the thumbnails on the initial screen.
 - Drag and drop any `.vrm` file onto the main window, or choose **Open VRM...** in the **Model** tab.
-- A sample model is bundled at `assets/samples/Seed-san.vrm` (**Load Sample (Seed-san)**).
 - Your last loaded model and settings are automatically restored on next launch.
 
 ### Viewport Controls
@@ -274,8 +274,8 @@ Example MCP client config:
 ## License
 
 - UtsushiMirror application: [GNU Affero General Public License v3.0](LICENSE)
-- Third-party libraries, bundled animations, and sample models are governed by their respective licenses. See **System & Integrations** -> **Licenses & Open-Source Credits** or [`assets/licenses/THIRD_PARTY_NOTICES.txt`](assets/licenses/THIRD_PARTY_NOTICES.txt).
-  - Sample model (`Seed-san.vrm`): VRM Public License 1.0.
+- Bundled VRM models (`assets/samples/`: Mikagami Ei, Mikagami Sho, Uzuki Mira, Asor Gekki) are **NOT** licensed under AGPL-3.0; they are governed exclusively by [`VRM-model_license.md`](VRM-model_license.md) (also embedded inside each `.vrm` file).
+- Third-party libraries and bundled animations are governed by their respective licenses. See **System & Integrations** -> **Licenses & Open-Source Credits** or [`assets/licenses/THIRD_PARTY_NOTICES.txt`](assets/licenses/THIRD_PARTY_NOTICES.txt).
   - Capitalized bundled animation clips are by Quaternius (CC0). `male_*` / `female_*` clips were generated and refined for this project using NVIDIA motion models (NVIDIA Open Model License).
 
 ---

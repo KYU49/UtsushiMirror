@@ -25,9 +25,13 @@ Godot Engine 本体とその内蔵ライブラリのライセンス全文は、�
     VRMA conversion: open-vrma (CC0 1.0) https://huggingface.co/datasets/Sanami/open-vrma
     Files: Crouch_Idle_Loop, Dance_Loop, Hit_Chest, Idle_Loop, Idle_Talking_Loop, Interact, Jog_Fwd_Loop, Jump_Loop, PickUp_Table, Punch_Jab, Roll, Sitting_Enter, Sitting_Exit, Sitting_Idle_Loop, Sitting_Talking_Loop, Spell_Simple_Idle_Loop, Spell_Simple_Shoot, Sprint_Loop, Sword_Idle, Walk_Formal_Loop, Walk_Loop
 
-[同梱サンプルモデル / Bundled sample models]
-- Seed-san.vrm — (c) VirtualCast, Inc. — VRM Public License 1.0 https://vrm.dev/licenses/1.0/
-- VRM1_Constraint_Twist_Sample.vrm — (c) 2022 pixiv Inc. — VRM Public License 1.0 https://vrm.dev/licenses/1.0/
+[同梱VRMモデル / Bundled VRM models]
+以下の同梱 VRM モデルには AGPL-3.0 は適用されず、VRM-model_license.md が適用されます。
+(AGPL-3.0 does not apply to the bundled VRM models below; they are governed by VRM-model_license.md.)
+- MikagamiEi/美鏡エイ.vrm — © KYU — VRM-model_license.md
+- MikagamiSho/美鏡ショウ.vrm — © KYU — VRM-model_license.md
+- 卯月ミラ/卯月ミラ.vrm — © KYU — VRM-model_license.md
+- AsorGekki/麻生_月季.vrm — © KYU — VRM-model_license.md
 
 [Webカメラトラッカー (tracker/, 別プロセス) / Webcam tracker]
 - MediaPipe (ライブラリとモデル) — Apache License 2.0 — Copyright Google LLC https://github.com/google-ai-edge/mediapipe

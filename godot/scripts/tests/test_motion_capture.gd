@@ -76,7 +76,7 @@ func _record(rt, delay: float, length: float, sec: float, stop_at_end: bool):
 
 
 func _test_record() -> void:
-	for model in ["Seed-san", "VRM1_Constraint_Twist_Sample"]:
+	for model in ["AsorGekki/麻生_月季", "MikagamiEi/美鏡エイ"]:
 		var rt = _load(model)
 		_record(rt, 0.0, 0.0, 2.0, true)
 		_check(model + ": 止めたら保存される", _saved != "" and FileAccess.file_exists(_saved))

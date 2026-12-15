@@ -26,6 +26,7 @@ const MotionRecorderScript := preload("res://scripts/core/motion_recorder.gd")
 const VideoMotionManagerScript := preload("res://scripts/core/video_motion_manager.gd")
 const VrmaWriterScript := preload("res://scripts/vrm/vrma_writer.gd")
 const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
+const BundledModelsScript := preload("res://scripts/core/bundled_models.gd")
 const VmcInterpolatorScript := preload("res://scripts/core/vmc_interpolator.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
@@ -136,12 +137,16 @@ var _overlay_title_lbl: Label = null
 var _overlay_sub_lbl: Label = null
 var _overlay_guide_lbl: Label = null
 var _overlay_btn_open: Button = null
-var _overlay_btn_sample: Button = null
+var _overlay_bundled_lbl: Label = null
+var _overlay_bundled_row: HBoxContainer = null
+var _overlay_bundled_cards: Array[Dictionary] = []
 var _overlay_btn_settings: Button = null
 var _toast_layer: CanvasLayer = null
 var _overlay_error_lbl: Label = null
 var _context_menu: PopupMenu = null
 var _ctx_file_menu: PopupMenu = null
+var _ctx_bundled_menu: PopupMenu = null
+var _ctx_bundled_paths: Array[String] = []
 var _ctx_cam_menu: PopupMenu = null
 var _ctx_expr_menu: PopupMenu = null
 var _ctx_prop_menu: PopupMenu = null
@@ -1318,7 +1323,8 @@ static func _resolve_input_path(path: String) -> String:
 
 
 ## keep_camera: 保存した設定からの読み込みでは、カメラを自動で合わせ直さない (保存したカメラ位置を使う)
-func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
+## apply_folder_umset: 同梱モデルなど、同じフォルダの .umset から見た目・表現設定と口の拘束設定だけを読み込む
+func load_vrm(path: String, keep_camera: bool = false, apply_folder_umset: bool = false) -> Dictionary:
 	path = _resolve_input_path(path)
 	var res: Dictionary = VrmLoaderScript.load_vrm(path, bridge)
 	if not res.get("ok", false):
@@ -1355,6 +1361,9 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	if not keep_camera:
 		camera_rig.auto_frame(current_vrm.get_approx_bounds())
 
+	if apply_folder_umset:
+		_apply_folder_umset_appearance(abs_path)
+
 	_apply_expr_block_strength()
 	_notify_expr_block_if_needed()
 
@@ -1363,6 +1372,65 @@ func load_vrm(path: String, keep_camera: bool = false) -> Dictionary:
 	model_loaded.emit(info)
 	_emit_state_changed()
 	return {"ok": true, "model_info": info}
+
+
+func load_bundled_vrm(path: String) -> Dictionary:
+	return load_vrm(path, false, true)
+
+
+## 同梱 VRM と同じフォルダにある .umset から、見た目・ライト・揺れもの・口の拘束設定だけを反映する (ウィンドウ・背景・カメラ等は変えない)。
+func _apply_folder_umset_appearance(vrm_path: String) -> bool:
+	var umset_path: String = BundledModelsScript.find_folder_umset(vrm_path)
+	if umset_path == "" or not FileAccess.file_exists(umset_path):
+		return false
+	var cfg = JSON.parse_string(FileAccess.get_file_as_string(umset_path))
+	if typeof(cfg) != TYPE_DICTIONARY:
+		return false
+	var d: Dictionary = cfg
+	if d.has("first_person") and current_vrm != null and current_vrm.first_person != null:
+		set_first_person_mode(bool(d["first_person"]))
+	if d.has("model_transform") and typeof(d["model_transform"]) == TYPE_DICTIONARY:
+		set_model_transform(d["model_transform"])
+	if d.has("lighting") and typeof(d["lighting"]) == TYPE_DICTIONARY:
+		lighting_rig.apply_params(d["lighting"])
+	if d.has("spring_bone") and typeof(d["spring_bone"]) == TYPE_DICTIONARY:
+		set_spring_bone_params(d["spring_bone"])
+	if typeof(d.get("dynamic_lighting", null)) == TYPE_DICTIONARY:
+		var dl: Dictionary = d["dynamic_lighting"]
+		if str(dl.get("preset", "")) != "":
+			dynamic_lighting.apply_config(dl)
+		elif dynamic_lighting.is_active():
+			dynamic_lighting.forget()
+	if d.has("effects") and typeof(d["effects"]) == TYPE_DICTIONARY:
+		post_effects.load_dict(d["effects"])
+
+	var vrm_file: String = vrm_path.replace("\\", "/").get_file()
+	var last_vrm_file: String = str(d.get("last_vrm_path", "")).replace("\\", "/").get_file()
+	for key in ["expr_block_by_model", "mouth_block_by_model"]:
+		if d.has(key) and typeof(d[key]) == TYPE_DICTIONARY:
+			var bm: Dictionary = d[key]
+			var found_val: Variant = null
+			if bm.has(vrm_path):
+				found_val = bm[vrm_path]
+			else:
+				for k in bm.keys():
+					var kf := str(k).replace("\\", "/").get_file()
+					if kf == vrm_file:
+						found_val = bm[k]
+						break
+				if found_val == null and last_vrm_file != "":
+					for k in bm.keys():
+						var kf := str(k).replace("\\", "/").get_file()
+						if kf == last_vrm_file:
+							found_val = bm[k]
+							break
+				if found_val == null and bm.size() == 1:
+					var only_key = bm.keys()[0]
+					found_val = bm[only_key]
+			if found_val != null and current_vrm != null:
+				expr_block_by_model[current_vrm.model_path] = clampf(float(found_val), 0.0, 1.0)
+				break
+	return true
 
 
 ## 今のモデルの、表情のブロック (override の block) の強度 (決めていなければ 1)
@@ -2148,6 +2216,18 @@ func _build_main_overlay() -> void:
 	_overlay_guide_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, 1.0))
 	vb.add_child(_overlay_guide_lbl)
 
+	_overlay_bundled_lbl = Label.new()
+	_overlay_bundled_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_overlay_bundled_lbl.add_theme_font_size_override("font_size", 14)
+	_overlay_bundled_lbl.add_theme_color_override("font_color", Color(0.86, 0.90, 0.96, 1.0))
+	vb.add_child(_overlay_bundled_lbl)
+
+	_overlay_bundled_row = HBoxContainer.new()
+	_overlay_bundled_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_overlay_bundled_row.add_theme_constant_override("separation", 12)
+	vb.add_child(_overlay_bundled_row)
+	_rebuild_overlay_bundled_cards()
+
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_row.add_theme_constant_override("separation", 10)
@@ -2156,12 +2236,6 @@ func _build_main_overlay() -> void:
 	_overlay_btn_open = Button.new()
 	_overlay_btn_open.pressed.connect(open_vrm_file_dialog)
 	btn_row.add_child(_overlay_btn_open)
-
-	_overlay_btn_sample = Button.new()
-	_overlay_btn_sample.pressed.connect(func():
-		load_vrm(ConfigManagerScript.get_app_root_dir().path_join("assets/samples/Seed-san.vrm"))
-	)
-	btn_row.add_child(_overlay_btn_sample)
 
 	_overlay_btn_settings = Button.new()
 	_overlay_btn_settings.pressed.connect(open_settings_window)
@@ -2176,6 +2250,74 @@ func _build_main_overlay() -> void:
 	_refresh_overlay_texts()
 
 
+func _rebuild_overlay_bundled_cards() -> void:
+	if _overlay_bundled_row == null:
+		return
+	for ch in _overlay_bundled_row.get_children():
+		ch.queue_free()
+	_overlay_bundled_cards.clear()
+	var entries: Array[Dictionary] = BundledModelsScript.list_bundled_models()
+	if _overlay_bundled_lbl != null:
+		_overlay_bundled_lbl.visible = not entries.is_empty()
+	_overlay_bundled_row.visible = not entries.is_empty()
+	for entry in entries:
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(124, 212)
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var sb_n := StyleBoxFlat.new()
+		sb_n.bg_color = Color(0.07, 0.082, 0.118, 0.95)
+		sb_n.border_color = Color(0.22, 0.25, 0.34, 1.0)
+		sb_n.set_border_width_all(1)
+		sb_n.set_corner_radius_all(10)
+		sb_n.set_content_margin_all(7)
+		btn.add_theme_stylebox_override("normal", sb_n)
+		var sb_h := sb_n.duplicate() as StyleBoxFlat
+		sb_h.bg_color = Color(0.11, 0.125, 0.18, 1.0)
+		sb_h.border_color = Color("#c8252e")
+		sb_h.set_border_width_all(2)
+		btn.add_theme_stylebox_override("hover", sb_h)
+		btn.add_theme_stylebox_override("pressed", sb_h)
+		btn.add_theme_stylebox_override("focus", sb_h)
+
+		var cvb := VBoxContainer.new()
+		cvb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_theme_constant_override("separation", 6)
+		btn.add_child(cvb)
+
+		var frame_p := PanelContainer.new()
+		frame_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame_p.custom_minimum_size = Vector2(110, 174)
+		frame_p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var frame_sb := StyleBoxFlat.new()
+		frame_sb.bg_color = Color(0.094, 0.11, 0.157, 1.0)
+		frame_sb.set_corner_radius_all(6)
+		frame_sb.set_content_margin_all(2)
+		frame_p.add_theme_stylebox_override("panel", frame_sb)
+		cvb.add_child(frame_p)
+
+		var tr := TextureRect.new()
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tr.texture = BundledModelsScript.load_thumbnail_texture(entry, bridge)
+		frame_p.add_child(tr)
+
+		var lbl := Label.new()
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.add_theme_font_size_override("font_size", 13)
+		lbl.add_theme_color_override("font_color", Color(0.92, 0.94, 0.98, 1.0))
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_child(lbl)
+
+		var vp := str(entry.get("vrm_path", ""))
+		btn.pressed.connect(func():
+			load_bundled_vrm(vp)
+		)
+		_overlay_bundled_row.add_child(btn)
+		_overlay_bundled_cards.append({"button": btn, "label": lbl, "entry": entry})
+
+
 func _refresh_overlay_texts() -> void:
 	if _overlay_title_lbl != null:
 		_overlay_title_lbl.text = I18n.t("うつしみらー")
@@ -2188,10 +2330,17 @@ func _refresh_overlay_texts() -> void:
 			+ "• 右クリック: メニューを開く（設定ウィンドウの再表示・ポーズ・背景切替など）\n"
 			+ "• F1〜F10: 表情切替 / F11: スクショ / F12: 録画 / Ctrl+Shift+S: 設定表示切替"
 		)
+	if _overlay_bundled_lbl != null:
+		_overlay_bundled_lbl.text = I18n.t("同梱モデル（クリックで読み込み）")
+	for card in _overlay_bundled_cards:
+		var lbl: Label = card["label"]
+		var btn: Button = card["button"]
+		var entry: Dictionary = card["entry"]
+		var dname: String = BundledModelsScript.display_name(entry)
+		lbl.text = dname
+		btn.tooltip_text = I18n.t("同梱モデルを読み込む: %s") % dname
 	if _overlay_btn_open != null:
 		_overlay_btn_open.text = I18n.t("VRM を開く...")
-	if _overlay_btn_sample != null:
-		_overlay_btn_sample.text = I18n.t("サンプル読込 (Seed-san)")
 	if _overlay_btn_settings != null:
 		_overlay_btn_settings.text = I18n.t("設定ウィンドウを開く")
 
@@ -2213,6 +2362,11 @@ func _build_context_menu() -> void:
 	_ctx_file_menu.theme = th
 	_ctx_file_menu.id_pressed.connect(_on_context_menu_id)
 	_context_menu.add_child(_ctx_file_menu)
+
+	_ctx_bundled_menu = PopupMenu.new()
+	_ctx_bundled_menu.theme = th
+	_ctx_bundled_menu.id_pressed.connect(_on_ctx_bundled_id)
+	_ctx_file_menu.add_child(_ctx_bundled_menu)
 
 	_ctx_cam_menu = PopupMenu.new()
 	_ctx_cam_menu.theme = th
@@ -2291,7 +2445,13 @@ func _refresh_context_menu() -> void:
 	_ctx_file_menu.add_item(I18n.t("VRM を開く..."), 2)
 	_ctx_file_menu.add_item(I18n.t("VRMA モーションを開く..."), 3)
 	_ctx_file_menu.add_separator()
-	_ctx_file_menu.add_item(I18n.t("サンプル読込 (Seed-san)"), 4)
+	_ctx_bundled_menu.clear()
+	_ctx_bundled_paths.clear()
+	for entry in BundledModelsScript.list_bundled_models():
+		var bid := _ctx_bundled_paths.size()
+		_ctx_bundled_paths.append(str(entry.get("vrm_path", "")))
+		_ctx_bundled_menu.add_item(BundledModelsScript.display_name(entry), bid)
+	_ctx_file_menu.add_submenu_node_item(I18n.t("同梱モデル"), _ctx_bundled_menu, 4)
 	_ctx_file_menu.add_item(I18n.t("モデルをアンロード"), 5)
 	_ctx_file_menu.set_item_disabled(_ctx_file_menu.get_item_index(5), current_vrm == null)
 	_context_menu.add_submenu_node_item(I18n.t("モデル・ファイル"), _ctx_file_menu, 13)
@@ -2374,7 +2534,9 @@ func _on_context_menu_id(id: int) -> void:
 		3:
 			open_vrma_file_dialog()
 		4:
-			load_vrm(ConfigManagerScript.get_app_root_dir().path_join("assets/samples/Seed-san.vrm"))
+			var entries := BundledModelsScript.list_bundled_models()
+			if not entries.is_empty():
+				load_bundled_vrm(str(entries[0].get("vrm_path", "")))
 		5:
 			unload_vrm()
 		6:
@@ -2400,6 +2562,11 @@ func _on_context_menu_id(id: int) -> void:
 					var r: Dictionary = start_tracking()
 					if not r.get("ok", false) and settings_window != null:
 						settings_window.show_snackbar(I18n.t("トラッキング開始エラー: ") + str(r.get("error", "")))
+
+
+func _on_ctx_bundled_id(id: int) -> void:
+	if id >= 0 and id < _ctx_bundled_paths.size():
+		load_bundled_vrm(_ctx_bundled_paths[id])
 
 
 func _on_ctx_cam_id(id: int) -> void:

@@ -314,7 +314,7 @@ func _run_tests() -> bool:
 	skel_dt0.free()
 
 	# 10) Real sample models stability (60 frames with motion + wind)
-	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
+	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
 		var path := ProjectSettings.globalize_path(rel)
 		var res: Dictionary = VrmLoaderScript.load_vrm(path)
 		if not _check("実モデル読込: " + rel.get_file(), bool(res.get("ok", false))):
@@ -387,14 +387,14 @@ func _run_tests() -> bool:
 	sk_in0.free()
 	sk_in1.free()
 
-	# 12) Real model preset differentiation & anti-oscillation check on Seed-san and Twist Sample
+	# 12) Real model preset differentiation & anti-oscillation check
 	var presets_cfg := {
 		"default": {"gravity_scale": 1.0, "stiffness_scale": 1.0, "drag_scale": 1.0, "inertia_scale": 1.0, "tip_flexibility": 0.0},
 		"silky": {"gravity_scale": 1.10, "stiffness_scale": 0.55, "drag_scale": 0.45, "inertia_scale": 1.35, "tip_flexibility": 0.65},
 		"fluffy": {"gravity_scale": 0.45, "stiffness_scale": 0.35, "drag_scale": 0.38, "inertia_scale": 1.50, "tip_flexibility": 0.80},
 		"heavy": {"gravity_scale": 1.90, "stiffness_scale": 0.70, "drag_scale": 1.35, "inertia_scale": 1.25, "tip_flexibility": 0.30},
 	}
-	for rel in ["res://../assets/samples/Seed-san.vrm", "res://../assets/samples/VRM1_Constraint_Twist_Sample.vrm"]:
+	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
 		var path := ProjectSettings.globalize_path(rel)
 		var metrics := {}
 		for pname in presets_cfg.keys():

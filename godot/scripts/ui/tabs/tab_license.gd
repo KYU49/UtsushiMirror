@@ -50,6 +50,18 @@ func sync(_st: Dictionary) -> void:
 
 static func _build_license_text() -> String:
 	var parts := PackedStringArray()
+	var vrm_lic_candidates := [
+		ConfigManagerScript.get_app_root_dir().path_join("VRM-model_license.md"),
+		ProjectSettings.globalize_path("res://../VRM-model_license.md"),
+	]
+	for p in vrm_lic_candidates:
+		if FileAccess.file_exists(p):
+			parts.append(
+				"[同梱VRMモデル 利用規約 / Bundled VRM Model Terms of Use (VRM-model_license.md)]\n"
+				+ FileAccess.get_file_as_string(p).strip_edges()
+			)
+			break
+
 	var candidates := [
 		ConfigManagerScript.get_app_root_dir().path_join("assets/licenses/THIRD_PARTY_NOTICES.txt"),
 		ProjectSettings.globalize_path("res://../assets/licenses/THIRD_PARTY_NOTICES.txt"),

@@ -77,7 +77,7 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	_f += 1
 	if _f == 5:
-		var r: Dictionary = _m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
+		var r: Dictionary = _m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
 		_check("モデルを読み込める", r.get("ok", false))
 		_m.camera_rig.apply_params({"distance": 1.25, "target": [0.0, 1.15, 0.0], "yaw_deg": 22.0, "pitch_deg": 4.0})
 		return false

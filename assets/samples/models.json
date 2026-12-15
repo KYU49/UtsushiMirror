@@ -1,0 +1,38 @@
+[
+  {
+    "id": "MikagamiEi",
+    "folder": "MikagamiEi",
+    "name": "美鏡エイ",
+    "name_en": "Mikagami Ei",
+    "vrm": "MikagamiEi/美鏡エイ.vrm",
+    "umset": "MikagamiEi/MikagamiEi.umset",
+    "thumbnail": "MikagamiEi/thumbnail.png"
+  },
+  {
+    "id": "MikagamiSho",
+    "folder": "MikagamiSho",
+    "name": "美鏡ショウ",
+    "name_en": "Mikagami Sho",
+    "vrm": "MikagamiSho/美鏡ショウ.vrm",
+    "umset": "MikagamiSho/sho_settings.umset",
+    "thumbnail": "MikagamiSho/thumbnail.png"
+  },
+  {
+    "id": "UzukiMira",
+    "folder": "卯月ミラ",
+    "name": "卯月ミラ",
+    "name_en": "Uzuki Mira",
+    "vrm": "卯月ミラ/卯月ミラ.vrm",
+    "umset": "卯月ミラ/utuki-mira__settings.umset",
+    "thumbnail": "卯月ミラ/thumbnail.png"
+  },
+  {
+    "id": "AsorGekki",
+    "folder": "AsorGekki",
+    "name": "麻生 月季",
+    "name_en": "Asor Gekki",
+    "vrm": "AsorGekki/麻生_月季.vrm",
+    "umset": "AsorGekki/gekki_settings.umset",
+    "thumbnail": "AsorGekki/thumbnail.png"
+  }
+]

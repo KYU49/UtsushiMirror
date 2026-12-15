@@ -53,7 +53,7 @@ func _hold(rt, bones: Dictionary) -> void:
 
 
 func _run() -> void:
-	for model in ["Seed-san", "VRM1_Constraint_Twist_Sample"]:
+	for model in ["AsorGekki/麻生_月季", "MikagamiEi/美鏡エイ"]:
 		var rt = L.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/" + model + ".vrm"), null).runtime
 		rt.manual_step_only = true
 		get_root().add_child(rt)

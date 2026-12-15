@@ -65,8 +65,8 @@ func _step0_config_and_reconfig() -> void:
 	_check("書出ダイアログのフィルタに *.umset が含まれる", "*.umset" in exp_joined)
 
 	# 2) サンプル VRM 読み込み
-	var lres: Dictionary = _m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/Seed-san.vrm"))
-	_check("Seed-san.vrm を読み込める", bool(lres.get("ok", false)))
+	var lres: Dictionary = _m.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/AsorGekki/麻生_月季.vrm"))
+	_check("同梱 VRM を読み込める", bool(lres.get("ok", false)))
 
 	# 3) LAN 切替と再バインド (再起動不要)
 	var r_lan: Dictionary = _m.apply_vmc_settings({

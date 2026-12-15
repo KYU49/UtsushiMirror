@@ -1,3 +1,34 @@
+========================================================================
+LICENSE NOTICE / ライセンスに関する注意
+========================================================================
+
+1. UtsushiMirror Software (Code & Binaries):
+   The source code and executable binaries of UtsushiMirror (except the
+   assets noted below) are licensed under the GNU Affero General Public
+   License version 3 (AGPL-3.0), whose full verbatim text follows below.
+
+   「うつしみらー（UtsushiMirror）」のソフトウェア本体（ソースコードおよび
+   実行バイナリ）には、末尾に記載する GNU Affero General Public License
+   version 3（AGPL-3.0）が適用されます（下記アセットを除く）。
+
+2. Bundled VRM Models (`assets/samples/`):
+   GNU AGPL-3.0 DOES NOT APPLY to the VRM 3D models bundled under
+   `assets/samples/` (美鏡エイ, 美鏡ショウ, 卯月ミラ, 麻生 月季) or the
+   characters they represent. Those VRM models are governed exclusively
+   by `VRM-model_license.md` (located next to this file and embedded
+   inside each bundled `.vrm` file).
+
+   同梱されている VRM 3D モデルデータ（`assets/samples/` 配下の美鏡エイ・
+   美鏡ショウ・卯月ミラ・麻生 月季）および当該キャラクターには AGPL-3.0 は
+   適用されません。同梱 VRM モデルの利用条件については、別紙の
+   `VRM-model_license.md`（本ファイルの隣、および各 `.vrm` ファイル内にも
+   埋め込み済み）が優先して適用されます。
+
+3. Third-Party Libraries & Bundled Animations:
+   See `assets/licenses/THIRD_PARTY_NOTICES.txt`.
+
+========================================================================
+
                     GNU AFFERO GENERAL PUBLIC LICENSE
                        Version 3, 19 November 2007
 

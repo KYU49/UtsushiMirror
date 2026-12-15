@@ -21,7 +21,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	for body in [["そのまま", 1.0, 1.0], ["肩幅1.5倍", 1.5, 1.0], ["肩幅0.6倍", 0.6, 1.0], ["腕1.4倍", 1.0, 1.4], ["腕0.65倍", 1.0, 0.65]]:
-		for model in ["Seed-san", "VRM1_Constraint_Twist_Sample"]:
+		for model in ["AsorGekki/麻生_月季", "MikagamiEi/美鏡エイ"]:
 			var rt = _load(model, body[1], body[2])
 			for c in CLIPS:
 				_test_contact("%s %s %s" % [model, body[0], c], rt, c)
@@ -97,7 +97,7 @@ func _test_contact(label: String, rt, c: String) -> void:
 
 ## 立ち姿からの切り替わり・動きの途中で、手が飛ばない
 func _test_smooth() -> void:
-	for model in ["Seed-san", "VRM1_Constraint_Twist_Sample"]:
+	for model in ["AsorGekki/麻生_月季", "MikagamiEi/美鏡エイ"]:
 		var rt = _load(model, 1.0, 1.0)
 		var worst := 0.0
 		var where := ""
@@ -121,7 +121,7 @@ func _test_smooth() -> void:
 
 ## 腕を下ろした姿勢・ほかの動き・トラッキング中の腕は変えない
 func _test_off() -> void:
-	var rt = _load("Seed-san", 1.0, 1.0)
+	var rt = _load("AsorGekki/麻生_月季", 1.0, 1.0)
 	var pl = rt.animation_player
 	pl.play("female_pose_pray_01", true, 1.0, 0.0)
 	var raw: Dictionary = pl.current_clip.evaluate(0.8, rt.humanoid.hips_rest_height)["bones"]

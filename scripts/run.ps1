@@ -34,6 +34,18 @@ try {
         throw "Godot 4.7 executable not found. Pass -GodotPath <path>."
     }
 
+    $pyCandidates = @(
+        (Join-Path $RepoRoot "tracker\.venv\Scripts\python.exe"),
+        (Get-Command python -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1)
+    )
+    $pyExe = $pyCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $pyExe) {
+        throw "Python executable not found to run scripts/prepare_bundled_models.py"
+    }
+    Write-Host "[2/3] Syncing bundled VRM models & embedding VRM-model_license.md..." -ForegroundColor Cyan
+    & $pyExe (Join-Path $RepoRoot "scripts\prepare_bundled_models.py")
+    if ($LASTEXITCODE -ne 0) { throw "prepare_bundled_models.py failed" }
+
     $extCfg = Join-Path $RepoRoot "godot\.godot\extension_list.cfg"
     if (-not (Test-Path $extCfg)) {
         Write-Host "[2/3] Initializing Godot GDExtension registry (--import)..." -ForegroundColor Cyan

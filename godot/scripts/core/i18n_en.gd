@@ -104,6 +104,9 @@ const STRINGS := {
 	"VRM を開く...": "Open VRM...",
 	"VRMA モーションを開く...": "Open VRMA Motion...",
 	"サンプル読込 (Seed-san)": "Load Sample (Seed-san)",
+	"同梱モデル": "Bundled Models",
+	"同梱モデル（クリックで読み込み）": "Bundled Models (Click to Load)",
+	"同梱モデルを読み込む: %s": "Load bundled model: %s",
 	"モデルをアンロード": "Unload Model",
 	"モデル・ファイル": "Model & Files",
 	"表情": "Expressions",
@@ -209,6 +212,7 @@ const STRINGS := {
 	"風を止める": "Stop Wind",
 	"作者: ": "Author: ",
 	"サンプル読込や「VRM を開く...」からも読み込めます。": "You can also load a model via Load Sample or Open VRM...",
+	"同梱モデルのサムネイルや「VRM を開く...」からも読み込めます。": "You can also load a model from the bundled thumbnails or Open VRM...",
 	"履歴はまだありません。": "No recent history yet.",
 
 	# ---- Tab: Tracking
