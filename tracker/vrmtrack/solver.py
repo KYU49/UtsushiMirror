@@ -87,6 +87,13 @@ def _twist(q: np.ndarray, axis: np.ndarray) -> np.ndarray:
     return t if t[3] >= 0 else -t
 
 
+def _palm_bend(a: np.ndarray, b: np.ndarray, sign: float) -> float:
+    """手の基準姿勢 (指先 = ±X, 掌 = -Y) で、節 a から節 b へ掌側に折れた角。反対側へ折れていれば負。"""
+    pa = math.atan2(-float(a[1]), float(a[0]) * sign)
+    pb = math.atan2(-float(b[1]), float(b[0]) * sign)
+    return (pb - pa + math.pi) % (2.0 * math.pi) - math.pi
+
+
 def q_angle(a: np.ndarray, b: np.ndarray) -> float:
     d = abs(float(np.dot(a, b)))
     return 2.0 * math.acos(min(1.0, d))
@@ -135,6 +142,7 @@ class SolverConfig:
     surprised_sens: float = 0.5
     surprised_gain: float = 0.8
     fingers: bool = True
+    finger_spread: float = 1.0     # 指を左右に開く動きの大きさ (0 = 開かない)
     arm_from_hand: bool = True     # 腕が取れず手だけ見えているとき、手の位置から腕を推定する
     shoulder_gain: float = 1.0     # 肩の上げ下げの強さ (0 = 動かさない)
     shoulder_sens: float = 0.5     # 肩の上げ下げの感度 (大きいほど小さな動きでも動く)
@@ -1571,21 +1579,40 @@ class Solver:
                 res.bones.update(cached_f)
                 return
 
-        # 指の曲げ: 各関節での折れ角を、掌側へ曲げる回転として与える
+        # 指の曲げ: 手の基準姿勢で見た各節の折れ角を、掌側へ曲げる回転として与える。
+        # 横や反対側への小さな折れは奥行きの誤差なので、曲げにしない
         finger_axis = np.array([0.0, 0.0, -sign])
+        inv_hand = q_inv(q_from_matrix(meas @ rest.T))
+        spread_gain = max(0.0, self.cfg.finger_spread)
         for fname, idx in FINGERS.items():
             if fname == "Thumb":
                 self._solve_thumb(side, p, hand_world, res)
                 continue
             chain = [p[0]] + [p[i] for i in idx]
             names = FINGER_BONES[fname]
+            dirs = [q_rot(inv_hand, chain[j + 1] - chain[j]) for j in range(4)]
+            bends = []
+            for j in range(3):
+                pb = _palm_bend(dirs[j], dirs[j + 1], sign)
+                if pb >= 0.0:
+                    ang = pb
+                else:
+                    # 手の甲側への小さな折れはノイズや反りなので曲げにしない。
+                    # 大きく折れていれば奥行きが裏返った曲げなので残す
+                    ang = (-pb) * _ramp(-pb, math.radians(40), math.radians(65))
+                bends.append(min(max(0.0, ang - math.radians(8)), math.radians(100)))
+            # 第一関節は第二関節につられて曲がる。第二関節が伸びたまま先だけ折れることはない
+            bends[2] = min(bends[2], bends[1] * 0.9 + math.radians(6))
             for j, bname in enumerate(names):
-                a = chain[j + 1] - chain[j]
-                b = chain[j + 2] - chain[j + 1]
-                ang = angle_between(a, b)
-                ang = max(0.0, ang - math.radians(8))
-                ang = min(ang, math.radians(100))
-                res.bones[f"{side}{bname}"] = q_axis_angle(finger_axis, ang)
+                res.bones[f"{side}{bname}"] = q_axis_angle(finger_axis, bends[j])
+            if spread_gain > 0.0:
+                # 指の開き: 付け根の節の、掌の面の中での向き。曲げた指では意味を持たないので弱める
+                d = dirs[1]
+                lat = math.atan2(float(d[2]), max(1e-6, float(d[0]) * sign))
+                lat = max(-math.radians(30), min(math.radians(30), lat * spread_gain))
+                lat *= 1.0 - _ramp(bends[0] + bends[1] * 0.5, math.radians(25), math.radians(60))
+                base = f"{side}{names[0]}"
+                res.bones[base] = q_mul(q_axis_angle([0.0, 1.0, 0.0], -sign * lat), res.bones[base])
         self._prev_fingers[side] = {
             f"{side}{b}": res.bones[f"{side}{b}"]
             for names in FINGER_BONES.values()

@@ -48,6 +48,7 @@ import numpy as np
 import mediapipe as mp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vrmtrack.handcheck import HandCheck  # noqa: E402
 from vrmtrack.solver import Calibration, Solver, SolverConfig  # noqa: E402
 from vrmtrack.vmc import VmcSender  # noqa: E402
 
@@ -525,7 +526,7 @@ def main() -> int:
     Base = mp.tasks.BaseOptions
     RM = V.RunningMode.VIDEO
     conf = max(0.1, min(0.95, args.detect_confidence))
-    face_lm = hand_lm = pose_lm = None
+    face_lm = hand_lm = pose_lm = check_lm = hand_check = None
     if use_face:
         face_lm = V.FaceLandmarker.create_from_options(V.FaceLandmarkerOptions(
             base_options=Base(model_asset_path=ensure_model("face")), running_mode=RM, num_faces=1,
@@ -535,6 +536,19 @@ def main() -> int:
         hand_lm = V.HandLandmarker.create_from_options(V.HandLandmarkerOptions(
             base_options=Base(model_asset_path=ensure_model("hand")), running_mode=RM, num_hands=2,
             min_hand_detection_confidence=conf, min_hand_presence_confidence=conf, min_tracking_confidence=conf))
+        # 伸ばした指を折れた指と取り違えたときの読み直し用 (疑わしいときだけ動く)
+        check_lm = V.HandLandmarker.create_from_options(V.HandLandmarkerOptions(
+            base_options=Base(model_asset_path=ensure_model("hand")), running_mode=V.RunningMode.IMAGE, num_hands=1,
+            min_hand_detection_confidence=conf, min_hand_presence_confidence=conf))
+
+        def redetect(img):
+            r = check_lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img)))
+            if not r.hand_world_landmarks:
+                return None
+            name = r.handedness[0][0].category_name if r.handedness and r.handedness[0] else ""
+            return np.array([[p.x, p.y, p.z] for p in r.hand_world_landmarks[0]], dtype=float), name
+
+        hand_check = HandCheck(redetect)
     if use_pose:
         pose_lm = V.PoseLandmarker.create_from_options(V.PoseLandmarkerOptions(
             base_options=Base(model_asset_path=ensure_model("pose_" + args.pose_model)), running_mode=RM,
@@ -677,6 +691,8 @@ def main() -> int:
                         cat = r_hand.handedness[i][0]
                         hl = (str(getattr(cat, "category_name", "")), float(getattr(cat, "score", 0.0)))
                     hands_in.append((lms, r_hand.hand_world_landmarks[i], hl))
+            if hand_check is not None:
+                hands_in = hand_check.apply(rgb, hands_in, time.perf_counter())
             del frame, rgb, image
             det = {"face": face_in is not None, "hands": len(hands_in), "pose": pose_w is not None}
 
@@ -731,7 +747,9 @@ def main() -> int:
                 d.close()
         if executor is not None:
             executor.shutdown(wait=True)
-        for lm in (face_lm, hand_lm, pose_lm):
+        if hand_check is not None:
+            hand_check.close()
+        for lm in (face_lm, hand_lm, pose_lm, check_lm):
             if lm is not None:
                 try:
                     lm.close()
