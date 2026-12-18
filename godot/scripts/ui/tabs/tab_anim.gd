@@ -36,6 +36,13 @@ var _sl_idle_int: HSlider
 
 var _cached_anims: Array = []
 
+## 姿勢 (座る・立つ)
+var _btn_stand: Button
+var _btn_sit: Button
+var _lbl_posture: Label
+var _sl_posture_speed: HSlider
+const POSTURE_STATE_TEXT := {"stand": "立っています", "sitting_down": "座っています…", "sit": "座っています", "standing_up": "立ち上がっています…"}
+
 
 func build(win, vb: VBoxContainer) -> void:
 	_win = win
@@ -153,6 +160,38 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.show_snackbar(I18n.tf("モーションプリセットを再読込しました（%d 件）", [n]))
 	)
 	fold_row.add_child(b_rel)
+
+	# ---- 姿勢 (座る・立つ)。座っている間も、上半身のモーション・表情・口パクはそのまま動く
+	var c_post: Dictionary = UiWidgets.card(vb, "姿勢 (座る・立つ)")
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 8)
+	c_post["body"].add_child(prow)
+	var pgroup := ButtonGroup.new()
+	_btn_stand = Button.new()
+	_btn_stand.text = I18n.t("立つ")
+	_btn_stand.toggle_mode = true
+	_btn_stand.button_group = pgroup
+	_btn_stand.custom_minimum_size = Vector2(96, 0)
+	_btn_stand.pressed.connect(func(): _set_posture("stand"))
+	prow.add_child(_btn_stand)
+	_btn_sit = Button.new()
+	_btn_sit.text = I18n.t("座る")
+	_btn_sit.toggle_mode = true
+	_btn_sit.button_group = pgroup
+	_btn_sit.custom_minimum_size = Vector2(96, 0)
+	_btn_sit.pressed.connect(func(): _set_posture("sit"))
+	prow.add_child(_btn_sit)
+	_lbl_posture = Label.new()
+	_lbl_posture.add_theme_color_override("font_color", UiTheme.VALUE_TEXT)
+	_lbl_posture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_posture.text = I18n.t("立っています")
+	prow.add_child(_lbl_posture)
+	_sl_posture_speed = UiWidgets.slider(c_post["body"], "動きの速さ (倍)", 0.25, 2.5, 0.05, 1.0, func(v: float):
+		if _win.controller != null:
+			_win.controller.posture.apply({"speed": v}),
+		is_sync
+	)
+	UiWidgets.note(c_post["body"], "座ると腰から下だけが座る動きになります。上半身のモーション (ピースなど)・表情・口パクはそのまま使えます。座っている間は歩けません。")
 
 	# ---- アニメーション一覧 (コンパクトな専用スクロール枠)
 	var c_list: Dictionary = UiWidgets.card(vb, "アニメーション一覧")
@@ -403,7 +442,22 @@ func update_scrubber() -> void:
 	_lbl_time.text = "%.1fs / %.1fs" % [t, dur]
 
 
+func _set_posture(want: String) -> void:
+	if _win.controller == null:
+		return
+	var r: Dictionary = _win.controller.posture.apply({"posture": want})
+	if not r.get("ok", false):
+		_win.show_snackbar(str(r.get("error", "")))
+
+
 func sync(st: Dictionary) -> void:
+	var pst: Dictionary = st.get("posture", {})
+	if not pst.is_empty() and _btn_sit != null:
+		var seated := str(pst.get("posture", "stand")) == "sit"
+		_btn_sit.set_pressed_no_signal(seated)
+		_btn_stand.set_pressed_no_signal(not seated)
+		_lbl_posture.text = I18n.t(POSTURE_STATE_TEXT.get(str(pst.get("state", "stand")), "立っています"))
+		_sl_posture_speed.set_value_no_signal(float(pst.get("speed", 1.0)))
 	_cached_anims = st.get("available_animations", [])
 	var anim: Dictionary = st.get("animation", {})
 	var playing := bool(anim.get("playing", false))

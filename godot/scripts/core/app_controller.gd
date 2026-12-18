@@ -2733,6 +2733,8 @@ func _refresh_context_menu() -> void:
 	_ctx_anim_menu.add_separator()
 	_ctx_anim_menu.add_item(I18n.t("停止 / リセット (Rest Pose)"), 999)
 	_context_menu.add_submenu_node_item(I18n.t("モーション"), _ctx_anim_menu, 11)
+	_context_menu.add_item(I18n.t("立ち上がる" if posture.is_seated() else "座る"), 16)
+	_context_menu.set_item_disabled(_context_menu.get_item_index(16), current_vrm == null)
 
 	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(10), bg_manager.win_always_on_top)
 	_ctx_bg_menu.set_item_checked(_ctx_bg_menu.get_item_index(11), bg_manager.win_click_through)
@@ -2755,6 +2757,8 @@ func _on_main_right_clicked(_local_pos: Vector2) -> void:
 
 func _on_context_menu_id(id: int) -> void:
 	match id:
+		16:
+			posture.apply({"posture": "stand" if posture.is_seated() else "sit"})
 		1:
 			toggle_settings_window()
 		2:
