@@ -328,6 +328,7 @@ func sync(st: Dictionary) -> void:
 
 ## 光の色と強さを 1 組にする。幅が足りれば横に、足りなければ縦に (色が先) 並ぶ。戻り値: [色を入れる所, 強さを入れる所]
 ## with_sep: 前の組との間に区切り線を入れる (縦に並んだときだけ見せる)
+## 横に並んだときは、強さのラベルを隠す
 static func _color_pair(parent: VBoxContainer, with_sep: bool = false) -> Array:
 	var sep: HSeparator = null
 	if with_sep:
@@ -344,6 +345,11 @@ static func _color_pair(parent: VBoxContainer, with_sep: bool = false) -> Array:
 	strength.custom_minimum_size.x = 330
 	strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.add_child(strength)
-	if sep != null:
-		flow.sort_children.connect(func(): sep.visible = strength.position.y > 1.0)
+	# 横に並んだときは、強さのラベルを出さない
+	flow.sort_children.connect(func():
+		var stacked := strength.position.y > 1.0
+		if sep != null:
+			sep.visible = stacked
+		if strength.get_child_count() > 0 and strength.get_child(0).get_child_count() > 0:
+			strength.get_child(0).get_child(0).visible = stacked)
 	return [col, strength]
