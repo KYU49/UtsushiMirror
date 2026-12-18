@@ -4,6 +4,7 @@ pub mod osc_receiver;
 pub mod osc_sender;
 pub mod platform;
 pub mod recorder;
+pub mod spring_collide;
 pub mod ws_server;
 
 use godot::prelude::*;

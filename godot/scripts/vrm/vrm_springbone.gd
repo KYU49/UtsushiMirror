@@ -63,6 +63,8 @@ class ColliderDef:
 	## いまの位置を囲む球 (当たらないものを関数を呼ばずに飛ばすため)。押し出す形でないもの (内側・平面) は半径 -1 = 飛ばさない
 	var bs_c: Vector3 = Vector3.ZERO
 	var bs_r: float = -1.0
+	## 形の番号 (Rust の当たり判定に渡す)。0 球 / 1 カプセル / 2 球の内側 / 3 カプセルの内側 / 4 平面。-1 = 未計算
+	var shape_code: int = -1
 
 
 class JointState:
@@ -103,6 +105,8 @@ class SpringChain:
 	var collider_indices: Array[int] = []
 	## このコマで当たり得るコライダー (_cull_colliders が毎コマ選ぶ。遠いものは当たらないので外す)
 	var active_colliders: Array[int] = []
+	## active_colliders の、_col_data の中の番号
+	var active_slots := PackedInt32Array()
 	## 先端が根元から離れられる最大の距離 (骨の長さの合計 + 当たりの半径)。-1 = 未計算、0 = 選ばない (いつも全部見る)
 	var reach: float = -1.0
 	var owner_side: String = "" # "" | "left" | "right"
@@ -550,6 +554,13 @@ func _capture_frame_colliders() -> void:
 var _active_collider_ids: Array[int] = []
 ## 遠いコライダーを外すか (結果は同じ。テストで外さないときと比べるためのもの)
 var cull_colliders_enabled := true
+## 当たり判定を Rust (VrmSpringCollide) で行うか。拡張が無いときは GDScript で行う
+var native_collide_enabled := true
+var _native = null
+var _native_checked := false
+## このコマで当たり得るコライダーを、1 つにつき 12 個の数で並べたもの (spring_collide.rs の並び)
+var _col_data := PackedFloat32Array()
+var _col_slot := PackedInt32Array()
 
 
 ## 鎖の関節は骨の長さで根元につながっているので、先端は「根元から骨の長さの合計」より遠くへは行けない。
@@ -595,6 +606,22 @@ func _cull_colliders() -> void:
 	_active_collider_ids.clear()
 	for ci in used:
 		_active_collider_ids.append(int(ci))
+	if not _native_checked:
+		_native_checked = true
+		if ClassDB.class_exists(&"VrmSpringCollide"):
+			_native = ClassDB.instantiate(&"VrmSpringCollide")
+	if _native != null:
+		_col_slot.resize(colliders.size())
+		_col_slot.fill(-1)
+		for k in range(_active_collider_ids.size()):
+			_col_slot[_active_collider_ids[k]] = k
+		_col_data.resize(_active_collider_ids.size() * 12)
+		for chain: SpringChain in _ordered_springs:
+			var sl := PackedInt32Array()
+			sl.resize(chain.active_colliders.size())
+			for k in range(chain.active_colliders.size()):
+				sl[k] = _col_slot[chain.active_colliders[k]]
+			chain.active_slots = sl
 
 
 ## 鎖の先端が根元 (最初の関節の頭) から離れられる最大の距離 (縮尺 1 のとき)。
@@ -617,8 +644,9 @@ func _chain_reach(chain: SpringChain) -> float:
 
 
 func _interpolate_colliders(t: float, ids: Array[int]) -> void:
-	for i in ids:
-		var cdef: ColliderDef = colliders[i]
+	var pack := _native != null and _col_data.size() == ids.size() * 12
+	for k in range(ids.size()):
+		var cdef: ColliderDef = colliders[ids[k]]
 		if cdef == null:
 			continue
 		if t >= 0.9999:
@@ -641,6 +669,23 @@ func _interpolate_colliders(t: float, ids: Array[int]) -> void:
 			cdef.bs_r = cdef.w_p0.distance_to(cdef.w_p1) * 0.5 + col_r
 		else:
 			cdef.bs_r = -1.0
+		if pack:
+			if cdef.shape_code < 0:
+				cdef.shape_code = ["sphere", "capsule", "sphereInside", "capsuleInside", "plane"].find(cdef.shape)
+			var o := k * 12
+			var p1 := cdef.w_normal if cdef.shape == "plane" else cdef.w_p1
+			_col_data[o] = float(cdef.shape_code)
+			_col_data[o + 1] = cdef.w_p0.x
+			_col_data[o + 2] = cdef.w_p0.y
+			_col_data[o + 3] = cdef.w_p0.z
+			_col_data[o + 4] = p1.x
+			_col_data[o + 5] = p1.y
+			_col_data[o + 6] = p1.z
+			_col_data[o + 7] = col_r
+			_col_data[o + 8] = cdef.bs_c.x
+			_col_data[o + 9] = cdef.bs_c.y
+			_col_data[o + 10] = cdef.bs_c.z
+			_col_data[o + 11] = cdef.bs_r
 
 
 func _capture_frame_chains() -> void:
@@ -813,7 +858,9 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 						tail_world = _apply_collider_to_tail(cdef_ex, tail_world, head_world, scaled_hit_r, scaled_len)
 
 				# Multi-pass VRM collider resolution (up to 3 passes, exits early if converged; final priority)
-				if not chain.active_colliders.is_empty():
+				if not chain.active_colliders.is_empty() and _native != null and native_collide_enabled:
+					tail_world = _native.resolve(tail_world, head_world, scaled_hit_r, scaled_len, _col_data, chain.active_slots)
+				elif not chain.active_colliders.is_empty():
 					for _pass in range(3):
 						var pass_hit := false
 						for col_idx in chain.active_colliders:

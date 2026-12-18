@@ -314,10 +314,12 @@ func _run_tests() -> bool:
 	skel_dt0.free()
 
 	# 9b) 遠いコライダーを外しても、全部を見たときと同じ動きになる (体を大きく動かし、揺れものを体へ当てる)
+	#     当たり判定を Rust (VrmSpringCollide) で行っても、GDScript と (浮動小数の誤差の内で) 同じ動きになる
 	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
 		var tails := []
 		var hits := 0
-		for cull in [false, true]:
+		for mode in [[false, false], [true, false], [true, true]]:
+			var cull: bool = mode[0]
 			var res_c: Dictionary = VrmLoaderScript.load_vrm(ProjectSettings.globalize_path(rel))
 			if not bool(res_c.get("ok", false)):
 				break
@@ -325,6 +327,7 @@ func _run_tests() -> bool:
 			root_node.add_child(vc)
 			vc.manual_step_only = true
 			vc.spring_bone.cull_colliders_enabled = cull
+			vc.spring_bone.native_collide_enabled = mode[1]
 			vc.spring_bone.external_wind = Vector3(2.0, 0.0, 1.0)
 			for f in range(90):
 				var a := float(f) * 0.21
@@ -335,7 +338,7 @@ func _run_tests() -> bool:
 				vc.direct_hips_offset = Vector3(sin(a) * 0.15, 0.0, cos(a) * 0.1)
 				vc.has_direct_hips_offset = true
 				vc.step(1.0 / 15.0 if f % 2 == 0 else 1.0 / 60.0)
-				if cull:
+				if cull and not mode[1]:
 					for sp in vc.spring_bone.springs:
 						hits += sp.collider_indices.size() - sp.active_colliders.size()
 			var tl := []
@@ -344,11 +347,15 @@ func _run_tests() -> bool:
 					tl.append(js.current_tail)
 			tails.append(tl)
 			vc.free()
-		if tails.size() == 2:
+		if tails.size() == 3:
 			var max_d := 0.0
+			var max_n := 0.0
 			for i in range(tails[0].size()):
 				max_d = maxf(max_d, (tails[0][i] as Vector3).distance_to(tails[1][i]))
+				max_n = maxf(max_n, (tails[0][i] as Vector3).distance_to(tails[2][i]))
 			ok = _check("遠いコライダーを外しても同じ動き: %s (差の最大 %s m、外した数 %d)" % [rel.get_file(), str(max_d), hits], max_d < 1e-5) and ok
+			if ClassDB.class_exists(&"VrmSpringCollide"):
+				ok = _check("当たり判定を Rust で行っても同じ動き: %s (差の最大 %s m)" % [rel.get_file(), str(max_n)], max_n < 1e-3) and ok
 
 	# 10) Real sample models stability (60 frames with motion + wind)
 	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
