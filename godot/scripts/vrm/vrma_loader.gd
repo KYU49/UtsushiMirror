@@ -516,7 +516,32 @@ static func load_vrma(path: String, bridge: Node = null, clip_name: String = "")
 		elif node_rot_samplers.has(lnode):
 			clip.gaze_sampler = node_rot_samplers[lnode]
 
+	_trim_wrap_frame(clip)
 	return {"ok": true, "clip": clip}
+
+
+## 繰り返し用に作られた素材には、最後の 1 コマだけが最初の姿勢へ飛んで戻るものがある
+## (座る動きの最後で一瞬立ち上がる、など)。そういう 1 コマは長さから外す。
+static func _trim_wrap_frame(clip: VrmaClip) -> void:
+	var samp: VrmaSampler = clip.hips_trans_sampler
+	if samp == null:
+		for bn in clip.bone_tracks:
+			samp = clip.bone_tracks[bn]["sampler"]
+			break
+	if samp == null or samp.times.size() < 3:
+		return
+	var n := samp.times.size()
+	var t_last: float = samp.times[n - 1]
+	var t_prev: float = samp.times[n - 2]
+	if absf(t_last - clip.duration) > 0.001 or t_prev <= 0.0:
+		return
+	var p_first: Dictionary = clip.evaluate(0.0, 0.9)
+	var p_prev: Dictionary = clip.evaluate(t_prev, 0.9)
+	var p_last: Dictionary = clip.evaluate(t_last, 0.9)
+	var jump := VrmaPlayer.pose_distance_deg(p_prev, p_last)
+	var wrap := VrmaPlayer.pose_distance_deg(p_first, p_last)
+	if jump > 25.0 and wrap < 5.0:
+		clip.duration = t_prev
 
 
 static func _compute_world_rest(

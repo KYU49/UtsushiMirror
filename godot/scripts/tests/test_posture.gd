@@ -78,6 +78,22 @@ func _process(_d: float) -> bool:
 		_rpc("set_posture", {"posture": "stand", "instant": true})
 		_check("instant ですぐ立てる", _m.posture.state == "stand")
 		_check("無い動きを指定すると断る", not _rpc("set_posture", {"posture": "sit", "sit_idle_clip": "no_such_clip"}).get("ok", true))
+		# 繰り返し用の素材の「最後の 1 コマだけ最初の姿勢に戻る」所は捨てる (座り終わり・立ち終わりで一瞬戻らない)
+		var enter = _m.vrma_player.get_clip("Sitting_Enter")
+		_check("座る動きの終わりは座った姿のまま", enter != null and enter.evaluate(enter.duration, 0.9)["hips_delta"].y < -0.2)
+		var exit_c = _m.vrma_player.get_clip("Sitting_Exit")
+		_check("立ち上がる動きの終わりは立った姿のまま", exit_c != null and exit_c.evaluate(exit_c.duration, 0.9)["hips_delta"].y > -0.1)
+		# 足を閉じて座る
+		var seated: Dictionary = enter.evaluate(enter.duration, 0.9)["bones"]
+		var closed: Dictionary = _m.posture.close_legs(seated)
+		var kx_open: float = ((seated["leftUpperLeg"] as Quaternion) * Vector3.DOWN).x
+		var kx_closed: float = ((closed["leftUpperLeg"] as Quaternion) * Vector3.DOWN).x
+		_check("足を閉じると左の太ももが内へ向く", kx_closed < kx_open - 0.05)
+		var standing := {"leftUpperLeg": Quaternion.IDENTITY, "rightUpperLeg": Quaternion.IDENTITY}
+		_check("立っているときは足を閉じる処理で何も変わらない", (_m.posture.close_legs(standing)["leftUpperLeg"] as Quaternion).is_equal_approx(Quaternion.IDENTITY))
+		var lr2: Dictionary = _rpc("set_posture", {"legs_closed": true})
+		_check("legs_closed だけを送れる", lr2.get("ok", false) and bool(lr2["result"].get("legs_closed", false)) and _m.posture.state == "stand")
+		_check("足を閉じることを設定に書く", bool(_m.build_config_dict().get("posture", {}).get("legs_closed", false)))
 		print("RESULT ", "OK" if _ok else "NG")
 		quit(0 if _ok else 1)
 	return false

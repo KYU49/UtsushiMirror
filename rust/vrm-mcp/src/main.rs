@@ -568,11 +568,11 @@ fn extra_tool_definitions() -> Value {
                     "posture": { "type": "string", "enum": ["sit", "stand"] },
                     "instant": { "type": "boolean", "default": false },
                     "speed": { "type": "number", "description": "Speed of the sit-down / stand-up motion (0.1-4, default 1)." },
+                    "legs_closed": { "type": "boolean", "description": "Sit with the knees and ankles together (a more feminine sitting pose). Kept until changed; send it without posture to switch it while staying seated or standing." },
                     "sit_down_clip": { "type": "string", "description": "Animation used to sit down (default Sitting_Enter)." },
                     "sit_idle_clip": { "type": "string", "description": "Looping animation while seated (default Sitting_Idle_Loop)." },
                     "stand_up_clip": { "type": "string", "description": "Animation used to stand up (default Sitting_Exit)." }
-                },
-                "required": ["posture"]
+                }
             }
         },
         { "name": "vrm_get_posture", "description": "Get the current posture (stand / sit and the transition state).", "inputSchema": empty },

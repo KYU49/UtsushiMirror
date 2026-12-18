@@ -43,6 +43,11 @@ var speed := 1.0
 var weight := 0.0
 ## 体 (背骨・胸) の効き
 var torso_weight := 0.0
+## true のとき、膝と足首をそろえて座る (足を閉じる)
+var legs_closed := false
+
+## 足を閉じるときの、太ももの内向き (左右の向きの成分)。膝が体の中心から約 5 cm になる
+const CLOSED_THIGH_X := 0.08
 
 
 func _init(controller) -> void:
@@ -65,7 +70,7 @@ func is_seated() -> bool:
 	return state != "stand"
 
 
-## params: posture ("sit" / "stand"), instant (つなぐ動きを使わずにすぐ切り替える。既定 false),
+## params: posture ("sit" / "stand"), legs_closed (足を閉じて座る), instant (つなぐ動きを使わずにすぐ切り替える。既定 false),
 ##         speed (座る・立ち上がるの速さ。既定は今の値),
 ##         sit_down_clip / sit_idle_clip / stand_up_clip (使う動きの名前。省くと今のまま)
 func apply(params: Dictionary) -> Dictionary:
@@ -80,6 +85,11 @@ func apply(params: Dictionary) -> Dictionary:
 				"stand_up_clip": clip_stand_up = nm
 	if params.has("speed"):
 		speed = clampf(float(params["speed"]), 0.1, 4.0)
+	if params.has("legs_closed"):
+		legs_closed = bool(params["legs_closed"])
+		if not params.has("posture"):
+			changed.emit()
+			return {"ok": true, "posture": to_dict()}
 	var want := str(params.get("posture", "sit" if is_seated() else "stand"))
 	var instant := bool(params.get("instant", false))
 	var r: Dictionary
@@ -160,8 +170,37 @@ func sample_layer(dt: float, humanoid) -> Dictionary:
 		pose = player._last_pose
 	if pose.is_empty():
 		return {}
-	return {"bones": pose.get("bones", {}), "hips_delta": pose.get("hips_delta", Vector3.ZERO),
+	var bones: Dictionary = pose.get("bones", {})
+	if legs_closed:
+		bones = close_legs(bones)
+	return {"bones": bones, "hips_delta": pose.get("hips_delta", Vector3.ZERO),
 		"weight": weight, "torso_weight": torso_weight}
+
+
+## 膝と足首をそろえる。太ももが前を向いているほど強く効く (立っているときは何もしない)。
+## 骨の回転は、親の骨から見た向き (休みの姿勢は回転なし。モデルは +Z を向き、左が +X)。
+static func close_legs(bones: Dictionary) -> Dictionary:
+	var out := bones.duplicate()
+	for side in [["left", 1.0], ["right", -1.0]]:
+		var up_name: String = side[0] + "UpperLeg"
+		var low_name: String = side[0] + "LowerLeg"
+		if not out.has(up_name):
+			continue
+		var sgn: float = side[1]
+		var uq: Quaternion = out[up_name]
+		var d: Vector3 = uq * Vector3.DOWN
+		var k := clampf((d.z - 0.1) / 0.5, 0.0, 1.0)
+		if k <= 0.0:
+			continue
+		var d2 := Vector3(lerpf(d.x, -sgn * CLOSED_THIGH_X, k), d.y, d.z).normalized()
+		var uq2: Quaternion = (Quaternion(d, d2) * uq).normalized()
+		out[up_name] = uq2
+		if out.has(low_name):
+			var lq: Quaternion = out[low_name]
+			var sd: Vector3 = (uq2 * lq) * Vector3.DOWN
+			var sd2 := Vector3(lerpf(sd.x, 0.0, k), sd.y, sd.z).normalized()
+			out[low_name] = (uq2.inverse() * Quaternion(sd, sd2) * uq2 * lq).normalized()
+	return out
 
 
 ## 普段のモーション (composed) に、この姿勢を重ねる
@@ -185,11 +224,11 @@ static func merge_into(composed: Dictionary, hips_delta: Vector3, layer: Diction
 
 
 func to_dict() -> Dictionary:
-	return {"posture": "sit" if is_seated() else "stand", "state": state, "speed": speed,
+	return {"posture": "sit" if is_seated() else "stand", "state": state, "speed": speed, "legs_closed": legs_closed,
 		"sit_down_clip": clip_sit_down, "sit_idle_clip": clip_sit_idle, "stand_up_clip": clip_stand_up}
 
 
 ## 設定ファイルへ書く値
 func config_dict() -> Dictionary:
-	return {"posture": "sit" if state == "sit" or state == "sitting_down" else "stand", "speed": speed,
+	return {"posture": "sit" if state == "sit" or state == "sitting_down" else "stand", "speed": speed, "legs_closed": legs_closed,
 		"sit_down_clip": clip_sit_down, "sit_idle_clip": clip_sit_idle, "stand_up_clip": clip_stand_up}

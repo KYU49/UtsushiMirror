@@ -41,6 +41,7 @@ var _btn_stand: Button
 var _btn_sit: Button
 var _lbl_posture: Label
 var _sl_posture_speed: HSlider
+var _chk_legs_closed: CheckBox
 const POSTURE_STATE_TEXT := {"stand": "立っています", "sitting_down": "座っています…", "sit": "座っています", "standing_up": "立ち上がっています…"}
 
 
@@ -191,10 +192,25 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.posture.apply({"speed": v}),
 		is_sync
 	)
+	_chk_legs_closed = UiWidgets.check(c_post["body"], "足を閉じて座る", false, func(on: bool):
+		if _win.controller != null:
+			_win.controller.posture.apply({"legs_closed": on}),
+		is_sync
+	)
 	UiWidgets.note(c_post["body"], "座ると腰から下だけが座る動きになります。上半身のモーション (ピースなど)・表情・口パクはそのまま使えます。座っている間は歩けません。")
 
 	# ---- アニメーション一覧 (コンパクトな専用スクロール枠)
 	var c_list: Dictionary = UiWidgets.card(vb, "アニメーション一覧")
+	# 見出しの右端: 再生中のモーションを止めて、普段の待機の姿に戻す
+	var b_clear := Button.new()
+	b_clear.text = I18n.t("解除")
+	b_clear.tooltip_text = I18n.t("再生中のモーションを止めて、待機の姿に戻します")
+	b_clear.pressed.connect(func():
+		if _win.controller != null:
+			_win.controller.stop_animation_internal()
+			_selected_clip = ""
+	)
+	c_list["header"].add_child(b_clear)
 	_list_card = c_list["card"]
 	var frow := HBoxContainer.new()
 	frow.add_theme_constant_override("separation", 8)
@@ -458,6 +474,7 @@ func sync(st: Dictionary) -> void:
 		_btn_stand.set_pressed_no_signal(not seated)
 		_lbl_posture.text = I18n.t(POSTURE_STATE_TEXT.get(str(pst.get("state", "stand")), "立っています"))
 		_sl_posture_speed.set_value_no_signal(float(pst.get("speed", 1.0)))
+		_chk_legs_closed.set_pressed_no_signal(bool(pst.get("legs_closed", false)))
 	_cached_anims = st.get("available_animations", [])
 	var anim: Dictionary = st.get("animation", {})
 	var playing := bool(anim.get("playing", false))
