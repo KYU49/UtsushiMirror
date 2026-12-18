@@ -31,6 +31,11 @@ try {
     $target = "x86_64-unknown-linux-gnu"
     $zigTarget = "$target.2.31"
     if (-not $SkipRustBuild) {
+        # zig が PATH に無ければ、pip で入れた ziglang の zig.exe を使う
+        if (-not $env:CARGO_ZIGBUILD_ZIG_PATH -and -not (Get-Command zig -ErrorAction SilentlyContinue)) {
+            $zigExe = & python -c "import ziglang,os;print(os.path.join(os.path.dirname(ziglang.__file__),'zig.exe'))" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $zigExe -and (Test-Path $zigExe)) { $env:CARGO_ZIGBUILD_ZIG_PATH = $zigExe }
+        }
         Write-Host "[1/5] Building Linux binaries with cargo-zigbuild (--release)..." -ForegroundColor Cyan
         & cargo zigbuild --release --target $zigTarget -p vrm-gdext -p vrm-cli -p vrm-mcp
         if ($LASTEXITCODE -ne 0) { throw "cargo zigbuild failed (cargo-zigbuild と zig は入っていますか)" }
