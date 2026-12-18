@@ -48,11 +48,11 @@ const HELP := {
 	"モノクロ": "Desaturates toward black-and-white.",
 	"明るさの段数 (セル画風)": "Quantizes luminance into stepped cel-shaded bands (0 = off; 4–7 looks classic anime).",
 	"輪郭線": "Draws dark outlines along luminance edges for an illustrated anime/manga look.",
-	"輪郭線の感度": "Edge detection sensitivity. Smaller values draw finer detail lines.",
+	"輪郭線の感度": "Edge detection sensitivity. Larger values draw finer detail lines (too high looks noisy).",
 	"輪郭線の色": "Outline stroke color. Deep purple or brown blends more naturally than pure black.",
 	"絵画風の筆の大きさ": "Applies Kuwahara oil/watercolor brush filtering (0 = off). Larger brush radii cost more GPU.",
 	"拡散 (Pro-Mist)": "Soft highlight halation mimicking a Black Pro-Mist camera filter for glowing skin.",
-	"にじむ明るさ": "Brightness threshold above which diffusion bloom activates.",
+	"にじみやすさ": "How dark an area can still diffuse. Larger values spread the glow over a wider area.",
 	"ハレーション": "Warm red-orange glow bleeding around bright film highlights.",
 	"ふんわり": "Full-screen soft-focus glow overlay.",
 	"ぼかし": "Overall lens softness / blur.",
@@ -78,7 +78,7 @@ const HELP := {
 
 	# ---- Effects: Model Shading
 	"モデルの陰影 (トゥーン)": "Global MToon shading offsets layered onto all materials of the loaded VRM model.",
-	"影の範囲": "Positive shrinks shadow area (wider lit region); negative expands shadows.",
+	"影の範囲": "Positive expands shadows; negative shrinks them (wider lit region).",
 	"影の境界のくっきりさ": "Positive creates crisp cel boundaries; negative produces smoother shading gradients.",
 	"影の濃さ": "Blends MToon shade color depth (0 = unshaded, 1 = model default, >1 = darker shadows).",
 	"影の色味": "Tint multiplier applied to shaded areas (white = unchanged).",

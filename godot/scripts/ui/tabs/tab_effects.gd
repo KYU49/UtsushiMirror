@@ -13,6 +13,8 @@ var _lbl_style_desc: Label
 var _sl_strength: HSlider
 
 var _ef_sliders: Dictionary = {} # key -> HSlider
+## 画面では向きを逆にして見せる値 (key -> 最小 + 最大)。保存する値は元の向きのまま
+var _ef_flip: Dictionary = {}
 var _ef_colors: Dictionary = {}  # key -> ColorPickerButton
 var _opt_letterbox: OptionButton
 
@@ -89,14 +91,14 @@ func build(win, vb: VBoxContainer) -> void:
 	var c_art: Dictionary = UiWidgets.card(vb, "絵づくり (アニメ・絵画)", true, false)
 	_add_sl(c_art["body"], "明るさの段数 (セル画風)", "posterize", 0.0, 16.0, 1.0, 0.0, apply_ef, is_sync)
 	_add_sl(c_art["body"], "輪郭線", "edge", 0.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
-	_add_sl(c_art["body"], "輪郭線の感度", "edge_threshold", 0.01, 0.5, 0.005, 0.08, apply_ef, is_sync)
+	_add_sl(c_art["body"], "輪郭線の感度", "edge_threshold", 0.01, 0.5, 0.005, 0.08, apply_ef, is_sync, true)
 	_add_cp(c_art["body"], "輪郭線の色", "edge_color", Color("#1f1724"), apply_ef, is_sync)
 	_add_sl(c_art["body"], "絵画風の筆の大きさ", "kuwahara", 0.0, 8.0, 0.5, 0.0, apply_ef, is_sync)
 
 	# ---- 光のにじみ・質感 (折りたたみ)
 	var c_glow: Dictionary = UiWidgets.card(vb, "光のにじみ・質感", true, false)
 	_add_sl(c_glow["body"], "拡散 (Pro-Mist)", "diffusion", 0.0, 1.5, 0.02, 0.0, apply_ef, is_sync)
-	_add_sl(c_glow["body"], "にじむ明るさ", "diffusion_threshold", 0.1, 1.2, 0.02, 0.6, apply_ef, is_sync)
+	_add_sl(c_glow["body"], "にじみやすさ", "diffusion_threshold", 0.1, 1.2, 0.02, 0.6, apply_ef, is_sync, true)
 	_add_sl(c_glow["body"], "ハレーション", "halation", 0.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
 	_add_sl(c_glow["body"], "ふんわり", "glow", 0.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
 
@@ -145,7 +147,7 @@ func build(win, vb: VBoxContainer) -> void:
 
 	# ---- モデルの陰影 (開く)
 	var c_shade: Dictionary = UiWidgets.card(vb, "モデルの陰影 (トゥーン)")
-	_add_sl(c_shade["body"], "影の範囲", "shade_shift", -1.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
+	_add_sl(c_shade["body"], "影の範囲", "shade_shift", -1.0, 1.0, 0.02, 0.0, apply_ef, is_sync, true)
 	_add_sl(c_shade["body"], "影の境界のくっきりさ", "shade_toony", -1.0, 1.0, 0.02, 0.0, apply_ef, is_sync)
 	_add_sl(c_shade["body"], "影の濃さ", "shade_strength", 0.0, 2.0, 0.02, 1.0, apply_ef, is_sync)
 	_add_cp(c_shade["body"], "影の色味", "shade_tint", Color("#ffffff"), apply_ef, is_sync)
@@ -254,8 +256,14 @@ func build(win, vb: VBoxContainer) -> void:
 	io_row.add_child(b_imp)
 
 
-func _add_sl(parent: VBoxContainer, label: String, key: String, mn: float, mx: float, st: float, def_v: float, apply_ef: Callable, is_sync: Callable) -> void:
-	_ef_sliders[key] = UiWidgets.slider(parent, label, mn, mx, st, def_v, func(v: float): apply_ef.call(key, v), is_sync)
+## flip: スライダーの向きを逆にする (右へ動かすと保存する値が小さくなる)
+func _add_sl(parent: VBoxContainer, label: String, key: String, mn: float, mx: float, st: float, def_v: float, apply_ef: Callable, is_sync: Callable, flip: bool = false) -> void:
+	if not flip:
+		_ef_sliders[key] = UiWidgets.slider(parent, label, mn, mx, st, def_v, func(v: float): apply_ef.call(key, v), is_sync)
+		return
+	var total := mn + mx
+	_ef_flip[key] = total
+	_ef_sliders[key] = UiWidgets.slider(parent, label, mn, mx, st, total - def_v, func(v: float): apply_ef.call(key, snappedf(total - v, st)), is_sync)
 
 
 func _add_cp(parent: VBoxContainer, label: String, key: String, def_c: Color, apply_ef: Callable, is_sync: Callable) -> void:
@@ -278,7 +286,8 @@ func sync(st: Dictionary) -> void:
 	_sl_strength.value = float(ef.get("strength", 1.0))
 	for k in _ef_sliders.keys():
 		if ef.has(k):
-			(_ef_sliders[k] as HSlider).value = float(ef[k])
+			var v := float(ef[k])
+			(_ef_sliders[k] as HSlider).value = (float(_ef_flip[k]) - v) if _ef_flip.has(k) else v
 	for k in _ef_colors.keys():
 		if ef.has(k):
 			(_ef_colors[k] as ColorPickerButton).color = Color(str(ef[k]))
