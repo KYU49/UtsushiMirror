@@ -39,7 +39,8 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 	if collapsible:
 		toggle_btn = Button.new()
 		toggle_btn.theme_type_variation = "CollapsibleHeader"
-		toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# 文字の幅だけにして、「?」を折りたためない見出しと同じく題名のすぐ右に置く
+		toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		toggle_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		toggle_btn.add_theme_font_size_override("font_size", 15)
 		header.add_child(toggle_btn)
@@ -53,11 +54,10 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 	if UiHelpScript.HELP.has(title_text):
 		header.add_child(HelpMarkScript.new(I18n.help(title_text)))
 
-	if not collapsible:
-		var hdr_spacer := Control.new()
-		hdr_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		hdr_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		header.add_child(hdr_spacer)
+	var hdr_spacer := Control.new()
+	hdr_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(hdr_spacer)
 
 	var sep := HSeparator.new()
 	sep.add_theme_constant_override("separation", 6)
@@ -76,6 +76,13 @@ static func card(parent: VBoxContainer, title_text: String, collapsible: bool = 
 	if collapsible:
 		set_open.call(start_open)
 		toggle_btn.pressed.connect(func(): set_open.call(not body.visible))
+		# 題名の右の空いた所を押しても開閉する
+		hdr_spacer.mouse_filter = Control.MOUSE_FILTER_STOP
+		hdr_spacer.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		hdr_spacer.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				set_open.call(not body.visible)
+		)
 
 	return {"card": panel, "header": header, "body": body, "set_open": set_open}
 
