@@ -60,6 +60,9 @@ class ColliderDef:
 	var has_prev_world: bool = false
 	var source_side: String = "" # "" | "left" | "right"
 	var source_bone_idx: int = -1
+	## いまの位置を囲む球 (当たらないものを関数を呼ばずに飛ばすため)。押し出す形でないもの (内側・平面) は半径 -1 = 飛ばさない
+	var bs_c: Vector3 = Vector3.ZERO
+	var bs_r: float = -1.0
 
 
 class JointState:
@@ -98,6 +101,10 @@ class SpringChain:
 	var center_ref: Dictionary
 	var joints: Array = [] # Array[JointState]
 	var collider_indices: Array[int] = []
+	## このコマで当たり得るコライダー (_cull_colliders が毎コマ選ぶ。遠いものは当たらないので外す)
+	var active_colliders: Array[int] = []
+	## 先端が根元から離れられる最大の距離 (骨の長さの合計 + 当たりの半径)。-1 = 未計算、0 = 選ばない (いつも全部見る)
+	var reach: float = -1.0
 	var owner_side: String = "" # "" | "left" | "right"
 	var is_bust: bool = false
 	var depth: int = 0
@@ -504,6 +511,7 @@ func update(dt: float) -> void:
 
 	_capture_frame_colliders()
 	_capture_frame_chains()
+	_cull_colliders()
 
 	var substeps := clampi(int(ceil(clamped_dt * substep_hz - 1e-4)), 1, MAX_SUBSTEPS)
 	var sub_dt := clamped_dt / float(substeps)
@@ -511,7 +519,7 @@ func update(dt: float) -> void:
 	for s in range(substeps):
 		var t := float(s + 1) / float(substeps)
 		_wind_time += sub_dt
-		_interpolate_colliders(t)
+		_interpolate_colliders(t, _active_collider_ids)
 		_step_once(sub_dt, t, s == substeps - 1)
 
 	_commit_frame_state()
@@ -538,8 +546,78 @@ func _capture_frame_colliders() -> void:
 			cdef.has_prev_world = true
 
 
-func _interpolate_colliders(t: float) -> void:
-	for i in range(colliders.size()):
+## このコマでどれかの鎖が当たり得るコライダーの番号 (補間はこれだけにする)
+var _active_collider_ids: Array[int] = []
+## 遠いコライダーを外すか (結果は同じ。テストで外さないときと比べるためのもの)
+var cull_colliders_enabled := true
+
+
+## 鎖の関節は骨の長さで根元につながっているので、先端は「根元から骨の長さの合計」より遠くへは行けない。
+## コマの初めと終わりの根元を囲む球と、コマの間に動くコライダーを囲む球が離れていれば、そのコマでは当たらない。
+## 当たりの結果は全部を見たときと同じ (遠いものを見ないだけ)。
+func _cull_colliders() -> void:
+	var used := {}
+	for chain: SpringChain in _ordered_springs:
+		if chain.reach < 0.0:
+			chain.reach = _chain_reach(chain)
+		if chain.collider_indices.is_empty() or not cull_colliders_enabled or chain.reach <= 0.0:
+			chain.active_colliders = chain.collider_indices
+		else:
+			var js0: JointState = chain.joints[0]
+			var hp := chain.prev_root_parent_xf * js0.rest_local_pos
+			var hc := chain.cur_root_parent_xf * js0.rest_local_pos
+			var sc := maxf(_uniform_scale(chain.cur_root_parent_xf.basis), _uniform_scale(chain.prev_root_parent_xf.basis))
+			var cc := (hp + hc) * 0.5
+			var cr := hp.distance_to(hc) * 0.5 + (chain.reach + 0.05) * sc
+			var out: Array[int] = []
+			for ci in chain.collider_indices:
+				var cdef: ColliderDef = colliders[ci]
+				if cdef == null:
+					continue
+				var col_r := cdef.w_radius if cdef.w_radius > 0.0 else cdef.radius
+				var bc: Vector3
+				var br: float
+				if cdef.shape == "sphere":
+					bc = (cdef.prev_w_p0 + cdef.cur_w_p0) * 0.5
+					br = cdef.prev_w_p0.distance_to(cdef.cur_w_p0) * 0.5 + col_r
+				elif cdef.shape == "capsule":
+					bc = (cdef.prev_w_p0 + cdef.cur_w_p0 + cdef.prev_w_p1 + cdef.cur_w_p1) * 0.25
+					br = maxf(maxf(bc.distance_to(cdef.prev_w_p0), bc.distance_to(cdef.cur_w_p0)),
+						maxf(bc.distance_to(cdef.prev_w_p1), bc.distance_to(cdef.cur_w_p1))) + col_r
+				else:
+					out.append(ci)  # 内側に閉じ込める形・平面は、遠くても効くので必ず見る
+					continue
+				if bc.distance_to(cc) <= br + cr:
+					out.append(ci)
+			chain.active_colliders = out
+		for ci in chain.active_colliders:
+			used[ci] = true
+	_active_collider_ids.clear()
+	for ci in used:
+		_active_collider_ids.append(int(ci))
+
+
+## 鎖の先端が根元 (最初の関節の頭) から離れられる最大の距離 (縮尺 1 のとき)。
+## 関節が順に親子でない鎖・根元の親が揺れものの鎖は、頭の位置が別の所で決まるので 0 (選ばない) にする。
+func _chain_reach(chain: SpringChain) -> float:
+	if chain.root_parent_is_spring or chain.joints.is_empty():
+		return 0.0
+	var total := 0.0
+	var max_hit := 0.0
+	for j_idx in range(chain.joints.size()):
+		var js: JointState = chain.joints[j_idx]
+		if j_idx > 0:
+			var prev_js: JointState = chain.joints[j_idx - 1]
+			if not (js.has_parent and _same_node_ref(js.parent_ref, prev_js.node_ref)):
+				return 0.0
+		var s := maxf(maxf(absf(js.rest_local_scale.x), absf(js.rest_local_scale.y)), absf(js.rest_local_scale.z))
+		total += js.bone_length * maxf(s, 1.0)
+		max_hit = maxf(max_hit, js.hit_radius)
+	return total + max_hit
+
+
+func _interpolate_colliders(t: float, ids: Array[int]) -> void:
+	for i in ids:
 		var cdef: ColliderDef = colliders[i]
 		if cdef == null:
 			continue
@@ -554,6 +632,15 @@ func _interpolate_colliders(t: float) -> void:
 			elif cdef.shape == "plane":
 				var n := cdef.prev_w_normal.lerp(cdef.cur_w_normal, t)
 				cdef.w_normal = n.normalized() if n.length_squared() > 1e-8 else cdef.cur_w_normal
+		var col_r := cdef.w_radius if cdef.w_radius > 0.0 else cdef.radius
+		if cdef.shape == "sphere":
+			cdef.bs_c = cdef.w_p0
+			cdef.bs_r = col_r
+		elif cdef.shape == "capsule":
+			cdef.bs_c = (cdef.w_p0 + cdef.w_p1) * 0.5
+			cdef.bs_r = cdef.w_p0.distance_to(cdef.w_p1) * 0.5 + col_r
+		else:
+			cdef.bs_r = -1.0
 
 
 func _capture_frame_chains() -> void:
@@ -587,6 +674,10 @@ func _commit_frame_state() -> void:
 		cdef.prev_w_p1 = cdef.cur_w_p1
 		cdef.prev_w_normal = cdef.cur_w_normal
 		cdef.has_prev_world = true
+		# 補間を省いたコライダーも、コマの終わりの位置にそろえておく
+		cdef.w_p0 = cdef.cur_w_p0
+		cdef.w_p1 = cdef.cur_w_p1
+		cdef.w_normal = cdef.cur_w_normal
 	for chain: SpringChain in _ordered_springs:
 		chain.prev_center_xf = chain.cur_center_xf
 		chain.prev_root_parent_xf = chain.cur_root_parent_xf
@@ -710,7 +801,7 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 			# World-space colliders:
 			# 1) extra_colliders (手・前腕) -> 2) VRM固有コライダーマルチパス tail_world 判定(体幹・頭最優先) -> 3) 床
 			var need_floor := floor_collision_enabled and not chain.is_bust
-			if chain_has_extra or not chain.collider_indices.is_empty() or need_floor:
+			if chain_has_extra or not chain.active_colliders.is_empty() or need_floor:
 				var tail_world := center_xf * next_tail
 				var tail_before := tail_world
 
@@ -722,13 +813,18 @@ func _step_once(dt: float, interp_t: float, _is_last_step: bool) -> void:
 						tail_world = _apply_collider_to_tail(cdef_ex, tail_world, head_world, scaled_hit_r, scaled_len)
 
 				# Multi-pass VRM collider resolution (up to 3 passes, exits early if converged; final priority)
-				if not chain.collider_indices.is_empty():
+				if not chain.active_colliders.is_empty():
 					for _pass in range(3):
 						var pass_hit := false
-						for col_idx in chain.collider_indices:
+						for col_idx in chain.active_colliders:
 							var cdef: ColliderDef = colliders[col_idx]
 							if cdef == null:
 								continue
+							# 囲む球の外なら当たらない (球はこれが当たりの判定そのもの、カプセルはそれより広い)
+							if cdef.bs_r >= 0.0:
+								var rr := cdef.bs_r + scaled_hit_r
+								if tail_world.distance_squared_to(cdef.bs_c) >= rr * rr:
+									continue
 							var next_tw := _apply_collider_to_tail(cdef, tail_world, head_world, scaled_hit_r, scaled_len)
 							if next_tw.distance_squared_to(tail_world) > 1e-10:
 								tail_world = next_tw

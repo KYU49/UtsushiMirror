@@ -313,6 +313,43 @@ func _run_tests() -> bool:
 	ok = _check("dt=0 フレームでも前回ポーズが保持されチラつかない", rot_before.angle_to(rot_after) < 1e-4) and ok
 	skel_dt0.free()
 
+	# 9b) 遠いコライダーを外しても、全部を見たときと同じ動きになる (体を大きく動かし、揺れものを体へ当てる)
+	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
+		var tails := []
+		var hits := 0
+		for cull in [false, true]:
+			var res_c: Dictionary = VrmLoaderScript.load_vrm(ProjectSettings.globalize_path(rel))
+			if not bool(res_c.get("ok", false)):
+				break
+			var vc = res_c["runtime"]
+			root_node.add_child(vc)
+			vc.manual_step_only = true
+			vc.spring_bone.cull_colliders_enabled = cull
+			vc.spring_bone.external_wind = Vector3(2.0, 0.0, 1.0)
+			for f in range(90):
+				var a := float(f) * 0.21
+				vc.direct_bone_overrides["head"] = Quaternion(Vector3.UP, sin(a) * 0.7) * Quaternion(Vector3.RIGHT, cos(a * 0.7) * 0.5)
+				vc.direct_bone_overrides["spine"] = Quaternion(Vector3.FORWARD, sin(a * 1.3) * 0.4)
+				vc.direct_bone_overrides["leftUpperArm"] = Quaternion(Vector3.FORWARD, -1.2 + sin(a) * 0.8)
+				vc.direct_bone_overrides["rightUpperArm"] = Quaternion(Vector3.FORWARD, 1.2 - cos(a) * 0.8)
+				vc.direct_hips_offset = Vector3(sin(a) * 0.15, 0.0, cos(a) * 0.1)
+				vc.has_direct_hips_offset = true
+				vc.step(1.0 / 15.0 if f % 2 == 0 else 1.0 / 60.0)
+				if cull:
+					for sp in vc.spring_bone.springs:
+						hits += sp.collider_indices.size() - sp.active_colliders.size()
+			var tl := []
+			for sp in vc.spring_bone.springs:
+				for js in sp.joints:
+					tl.append(js.current_tail)
+			tails.append(tl)
+			vc.free()
+		if tails.size() == 2:
+			var max_d := 0.0
+			for i in range(tails[0].size()):
+				max_d = maxf(max_d, (tails[0][i] as Vector3).distance_to(tails[1][i]))
+			ok = _check("遠いコライダーを外しても同じ動き: %s (差の最大 %s m、外した数 %d)" % [rel.get_file(), str(max_d), hits], max_d < 1e-5) and ok
+
 	# 10) Real sample models stability (60 frames with motion + wind)
 	for rel in ["res://../assets/samples/AsorGekki/麻生_月季.vrm", "res://../assets/samples/MikagamiEi/美鏡エイ.vrm"]:
 		var path := ProjectSettings.globalize_path(rel)

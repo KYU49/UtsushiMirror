@@ -41,10 +41,20 @@ if [[ -n "$UMSET" ]]; then
   cli rpc import_settings "{\"path\":\"$UMSET\"}" >/dev/null || echo "import_settings failed"
 fi
 sleep 2
+# 書き出しの間に使った CPU の時間 (絞った枠の cgroup 全体。ffmpeg と Xvfb も入る)
+CG="/sys/fs/cgroup$(cut -d: -f3 /proc/$APP/cgroup 2>/dev/null)"
+cpu_us() { awk '/^usage_usec/ {print $2}' "$CG/cpu.stat" 2>/dev/null || echo 0; }
+C0=$(cpu_us)
+rm -f /tmp/ummin_stop
+python3 "$(dirname "$0")/cpu_sampler.py" "$CG" /tmp/ummin_stop > /tmp/ummin_cpu.txt &
+SAMP=$!
 START=$(date +%s.%N)
 cli render-sequence "$SEQ"
 END=$(date +%s.%N)
-echo "BENCH_WALL_SEC=$(echo "$END - $START" | bc 2>/dev/null || python3 -c "print($END-$START)")"
+C1=$(cpu_us)
+touch /tmp/ummin_stop; wait $SAMP; cat /tmp/ummin_cpu.txt
+echo "BENCH_WALL_SEC=$(python3 -c "print(round($END-$START,2))")"
+echo "BENCH_CPU_SEC=$(python3 -c "print(round(($C1-$C0)/1e6,2))")"
 cli rpc shutdown '{}' >/dev/null 2>&1
 sleep 1
 kill "$APP" 2>/dev/null
