@@ -308,6 +308,13 @@ func get_vcam_status() -> Dictionary:
 	return parsed
 
 
+## Min (GPU の無い PC) で、時間割に指定が無いときの速さの既定。
+## 1.5 コアの VM で 30 分の動画がほぼ 30 分で書き出せるくらい (見た目の効果はそのまま、細かさとコマ数を落とす)
+const MIN_RENDER_FPS := 15
+const MIN_RENDER_SCALE := 0.5
+const MIN_ENCODER_PRESET := "veryfast"
+
+
 func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	if bridge == null or output_viewport == null:
 		return {"ok": false, "error": "Bridge or OutputViewport unavailable"}
@@ -329,11 +336,12 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var reset_before: bool = bool(seq.get("reset_before_start", false))
 	var tracks: Dictionary = seq.get("tracks", {})
 	# 速さのための指定 (GPU の無い PC 向け)
-	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps
-	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する
+	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps (Min は 15)
+	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する (既定 1、Min は 0.5)
 	#   encoder_preset / crf / encoder_threads: mp4 の圧縮の速さ・画質・スレッド数
-	var render_fps: int = clampi(int(seq.get("render_fps", fps)), 1, fps)
-	var render_scale: float = clampf(float(seq.get("render_scale", 1.0)), 0.25, 1.0)
+	var is_min: bool = bool(app_ctrl.get("min_edition"))
+	var render_fps: int = clampi(int(seq.get("render_fps", mini(fps, MIN_RENDER_FPS) if is_min else fps)), 1, fps)
+	var render_scale: float = clampf(float(seq.get("render_scale", MIN_RENDER_SCALE if is_min else 1.0)), 0.25, 1.0)
 	var rw: int = maxi(int(round(float(width) * render_scale / 2.0)) * 2, 64)
 	var rh: int = maxi(int(round(float(height) * render_scale / 2.0)) * 2, 64)
 	if bridge.has_method("set_recording_options"):
@@ -341,6 +349,8 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 		for k in [["encoder_preset", "preset"], ["crf", "crf"], ["encoder_threads", "threads"]]:
 			if seq.has(k[0]):
 				eo[k[1]] = seq[k[0]]
+		if is_min and not eo.has("preset"):
+			eo["preset"] = MIN_ENCODER_PRESET
 		if rw != width or rh != height:
 			eo["out_width"] = width
 			eo["out_height"] = height

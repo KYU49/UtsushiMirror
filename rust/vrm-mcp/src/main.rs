@@ -76,7 +76,18 @@ fn timeout_secs_for(method: &str, default_secs: u64) -> u64 {
 }
 
 fn call_viewer(ws: &str, method: &str, params: Value) -> Result<Value> {
-    call_viewer_with_timeout(ws, method, params, timeout_secs_for(method, 30))
+    let mut secs = timeout_secs_for(method, 30);
+    if method == "render_sequence" && std::env::var("VRMVIEWER_TIMEOUT_SEC").is_err() {
+        secs = secs.max(render_sequence_timeout_secs(&params));
+    }
+    call_viewer_with_timeout(ws, method, params, secs)
+}
+
+/// 時間割の書き出しを待つ長さ。GPU の無い遅い PC では動画の長さの何倍もかかるので、長さに合わせて延ばす
+/// (動画 1 秒につき 30 秒 + 10 分)。
+fn render_sequence_timeout_secs(params: &Value) -> u64 {
+    let dur = params.get("duration_sec").and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0);
+    (dur * 30.0 + 600.0).ceil() as u64
 }
 
 fn call_viewer_with_timeout(ws: &str, method: &str, params: Value, timeout_secs: u64) -> Result<Value> {
@@ -384,6 +395,10 @@ fn tool_definitions() -> Value {
                     "duration_sec": { "type": "number" },
                     "reset_before_start": { "type": "boolean", "default": false },
                     "lipsync_audio": { "type": "boolean", "default": true },
+                    "render_fps": { "type": "integer", "description": "Distinct frames drawn per second (the rest repeat). Lower is faster. Default: fps (UtsushiMirrorMin: 15)." },
+                    "render_scale": { "type": "number", "description": "Draw at this fraction of width x height (0.25-1) and upscale. Lower is faster. Default: 1 (UtsushiMirrorMin: 0.5)." },
+                    "encoder_preset": { "type": "string", "enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"], "description": "x264 speed preset for mp4. Faster presets make larger files. Default: fast (UtsushiMirrorMin: veryfast)." },
+                    "crf": { "type": "integer", "description": "x264 quality for mp4 (lower is better and larger). Default 18." },
                     "tracks": { "type": "object" }
                 },
                 "required": ["output_path", "duration_sec"]
@@ -999,6 +1014,13 @@ mod tests {
         assert!(arr.iter().any(|t| t["name"] == "vrm_render_sequence"));
         assert!(arr.iter().any(|t| t["name"] == "vrm_set_posture"));
         assert!(arr.iter().any(|t| t["name"] == "vrm_set_window"));
+    }
+
+    #[test]
+    fn render_sequence_waits_longer_for_long_videos() {
+        assert_eq!(render_sequence_timeout_secs(&json!({})), 600);
+        // 30 分の動画は 15 時間 10 分まで待つ
+        assert_eq!(render_sequence_timeout_secs(&json!({ "duration_sec": 1800.0 })), 54_600);
     }
 
     #[test]
