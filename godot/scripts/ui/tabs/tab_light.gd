@@ -175,22 +175,19 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_key_e = UiWidgets.slider(pair[1], "Key 強さ", 0.0, 4.0, 0.05, 1.15, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_energy": v}), is_sync)
 
-	c_det["body"].add_child(HSeparator.new())
-	pair = _color_pair(c_det["body"])
+	pair = _color_pair(c_det["body"], true)
 	_cp_fill = UiWidgets.color_row(pair[0], "Fill 色", Color("#dce8ff"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"fill_color": "#" + col.to_html(false)}), is_sync)
 	_sl_fill_e = UiWidgets.slider(pair[1], "Fill 強さ", 0.0, 3.0, 0.05, 0.42, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"fill_energy": v}), is_sync)
 
-	c_det["body"].add_child(HSeparator.new())
-	pair = _color_pair(c_det["body"])
+	pair = _color_pair(c_det["body"], true)
 	_cp_rim = UiWidgets.color_row(pair[0], "Rim 色", Color("#ffffff"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"rim_color": "#" + col.to_html(false)}), is_sync)
 	_sl_rim_e = UiWidgets.slider(pair[1], "Rim 強さ", 0.0, 3.0, 0.05, 0.55, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"rim_energy": v}), is_sync)
 
-	c_det["body"].add_child(HSeparator.new())
-	pair = _color_pair(c_det["body"])
+	pair = _color_pair(c_det["body"], true)
 	_cp_amb = UiWidgets.color_row(pair[0], "環境光色", Color("#e6ebf5"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_color": "#" + col.to_html(false)}), is_sync)
 	_sl_amb_e = UiWidgets.slider(pair[1], "環境光強さ", 0.0, 2.0, 0.02, 0.45, func(v: float):
@@ -330,7 +327,12 @@ func sync(st: Dictionary) -> void:
 
 
 ## 光の色と強さを 1 組にする。幅が足りれば横に、足りなければ縦に (色が先) 並ぶ。戻り値: [色を入れる所, 強さを入れる所]
-static func _color_pair(parent: VBoxContainer) -> Array:
+## with_sep: 前の組との間に区切り線を入れる (縦に並んだときだけ見せる)
+static func _color_pair(parent: VBoxContainer, with_sep: bool = false) -> Array:
+	var sep: HSeparator = null
+	if with_sep:
+		sep = HSeparator.new()
+		parent.add_child(sep)
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 18)
 	flow.add_theme_constant_override("v_separation", 7)
@@ -342,4 +344,6 @@ static func _color_pair(parent: VBoxContainer) -> Array:
 	strength.custom_minimum_size.x = 330
 	strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	flow.add_child(strength)
+	if sep != null:
+		flow.sort_children.connect(func(): sep.visible = strength.position.y > 1.0)
 	return [col, strength]
