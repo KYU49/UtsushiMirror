@@ -105,4 +105,9 @@ const HELP := {
 	"アニメーション一覧": "Click to play. Motions you added (captured from video, recorded, or placed in the presets folder) can be deleted by right-clicking.",
 	"左右を反転して取り込む": "Off: the model moves the same way as the video (right hand up in the video = model's right hand up). On: mirrored.",
 	"動きを記録して VRMA にする": "Records the model's body, fingers, expressions and gaze, driven by tracking or anything else, from start to stop and saves it as a VRMA (.vrma), exactly as you see it.\nSaved in the presets animations folder and listed on the Pose & Motion tab.",
+	"口の動き": "From audio: matches the mouth to an audio or video file. Dropping a file onto the main window also starts it. If \"Play Audio\" is off, start it together with the sound played by another app.\nFrom text: moves the mouth from the reading (kana) of the text. No sound is played.",
+	"姿勢 (座る・立つ)": "Sitting changes only the hips and legs. Upper-body motions (peace sign, etc.), expressions and lip sync keep working. You cannot walk while seated.",
+	"手に持つ小物": "The size is remembered per prop. While tracking, the prop follows your hand. Drinks tilt toward the mouth as they get close, microphones point at the mouth and phone screens face the face. A stand mic is grabbed when your hand comes near. An arm mic needs no hand and sits slightly below and in front of the mouth.",
+	"動くライティング": "Light layouts, colors and motion written in YAML. Put a .yaml file in the folder and it appears here. Stopping returns to your original lights.",
+	"背景モード": "The background of the main window. The background for OBS, recording and screenshots can be set separately on the Output & Recording tab.\nVideos play as-is if .ogv; mp4 and others are converted with FFmpeg first (no sound). \"Ping-Pong\" makes a back-and-forth video with FFmpeg.",
 }

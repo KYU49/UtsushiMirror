@@ -9,7 +9,6 @@ const STYLE_ORDER := ["none", "anime", "cinema", "drama", "painterly", "noir", "
 var _win
 var _style_btns: Dictionary = {} # style_id -> Button
 var _cur_style: String = "__init__"
-var _lbl_style_desc: Label
 var _sl_strength: HSlider
 
 var _ef_sliders: Dictionary = {} # key -> HSlider
@@ -54,11 +53,6 @@ func build(win, vb: VBoxContainer) -> void:
 		)
 		sg.add_child(b)
 		_style_btns[pid] = b
-
-	_lbl_style_desc = Label.new()
-	_lbl_style_desc.theme_type_variation = "DimLabel"
-	_lbl_style_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	c_sty["body"].add_child(_lbl_style_desc)
 
 	_sl_strength = UiWidgets.slider(c_sty["body"], "効果の強さ", 0.0, 1.0, 0.02, 1.0, func(v: float):
 		if _win.controller != null:
@@ -278,10 +272,6 @@ func sync(st: Dictionary) -> void:
 		for pid in _style_btns.keys():
 			var b: Button = _style_btns[pid]
 			b.theme_type_variation = "AccentButton" if str(pid) == style else ""
-		if PostEffectsScript.PRESETS.has(style):
-			_lbl_style_desc.text = I18n.t(str(PostEffectsScript.PRESETS[style][1]))
-		else:
-			_lbl_style_desc.text = I18n.t("プリセットから個別に微調整されたカスタム状態です。")
 
 	_sl_strength.value = float(ef.get("strength", 1.0))
 	for k in _ef_sliders.keys():

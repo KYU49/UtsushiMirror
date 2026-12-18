@@ -1021,6 +1021,7 @@ const STRINGS := {
 	"動きの速さ (倍)": "Motion Speed (x)",
 	"足を閉じて座る": "Sit with Legs Together",
 	"解除": "Clear",
+	"マスコット中は、メイン画面を Alt + 左ドラッグで動かせます。クリックスルーはタスクトレイから解除できます。": "In mascot mode, Alt + left-drag the main window to move it. Click-through can be turned off from the tray icon.",
 	"再生中のモーションを止めて、待機の姿に戻します": "Stops the playing motion and returns to the idle pose",
 	"座ると腰から下だけが座る動きになります。上半身のモーション (ピースなど)・表情・口パクはそのまま使えます。座っている間は歩けません。": "Sitting changes only the hips and legs. Upper-body motions (peace sign, etc.), expressions and lip sync keep working. You cannot walk while seated.",
 	"その名前の動きがありません: ": "No animation with that name: ",

@@ -59,7 +59,6 @@ func build(win, vb: VBoxContainer) -> void:
 		if _win.controller != null:
 			_win.controller.set_language_mode(v)
 	, is_sync, 180)
-	UiWidgets.note(c_lang["body"], "現在のアプリ全体の表示言語を切り替えます。「Auto」は OS が日本語のとき日本語、それ以外の言語のとき英語を表示します。")
 
 	# ---- API サーバー
 	var c_srv: Dictionary = UiWidgets.card(vb, "外部連携サーバー (WebSocket / OSC・VMC)")
@@ -270,7 +269,6 @@ func build(win, vb: VBoxContainer) -> void:
 
 	# ---- 設定のリセット
 	var c_cfg: Dictionary = UiWidgets.card(vb, "設定のリセット")
-	UiWidgets.note(c_cfg["body"], "設定の保存・再読込・書き出し・読み込みは画面下のフッターからいつでも行えます。")
 
 	var b_rst_all := Button.new()
 	b_rst_all.text = I18n.t("全設定を初期値に戻す")

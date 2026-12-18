@@ -43,7 +43,6 @@ func build(win, vb: VBoxContainer) -> void:
 	audio_box = VBoxContainer.new()
 	audio_box.add_theme_constant_override("separation", 7)
 	body.add_child(audio_box)
-	UiWidgets.note(audio_box, "音声・動画ファイル (mp3 / wav / ogg / flac / m4a / mp4 / mov / mkv など) に口を合わせます。「音も鳴らす」がオフのときは、別のソフトで流す音と同時に始めてください。ファイルをウィンドウへドロップしても始まります。")
 	var exts := PackedStringArray()
 	for e in LipSyncScript.MEDIA_EXTS:
 		exts.append("*." + str(e))
@@ -103,7 +102,6 @@ func build(win, vb: VBoxContainer) -> void:
 	text_box = VBoxContainer.new()
 	text_box.add_theme_constant_override("separation", 7)
 	body.add_child(text_box)
-	UiWidgets.note(text_box, "文の読み (かな) から、それらしく口を動かします。音は出ません。")
 	var trow := HBoxContainer.new()
 	trow.add_theme_constant_override("separation", 8)
 	text_box.add_child(trow)

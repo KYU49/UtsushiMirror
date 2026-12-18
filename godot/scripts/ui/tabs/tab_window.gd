@@ -129,8 +129,6 @@ func build(win, vb: VBoxContainer) -> void:
 	)
 	_lbl_video_status = UiWidgets.note(c_bg["body"], "")
 	_lbl_video_status.visible = false
-	UiWidgets.note(c_bg["body"], "動画は .ogv ならそのまま、mp4 などは FFmpeg で変換してから流します (音は出しません)。「行って戻る」は FFmpeg で往復の動画を作ります。")
-	UiWidgets.note(c_bg["body"], "メインウィンドウの背景です。OBS / 録画 / スクショ用の背景は「配信・録画」タブで個別に設定できます。")
 
 	# ---- ウィンドウ状態
 	var c_win: Dictionary = UiWidgets.card(vb, "ウィンドウ状態 (デスクトップマスコット)")
@@ -154,6 +152,7 @@ func build(win, vb: VBoxContainer) -> void:
 		if _win.controller != null:
 			_win.controller.bg_manager.apply_background({"mode": "transparent_window"})
 			_win.controller.bg_manager.apply_window({"transparent": true, "borderless": true, "always_on_top": true})
+			_win.show_snackbar(I18n.t("マスコット中は、メイン画面を Alt + 左ドラッグで動かせます。クリックスルーはタスクトレイから解除できます。"), "", Callable(), 8.0)
 	)
 	mrow.add_child(b_mascot)
 
@@ -164,7 +163,6 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.bg_manager.restore_normal_window()
 	)
 	mrow.add_child(b_norm)
-	UiWidgets.note(c_win["body"], "マスコット中はメイン画面で Alt + 左ドラッグで位置移動できます。クリックスルーはタスクトレイから解除可能です。")
 
 	# ---- ウィンドウサイズ
 	var c_sz: Dictionary = UiWidgets.card(vb, "メインウィンドウサイズ")

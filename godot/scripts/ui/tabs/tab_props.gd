@@ -17,7 +17,6 @@ var _lbl_phone: Label
 var _dlg_phone: FileDialog
 var _chk_stand_auto: CheckBox
 var _sl_stand_h: HSlider
-var _lbl_prop_note: Label
 
 
 func build(win, vb: VBoxContainer) -> void:
@@ -97,7 +96,6 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_stand_h = UiWidgets.slider(c_prop["body"], "マイクの高さ (m)", 0.5, 2.2, 0.01, 1.45, func(v: float):
 		if _win.controller != null:
 			_win.controller.set_prop_options({"stand_height": v}), is_sync)
-	_lbl_prop_note = UiWidgets.note(c_prop["body"], "大きさは小物ごとに覚えます。トラッキング中は、手の動きに合わせて持ちます。飲み物は口へ近づけるほど口の方へ傾き、マイクは口へ、スマホの画面は顔へ向きます。スタンドマイクは、手を近づけると棒やマイクをつかみます。アーム付きマイクは手を使わず、口の少し下・前に置き、ポップガードが顔に当たらない所で止まります。")
 
 
 func _refresh_prop_ui() -> void:

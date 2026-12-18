@@ -197,7 +197,6 @@ func build(win, vb: VBoxContainer) -> void:
 			_win.controller.posture.apply({"legs_closed": on}),
 		is_sync
 	)
-	UiWidgets.note(c_post["body"], "座ると腰から下だけが座る動きになります。上半身のモーション (ピースなど)・表情・口パクはそのまま使えます。座っている間は歩けません。")
 
 	# ---- アニメーション一覧 (コンパクトな専用スクロール枠)
 	var c_list: Dictionary = UiWidgets.card(vb, "アニメーション一覧")

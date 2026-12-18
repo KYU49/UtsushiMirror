@@ -84,7 +84,6 @@ func build(win, vb: VBoxContainer) -> void:
 	_sl_tx = UiWidgets.slider(c_tgt["body"], "目標 X (m)", -2.0, 2.0, 0.01, 0.0, func(_v: float): push_cam.call(), is_sync)
 	_sl_ty = UiWidgets.slider(c_tgt["body"], "目標 Y (高さ m)", 0.0, 2.5, 0.01, 0.95, func(_v: float): push_cam.call(), is_sync)
 	_sl_tz = UiWidgets.slider(c_tgt["body"], "目標 Z (m)", -2.0, 2.0, 0.01, 0.0, func(_v: float): push_cam.call(), is_sync)
-	UiWidgets.note(c_tgt["body"], "メイン画面操作: 左ドラッグ=回転 / Shift+左または中ドラッグ=平行移動 / ホイール=ズーム / Alt+左ドラッグ=枠なしウィンドウ移動")
 
 
 func sync(st: Dictionary) -> void:

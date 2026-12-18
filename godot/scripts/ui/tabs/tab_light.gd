@@ -159,7 +159,6 @@ func build(win, vb: VBoxContainer) -> void:
 		_win.controller.dynamic_lighting.reload()
 		_win.show_snackbar(I18n.tf("動くライティングを読み込み直しました (%d 件)", [_dyn_ids.size() - 1])))
 	dyn_row.add_child(b_dyn_rel)
-	UiWidgets.note(c_dyn["body"], "ライトの並び・色・動きを YAML で書いたものです。フォルダに .yaml を置くと、ここに並びます。止めると元のライトに戻ります。")
 	_fill_dyn_options()
 
 	# ---- ライト詳細
