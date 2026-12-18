@@ -886,8 +886,26 @@ func show_snackbar(message: String, action_text: String = "", action: Callable =
 		_sb_btn.visible = true
 	else:
 		_sb_btn.visible = false
+	_fit_snackbar_width()
 	_sb_holder.visible = true
 	_sb_timer.start(maxf(seconds, 0.5))
+
+
+## 折り返す文字の欄は、そのままだと最小の幅 (180px) で折り返して縦に伸びる。
+## 文の長さに合わせて、ウィンドウに収まる範囲で欄を広げる。
+func _fit_snackbar_width() -> void:
+	var font: Font = _sb_lbl.get_theme_font("font")
+	var fsize: int = _sb_lbl.get_theme_font_size("font_size")
+	var text_w := 0.0
+	for line in _sb_lbl.text.split("\n"):
+		text_w = maxf(text_w, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x)
+	var buttons_w := _sb_close.get_combined_minimum_size().x + 10.0
+	if _sb_btn.visible:
+		buttons_w += _sb_btn.get_combined_minimum_size().x + 10.0
+	# 左右の余白 24+24、色の帯 4、内側の余白 14+12、少しの遊び
+	var avail := float(size.x) - 48.0 - 4.0 - 26.0 - buttons_w - 8.0
+	_sb_lbl.custom_minimum_size.x = clampf(ceilf(text_w) + 2.0, 180.0, maxf(180.0, avail))
+	_sb_panel.reset_size()
 
 
 func hide_snackbar() -> void:
