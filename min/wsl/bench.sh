@@ -61,6 +61,8 @@ C1=$(cpu_us)
 touch /tmp/ummin_stop; wait $SAMP; cat /tmp/ummin_cpu.txt
 echo "BENCH_WALL_SEC=$(python3 -c "print(round($END-$START,2))")"
 echo "BENCH_CPU_SEC=$(python3 -c "print(round(($C1-$C0)/1e6,2))")"
+# 枠の中で一番多く使ったメモリ (MB)
+[[ -r "$CG/memory.peak" ]] && echo "BENCH_MEM_PEAK_MB=$(( $(cat "$CG/memory.peak") / 1048576 ))"
 cli rpc shutdown '{}' >/dev/null 2>&1
 sleep 1
 kill "$APP" 2>/dev/null
