@@ -53,6 +53,20 @@ Optional components for specific features:
 
 ---
 
+## Linux Version (UtsushiMirrorMin) — Limited Edition
+
+> **The Linux version is a reduced edition.** It is meant for rendering videos inside a Linux machine without a GPU (e.g. a VM), controlled from MCP / CLI. It cannot do everything the Windows version does.
+
+- **No on-screen controls**: there is no Settings window, right-click menu, hotkeys or tray icon. Control it only through WebSocket commands (the bundled `vrmviewer-cli` and `vrmviewer-mcp --min`).
+- **Not available**: webcam tracking, motion capture from video and motion recording, hand-held props, Spout2 output for OBS, virtual camera, VMC send/receive, hotkeys, transparent / always-on-top / click-through window.
+- **Available**: models, expressions and lip sync (from audio or text), poses and animations, camera, lighting, look & effects, background, screenshots, recording and timeline video rendering.
+- **Sitting / standing** (`set_posture`): while seated, the upper body, face and mouth still follow animations, expressions and lip sync (also available in the Windows version through MCP / CLI).
+- Rendering runs on the CPU (Mesa software rendering) and is slow. Make videos with frame-by-frame timeline rendering (`render_sequence`).
+
+**Install**: download `UtsushiMirrorMin-vX.Y.Z-linux-x86_64.tar.gz` from [Releases](https://github.com/KYU49/UtsushiMirror/releases), extract it, install the packages listed in its `README.md` (Xvfb, Mesa, FFmpeg, ...) and start it with `./run_min.sh`. Runs on x86_64 Linux with glibc 2.30 or later (Ubuntu 20.04 / Debian 11 or newer).
+
+---
+
 ## Uninstallation
 
 UtsushiMirror has no installer and writes no registry keys (except if you explicitly register the OBS Virtual Camera driver).
@@ -268,6 +282,8 @@ Example MCP client config:
   }
 }
 ```
+
+Useful MCP tools include `vrm_set_posture` (sit / stand with sit-down and stand-up motions; upper-body animations, expressions and lip sync keep working while seated) and `vrm_render_sequence` (frame-by-frame video rendering from a timeline, with `posture` / `talk` / `lipsync` / `commands` tracks).
 
 ---
 
