@@ -19,6 +19,7 @@ const VrmArmAvoidanceScript := preload("res://scripts/vrm/vrm_arm_avoidance.gd")
 const VrmHandContactScript := preload("res://scripts/vrm/vrm_hand_contact.gd")
 const VrmHandClearanceScript := preload("res://scripts/vrm/vrm_hand_clearance.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
+const PostureLayerScript := preload("res://scripts/core/posture_layer.gd")
 
 var model_path: String = ""
 var vrm_version: String = "1.0"
@@ -42,6 +43,8 @@ var model_meshes: Array[MeshInstance3D] = []
 # External / Layered pose & animation hooks
 var animation_player = null # VrmaPlayer set in Milestone 3
 var procedural_idle = null # ProceduralIdle set in Milestone 3
+## 下半身の姿勢 (座る・立つ。core/posture_layer.gd)。普段のモーションの後に、腰と脚を上書きする
+var posture_layer = null
 var direct_bone_overrides: Dictionary = {} # human_bone -> Quaternion
 ## 直接指定の効き具合 (0-1)。無いボーンは 1。ポーズをなめらかに出し入れするときに使う
 var direct_bone_weights: Dictionary = {} # human_bone -> float
@@ -128,6 +131,12 @@ func step(dt: float) -> void:
 			anim_has_lookat = true
 			anim_lookat_target = anim_res.get("lookat_target", Vector3.ZERO)
 		anim_gaze = anim_res.get("gaze", null)
+
+	if posture_layer != null:
+		var layer_res: Dictionary = posture_layer.sample_layer(dt, humanoid)
+		if not layer_res.is_empty():
+			var base_playing: bool = animation_player != null and animation_player.playing
+			hips_delta = PostureLayerScript.merge_into(composed_bones, hips_delta, layer_res, base_playing)
 
 	var idle_blink_weight := 0.0
 	var idle_saccade := Vector3.ZERO

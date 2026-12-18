@@ -370,7 +370,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vrm_render_sequence",
-            "description": "Render a deterministic zero-drop frame-by-frame video sequence (MP4 or transparent WebM) from a JSON timeline of animations, camera, expressions, bones, lookat, lighting keyframes, and optional audio_path.",
+            "description": "Render a deterministic zero-drop frame-by-frame video sequence (MP4 or transparent WebM) from a JSON timeline. Best way to make videos on a slow PC without a GPU: every motion advances exactly one frame per frame, so the mouth never drifts from the audio. tracks: animations [{time_sec, name, looping, speed, blend_sec}], camera / expressions / bones / lookat / lighting keyframes, posture [{time_sec, posture: sit|stand, instant, speed}], lipsync [{time_sec, path, offset_sec, intensity, emotion}] (the audio is mixed into the video unless audio_path is given or lipsync_audio is false), talk [{time_sec, text, duration_sec, speed, intensity}], commands [{time_sec, method, params}] (call any viewer method at that time, e.g. set_background, effects.set, set_lighting, apply_camera_preset, play_animation, set_expressions, load_bundled_vrm). Cues at the same time run in the order written. The result lists command_errors if any cue failed.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -383,6 +383,7 @@ fn tool_definitions() -> Value {
                     "audio_path": { "type": "string" },
                     "duration_sec": { "type": "number" },
                     "reset_before_start": { "type": "boolean", "default": false },
+                    "lipsync_audio": { "type": "boolean", "default": true },
                     "tracks": { "type": "object" }
                 },
                 "required": ["output_path", "duration_sec"]
@@ -549,6 +550,196 @@ fn tool_definitions() -> Value {
     ])
 }
 
+/// 本体と UtsushiMirrorMin で共通に足した道具 (設定画面のタブにある操作を、外からも行えるようにする)
+fn extra_tool_definitions() -> Value {
+    let empty = json!({ "type": "object", "properties": {} });
+    let path_only = |desc: &str| json!({
+        "type": "object",
+        "properties": { "path": { "type": "string", "description": desc } },
+        "required": ["path"]
+    });
+    json!([
+        {
+            "name": "vrm_set_posture",
+            "description": "Switch the lower body between standing and sitting. Sitting plays Sitting_Enter then loops Sitting_Idle_Loop; standing plays Sitting_Exit. While seated (and during the transitions) only the hips and legs come from the posture clip: the upper body, face and hands keep following vrm_play_animation (e.g. a peace sign or a head tilt), expressions, vrm_lipsync and vrm_talk. While seated, vrm_walk is refused. Use instant to switch without the transition (e.g. at the start of a video).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "posture": { "type": "string", "enum": ["sit", "stand"] },
+                    "instant": { "type": "boolean", "default": false },
+                    "speed": { "type": "number", "description": "Speed of the sit-down / stand-up motion (0.1-4, default 1)." },
+                    "sit_down_clip": { "type": "string", "description": "Animation used to sit down (default Sitting_Enter)." },
+                    "sit_idle_clip": { "type": "string", "description": "Looping animation while seated (default Sitting_Idle_Loop)." },
+                    "stand_up_clip": { "type": "string", "description": "Animation used to stand up (default Sitting_Exit)." }
+                },
+                "required": ["posture"]
+            }
+        },
+        { "name": "vrm_get_posture", "description": "Get the current posture (stand / sit and the transition state).", "inputSchema": empty },
+        { "name": "vrm_list_bundled_models", "description": "List the VRM models bundled with the app (id, name, vrm_path).", "inputSchema": empty },
+        {
+            "name": "vrm_load_bundled_model",
+            "description": "Load a bundled VRM model by id or name (see vrm_list_bundled_models). Its bundled look (shader, lights, spring bones) is applied too.",
+            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        { "name": "vrm_reset_model_transform", "description": "Reset the model position, rotation and scale.", "inputSchema": empty },
+        {
+            "name": "vrm_set_first_person",
+            "description": "Hide or show the parts of the head that VRM firstPerson marks for first-person view.",
+            "inputSchema": { "type": "object", "properties": { "enabled": { "type": "boolean" } }, "required": ["enabled"] }
+        },
+        {
+            "name": "vrm_set_spring_bone",
+            "description": "Configure spring bones (hair, clothes): enabled, preset (default, silky, heavy, fluffy) or individual scales.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "enabled": { "type": "boolean" },
+                    "preset": { "type": "string", "enum": ["default", "silky", "heavy", "fluffy"] },
+                    "gravity_scale": { "type": "number" },
+                    "stiffness_scale": { "type": "number" },
+                    "drag_scale": { "type": "number" },
+                    "inertia_scale": { "type": "number" },
+                    "tip_flexibility": { "type": "number" },
+                    "wind_turbulence": { "type": "number" },
+                    "floor_collision": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "vrm_set_expr_block",
+            "description": "Strength (0-1) of the model's expression blocking (VRM overrideMouth / overrideBlink / overrideLookAt). 1 follows the spec; lower lets the mouth and eyes move during strong expressions.",
+            "inputSchema": { "type": "object", "properties": { "strength": { "type": "number" } }, "required": ["strength"] }
+        },
+        {
+            "name": "vrm_set_lipsync_options",
+            "description": "Lip sync settings: mouth_open (0-1.5), emotion (add light emotions from the voice), play_audio, volume (0-1).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "mouth_open": { "type": "number" },
+                    "emotion": { "type": "boolean" },
+                    "play_audio": { "type": "boolean" },
+                    "volume": { "type": "number" }
+                }
+            }
+        },
+        {
+            "name": "vrm_load_animation",
+            "description": "Load a .vrma (or .npz SMPL motion) file and register it as an animation (optionally play it).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string" },
+                    "name": { "type": "string", "description": "Name to register (default: the file name)." },
+                    "auto_play": { "type": "boolean", "default": false }
+                },
+                "required": ["path"]
+            }
+        },
+        { "name": "vrm_list_animations", "description": "List the animation names, grouped by category, and the presets folder where .vrma / .npz files can be added.", "inputSchema": empty },
+        {
+            "name": "vrm_delete_animation",
+            "description": "Move an animation file in the presets folder to the trash (bundled animations cannot be deleted).",
+            "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
+        },
+        {
+            "name": "vrm_set_animation_params",
+            "description": "Change the playing animation: speed (0-5), looping, paused, seek_sec, hand_fix (keep hands from sinking into the body).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "speed": { "type": "number" },
+                    "looping": { "type": "boolean" },
+                    "paused": { "type": "boolean" },
+                    "seek_sec": { "type": "number" },
+                    "hand_fix": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "vrm_mirror_pose",
+            "description": "Copy the directly set bone pose from one side to the other.",
+            "inputSchema": { "type": "object", "properties": { "left_to_right": { "type": "boolean", "default": true } } }
+        },
+        { "name": "vrm_camera_auto_frame", "description": "Frame the whole model with the camera.", "inputSchema": empty },
+        {
+            "name": "vrm_set_effects",
+            "description": "Look & effects: screen effect style (see vrm_list_effect_presets, e.g. none, anime) with strength 0-1, and any individual value returned by vrm_get_effects (color grading, outline, model shading ...).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "style": { "type": "string" },
+                    "strength": { "type": "number" }
+                },
+                "additionalProperties": true
+            }
+        },
+        { "name": "vrm_get_effects", "description": "Get all current look & effects values.", "inputSchema": empty },
+        { "name": "vrm_list_effect_presets", "description": "List the screen effect styles for vrm_set_effects.", "inputSchema": empty },
+        { "name": "vrm_list_shader_presets", "description": "List the saved look presets (.umshader).", "inputSchema": empty },
+        {
+            "name": "vrm_save_shader_preset",
+            "description": "Save the current look & effects as a named preset (.umshader).",
+            "inputSchema": { "type": "object", "properties": { "name": { "type": "string" } }, "required": ["name"] }
+        },
+        { "name": "vrm_export_effects", "description": "Write the look & effects settings to a file (.umshader).", "inputSchema": path_only("Output file path.") },
+        { "name": "vrm_import_effects", "description": "Read look & effects settings from a file (.umshader).", "inputSchema": path_only("File path.") },
+        { "name": "vrm_export_settings", "description": "Write all settings to a settings file (.umset).", "inputSchema": path_only("Output file path.") },
+        { "name": "vrm_import_settings", "description": "Apply a settings file (.umset): model, camera, lights, look, background and more.", "inputSchema": path_only("File path.") },
+        {
+            "name": "vrm_set_capture_options",
+            "description": "Recording options: record_lipsync_audio (mix lip sync audio into recordings), screenshots_dir, recordings_dir.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "record_lipsync_audio": { "type": "boolean" },
+                    "screenshots_dir": { "type": "string" },
+                    "recordings_dir": { "type": "string" }
+                }
+            }
+        },
+        { "name": "vrm_shutdown", "description": "Save the settings and quit the viewer.", "inputSchema": empty },
+        {
+            "name": "vrm_rpc",
+            "description": "Call any viewer WebSocket method directly (advanced). Example: method \"apply_camera_preset\" with params {\"preset\": \"bust\"}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "method": { "type": "string" },
+                    "params": { "type": "object" }
+                },
+                "required": ["method"]
+            }
+        }
+    ])
+}
+
+/// UtsushiMirrorMin で使えない道具 (ウィンドウの見た目・OBS 連携・仮想カメラ・小物)
+const MIN_HIDDEN_TOOLS: &[&str] = &[
+    "vrm_set_window",
+    "vrm_set_spout",
+    "vrm_set_vcam",
+    "vrm_set_prop",
+    "vrm_prop_action",
+    "vrm_list_props",
+];
+
+/// UtsushiMirrorMin 用か (起動の引数 `--min`、または環境変数 VRMVIEWER_EDITION=min)
+fn is_min_edition() -> bool {
+    std::env::args().any(|a| a == "--min")
+        || std::env::var("VRMVIEWER_EDITION").map(|v| v.trim().eq_ignore_ascii_case("min")).unwrap_or(false)
+}
+
+fn all_tool_definitions(min: bool) -> Value {
+    let mut tools: Vec<Value> = tool_definitions().as_array().cloned().unwrap_or_default();
+    tools.extend(extra_tool_definitions().as_array().cloned().unwrap_or_default());
+    if min {
+        tools.retain(|t| !MIN_HIDDEN_TOOLS.contains(&t["name"].as_str().unwrap_or("")));
+    }
+    Value::Array(tools)
+}
+
 fn text_result(v: &Value) -> Result<Value> {
     Ok(json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(v)? }] }))
 }
@@ -593,17 +784,56 @@ fn rpc_method_for_tool(name: &str) -> Option<(&'static str, bool)> {
         "vrm_set_dynamic_lighting" => ("set_dynamic_lighting", false),
         "vrm_list_dynamic_lighting" => ("list_dynamic_lighting", true),
         "vrm_save_config" => ("save_config", false),
+        "vrm_set_posture" => ("set_posture", false),
+        "vrm_get_posture" => ("get_posture", true),
+        "vrm_list_bundled_models" => ("list_bundled_models", true),
+        "vrm_load_bundled_model" => ("load_bundled_vrm", false),
+        "vrm_reset_model_transform" => ("reset_model_transform", true),
+        "vrm_set_first_person" => ("set_first_person", false),
+        "vrm_set_spring_bone" => ("set_spring_bone", false),
+        "vrm_set_expr_block" => ("set_expr_block", false),
+        "vrm_set_lipsync_options" => ("set_lipsync_options", false),
+        "vrm_load_animation" => ("load_vrma", false),
+        "vrm_list_animations" => ("list_animations", true),
+        "vrm_delete_animation" => ("delete_animation", false),
+        "vrm_set_animation_params" => ("set_animation_params", false),
+        "vrm_mirror_pose" => ("mirror_pose", false),
+        "vrm_camera_auto_frame" => ("camera_auto_frame", true),
+        "vrm_set_effects" => ("effects.set", false),
+        "vrm_get_effects" => ("effects.get", true),
+        "vrm_list_effect_presets" => ("effects.presets", true),
+        "vrm_list_shader_presets" => ("list_shader_presets", true),
+        "vrm_save_shader_preset" => ("save_shader_preset", false),
+        "vrm_export_effects" => ("export_effects", false),
+        "vrm_import_effects" => ("import_effects", false),
+        "vrm_export_settings" => ("export_settings", false),
+        "vrm_import_settings" => ("import_settings", false),
+        "vrm_set_capture_options" => ("set_capture_options", false),
+        "vrm_shutdown" => ("shutdown", true),
         _ => return None,
     })
 }
 
-fn handle_tool_call(ws: &str, name: &str, args: Value) -> Result<Value> {
+fn handle_tool_call(ws: &str, name: &str, args: Value, min: bool) -> Result<Value> {
+    if min && MIN_HIDDEN_TOOLS.contains(&name) {
+        return Err(anyhow!("UtsushiMirrorMin does not support {name}"));
+    }
     if let Some((method, empty_params)) = rpc_method_for_tool(name) {
         let p = if empty_params { json!({}) } else { args };
         let v = call_viewer(ws, method, p)?;
         return text_result(&v);
     }
     match name {
+        "vrm_rpc" => {
+            let method = args
+                .get("method")
+                .and_then(|x| x.as_str())
+                .ok_or_else(|| anyhow!("method is required"))?
+                .to_string();
+            let params = args.get("params").cloned().unwrap_or_else(|| json!({}));
+            let v = call_viewer(ws, &method, params)?;
+            text_result(&v)
+        }
         "vrm_reset_pose" => {
             let t = args.get("transition_sec").and_then(|x| x.as_f64()).unwrap_or(0.0);
             let _ = call_viewer(ws, "reset_bones", json!({ "transition_sec": t }))?;
@@ -636,7 +866,7 @@ fn handle_tool_call(ws: &str, name: &str, args: Value) -> Result<Value> {
     }
 }
 
-fn process_mcp_line(line: &str, ws: &str) -> Option<McpResponse> {
+fn process_mcp_line(line: &str, ws: &str, min: bool) -> Option<McpResponse> {
     let req: McpRequest = match serde_json::from_str(line) {
         Ok(r) => r,
         Err(e) => return Some(McpResponse::err(Value::Null, -32700, format!("Parse error: {e}"))),
@@ -656,13 +886,13 @@ fn process_mcp_line(line: &str, ws: &str) -> Option<McpResponse> {
                     "resources": {}
                 },
                 "serverInfo": {
-                    "name": "vrmviewer-mcp",
+                    "name": if min { "utsushimirror-min-mcp" } else { "vrmviewer-mcp" },
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }),
         ),
         "ping" => McpResponse::ok(id, json!({})),
-        "tools/list" => McpResponse::ok(id, json!({ "tools": tool_definitions() })),
+        "tools/list" => McpResponse::ok(id, json!({ "tools": all_tool_definitions(min) })),
         "tools/call" => {
             let tool_name = req
                 .params
@@ -674,7 +904,7 @@ fn process_mcp_line(line: &str, ws: &str) -> Option<McpResponse> {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match handle_tool_call(ws, tool_name, args) {
+            match handle_tool_call(ws, tool_name, args, min) {
                 Ok(res) => McpResponse::ok(id, res),
                 Err(e) => McpResponse::ok(
                     id,
@@ -726,6 +956,7 @@ fn process_mcp_line(line: &str, ws: &str) -> Option<McpResponse> {
 
 fn main() -> Result<()> {
     let ws = ws_url();
+    let min = is_min_edition();
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     for line_res in stdin.lock().lines() {
@@ -734,7 +965,7 @@ fn main() -> Result<()> {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(resp) = process_mcp_line(trimmed, &ws) {
+        if let Some(resp) = process_mcp_line(trimmed, &ws, min) {
             let serialized = serde_json::to_string(&resp)?;
             writeln!(stdout, "{serialized}")?;
             stdout.flush()?;
@@ -750,21 +981,41 @@ mod tests {
     #[test]
     fn mcp_initialize_and_tools_list() {
         let init_req = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
-        let resp = process_mcp_line(init_req, "ws://127.0.0.1:19100").unwrap();
+        let resp = process_mcp_line(init_req, "ws://127.0.0.1:19100", false).unwrap();
         let res = resp.result.unwrap();
         assert_eq!(res["protocolVersion"], "2024-11-05");
         assert_eq!(res["serverInfo"]["name"], "vrmviewer-mcp");
 
         let notif = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-        assert!(process_mcp_line(notif, "ws://127.0.0.1:19100").is_none());
+        assert!(process_mcp_line(notif, "ws://127.0.0.1:19100", false).is_none());
 
         let tools_req = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#;
-        let tools_resp = process_mcp_line(tools_req, "ws://127.0.0.1:19100")
+        let tools_resp = process_mcp_line(tools_req, "ws://127.0.0.1:19100", false)
             .unwrap()
             .result
             .unwrap();
         let arr = tools_resp["tools"].as_array().unwrap();
         assert!(arr.iter().any(|t| t["name"] == "vrm_capture_screenshot"));
         assert!(arr.iter().any(|t| t["name"] == "vrm_render_sequence"));
+        assert!(arr.iter().any(|t| t["name"] == "vrm_set_posture"));
+        assert!(arr.iter().any(|t| t["name"] == "vrm_set_window"));
+    }
+
+    #[test]
+    fn min_edition_hides_unsupported_tools() {
+        let tools_req = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#;
+        let res = process_mcp_line(tools_req, "ws://127.0.0.1:19100", true).unwrap().result.unwrap();
+        let arr = res["tools"].as_array().unwrap();
+        for hidden in MIN_HIDDEN_TOOLS {
+            assert!(!arr.iter().any(|t| t["name"] == *hidden), "{hidden} should be hidden");
+        }
+        assert!(arr.iter().any(|t| t["name"] == "vrm_set_posture"));
+        assert!(arr.iter().any(|t| t["name"] == "vrm_set_effects"));
+        // 道具の名前は重ならない
+        let mut names: Vec<&str> = arr.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        let n = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(n, names.len());
     }
 }

@@ -378,9 +378,33 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var light_keys: Array = tracks.get("lighting", []).duplicate()
 	light_keys.sort_custom(func(a, b): return float(a.get("time_sec", 0.0)) < float(b.get("time_sec", 0.0)))
 
+	# 決まった時刻に呼ぶ命令 (外部命令の名前と引数)。posture / lipsync / talk は、よく使うものの短い書き方
+	var cmd_cues: Array = _sequence_command_cues(tracks)
+	var next_cmd := 0
+	var cmd_errors: Array = []
+	# 口パク・しゃべる・歩く・姿勢も、実際の時間ではなく 1 コマずつ進める (GPU の無い遅い PC でも、口と音がずれない)
+	var can_step_motion: bool = app_ctrl.has_method("step_motion")
+	var prev_driving: bool = bool(app_ctrl.sequence_driving) if can_step_motion else false
+	if can_step_motion:
+		app_ctrl.sequence_driving = true
+	var lipsync_segs: Array = []
+	var lip_open := {}
+	var lip_session := -1
+	var want_lip_audio: bool = audio_path == "" and bool(seq.get("lipsync_audio", record_lipsync_audio))
+
 	var ok_all := true
 	for frame in range(total_frames):
 		var t := float(frame) * dt
+
+		while next_cmd < cmd_cues.size() and float(cmd_cues[next_cmd].get("time_sec", 0.0)) <= t + 1e-5:
+			var cc: Dictionary = cmd_cues[next_cmd]
+			var cr: Dictionary = app_ctrl.call_method_for_sequence(str(cc.get("method", "")), cc.get("params", {}))
+			if not cr.get("ok", false):
+				cmd_errors.append({"time_sec": snappedf(t, 0.001), "method": str(cc.get("method", "")), "error": str(cr.get("error", ""))})
+			next_cmd += 1
+			vrm = app_ctrl.current_vrm  # モデルを読み替えたとき
+			if vrm != null:
+				vrm.manual_step_only = true
 
 		while next_cue < anim_cues.size() and float(anim_cues[next_cue].get("time_sec", 0.0)) <= t + 1e-5:
 			var cue: Dictionary = anim_cues[next_cue]
@@ -414,9 +438,22 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				vrm.lookat.mode = la["mode"]
 				if la["has_target"]:
 					vrm.lookat.manual_target = la["target"]
+			if can_step_motion:
+				app_ctrl.step_motion(dt)
 			if camera_rig != null:
 				vrm.lookat_world_target = camera_rig.get_camera_world_position()
 			vrm.step(dt)
+
+		# 流したリップシンクの区間を覚える (動画の中の時間)
+		if want_lip_audio and lip_sync != null:
+			var lon: bool = lip_sync.active
+			if not lip_open.is_empty() and (not lon or lip_sync.session != lip_session):
+				lip_open["end"] = t
+				lipsync_segs.append(lip_open)
+				lip_open = {}
+			if lon and lip_open.is_empty():
+				lip_session = lip_sync.session
+				lip_open = {"path": str(lip_sync.path), "offset": float(lip_sync._t), "start": t}
 
 		output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
@@ -432,8 +469,30 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 			break
 
 	var stop_res: Dictionary = bridge.stop_recording()
+	if can_step_motion:
+		app_ctrl.sequence_driving = prev_driving
 	if vrm != null:
 		vrm.manual_step_only = prev_manual
+	if not lip_open.is_empty():
+		lip_open["end"] = duration_sec
+		lipsync_segs.append(lip_open)
+	if ok_all and stop_res.get("ok", false) and not lipsync_segs.is_empty():
+		var mpaths := PackedStringArray()
+		var mtimes := PackedFloat64Array()
+		for sg in lipsync_segs:
+			var st := float(sg["start"])
+			var en := minf(float(sg["end"]), duration_sec)
+			if en - st < 0.02:
+				continue
+			mpaths.append(str(sg["path"]))
+			mtimes.append_array([float(sg["offset"]), st, en])
+		if not mpaths.is_empty():
+			var mx: Dictionary = bridge.mux_recording_audio(str(stop_res.get("output_path", out_path)), mpaths, mtimes, fmt)
+			stop_res["lipsync_audio"] = mx.get("ok", false)
+			if not mx.get("ok", false):
+				stop_res["audio_error"] = str(mx.get("error", ""))
+	if not cmd_errors.is_empty():
+		stop_res["command_errors"] = cmd_errors
 	if bg_manager != null:
 		bg_manager.apply_output_viewport(saved_out)
 	_sequencer_busy = false
@@ -442,6 +501,41 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	if not ok_all:
 		return {"ok": false, "error": "Failed during sequence frame capture"}
 	return stop_res
+
+
+## 時間割の tracks から、決まった時刻に呼ぶ命令の一覧を作る (時刻の順)
+##   commands: [{time_sec, method, params}]  … どの外部命令でも呼べる (set_background, effects.set, set_posture など)
+##   posture:  [{time_sec, posture: "sit"/"stand", instant, speed}]
+##   lipsync:  [{time_sec, path, offset_sec, intensity, emotion}]  … 音声・動画ファイルに口を合わせる (音は動画に重ねる)
+##   talk:     [{time_sec, text, duration_sec, speed, intensity}] … 文から口を動かす
+static func _sequence_command_cues(tracks: Dictionary) -> Array:
+	var cues: Array = []
+	for c in tracks.get("commands", []):
+		if typeof(c) == TYPE_DICTIONARY:
+			var p = c.get("params", {})
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": str(c.get("method", "")),
+				"params": p if typeof(p) == TYPE_DICTIONARY else {}})
+	for c in tracks.get("posture", []):
+		if typeof(c) == TYPE_DICTIONARY:
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": "set_posture", "params": c})
+	for c in tracks.get("lipsync", []):
+		if typeof(c) == TYPE_DICTIONARY:
+			var lp: Dictionary = c.duplicate()
+			lp["play_audio"] = false  # 音は書き出した後で動画に重ねる
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": "set_lipsync_mode", "params": {"mode": "audio"}})
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": "lipsync", "params": lp})
+	for c in tracks.get("talk", []):
+		if typeof(c) == TYPE_DICTIONARY:
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": "set_lipsync_mode", "params": {"mode": "text"}})
+			cues.append({"time_sec": float(c.get("time_sec", 0.0)), "method": "talk", "params": c})
+	# 同じ時刻は書いた順のまま (sort_custom は安定でないので、番号で並べる)
+	for i in range(cues.size()):
+		cues[i]["_i"] = i
+	cues.sort_custom(func(a, b):
+		var ta := float(a["time_sec"])
+		var tb := float(b["time_sec"])
+		return ta < tb or (is_equal_approx(ta, tb) and int(a["_i"]) < int(b["_i"])))
+	return cues
 
 
 func to_dict() -> Dictionary:

@@ -108,6 +108,18 @@ pub struct TimelineTracks {
     pub lookat: Vec<LookAtKeyframe>,
     #[serde(default)]
     pub lighting: Vec<LightingKeyframe>,
+    /// 下半身の姿勢 {time_sec, posture: "sit" / "stand", instant, speed}
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub posture: Vec<serde_json::Value>,
+    /// 音声・動画ファイルに口を合わせる {time_sec, path, offset_sec, intensity, emotion}
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lipsync: Vec<serde_json::Value>,
+    /// 文から口を動かす {time_sec, text, duration_sec, speed, intensity}
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub talk: Vec<serde_json::Value>,
+    /// 決まった時刻に呼ぶ外部命令 {time_sec, method, params}
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -130,6 +142,9 @@ pub struct TimelineSequence {
     pub reset_before_start: bool,
     #[serde(default)]
     pub tracks: TimelineTracks,
+    /// 時間割の lipsync で流した音を、動画に重ねる (既定はアプリの設定)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lipsync_audio: Option<bool>,
 }
 
 fn default_true() -> bool {

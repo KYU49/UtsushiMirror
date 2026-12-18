@@ -30,6 +30,7 @@ const BundledModelsScript := preload("res://scripts/core/bundled_models.gd")
 const VmcInterpolatorScript := preload("res://scripts/core/vmc_interpolator.gd")
 const UiThemeScript := preload("res://scripts/ui/ui_theme.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
+const PostureLayerScript := preload("res://scripts/core/posture_layer.gd")
 
 @onready var bridge: VrmBridge = $VrmBridge
 @onready var main_bg_layer: CanvasLayer = $MainBgLayer
@@ -52,7 +53,20 @@ const I18n := preload("res://scripts/core/i18n.gd")
 @onready var output_bg_rect: ColorRect = $OutputViewport/OutputBgLayer/OutputBgRect
 @onready var output_bg_image: TextureRect = $OutputViewport/OutputBgLayer/OutputBgImage
 @onready var output_camera: Camera3D = $OutputViewport/OutputCamera
-@onready var settings_window: Window = $SettingsWindow
+@onready var settings_window: Window = get_node_or_null("SettingsWindow")
+
+## うつしみらーMin (UtsushiMirrorMin): Linux の VM で動画を書き出すための軽い版。scenes/min_main.tscn で true にする。
+## 設定画面・トラッキング・小物・OBS 連携・仮想カメラ・ショートカット・タスクトレイを使わず、MCP / CLI (WebSocket) だけで操作する。
+@export var min_edition: bool = false
+## Min で使えない外部命令 (トラッキング・小物・OBS 連携・仮想カメラ・VMC・ショートカット・ウィンドウの見た目)
+const MIN_DISABLED_METHODS := {
+	"tracking.start": true, "tracking.stop": true, "tracking.status": true, "tracking.set": true,
+	"tracking.calibrate": true, "tracking.reset_calibration": true,
+	"set_prop": true, "prop_action": true, "list_props": true,
+	"set_spout": true, "set_vcam": true, "get_vcam_status": true,
+	"get_vmc_settings": true, "set_vmc_settings": true, "set_hotkeys": true,
+	"set_window": true, "restore_normal_window": true,
+}
 
 var current_vrm = null
 var vrma_player
@@ -64,6 +78,10 @@ var lipsync_mode: String = "audio"
 const LIPSYNC_MODES := ["off", "audio", "text"]
 const LIPSYNC_MODE_NAMES := {"off": "なし", "audio": "音声から", "text": "テキストから"}
 var procedural_idle
+## 下半身の姿勢 (座る・立つ)
+var posture
+## 時間割で動画を作っている間 (capture_manager.render_sequence)。動き・口パク・姿勢は 1 コマずつ時間割が進める
+var sequence_driving: bool = false
 var recent_vrm_paths: Array[String] = []
 ## モデルごとの、表情のブロック (override の block) の強度 (モデルの絶対パス -> 0〜1)。無いモデルは 1 (仕様どおり)
 var expr_block_by_model: Dictionary = {}
@@ -239,8 +257,12 @@ func _ready() -> void:
 	motion = MotionDirectorScript.new(self)
 	lip_sync = LipSyncScript.new(self)
 	procedural_idle = ProceduralIdleScript.new()
+	posture = PostureLayerScript.new(self)
+	posture.changed.connect(_emit_state_changed)
 	_preload_bundled_animations()
 	reload_animation_presets()
+	if min_edition:
+		_setup_min_edition()
 
 	camera_rig.setup(main_camera, output_camera)
 	lighting_rig.setup(key_light, fill_light, rim_light, world_env)
@@ -286,14 +308,15 @@ func _ready() -> void:
 	bg_manager.window_changed.connect(post_effects.refresh_transparency)
 	capture_manager.capture_state_changed.connect(_emit_state_changed)
 
-	_build_main_file_dialogs()
-	_build_main_overlay()
-	_build_context_menu()
+	if not min_edition:
+		_build_main_file_dialogs()
+		_build_main_overlay()
+		_build_context_menu()
 
 	# Load saved config before starting servers so ports/settings apply cleanly
 	# 設定ファイル (.umset) を開いて起動したときは、前回のモデルを読まずに、そのファイルの設定を読み込む
 	var cmd_settings: String = _cmdline_settings_path()
-	var cfg_res: Dictionary = ConfigManagerScript.load_config()
+	var cfg_res: Dictionary = ConfigManagerScript.load_config(_default_config_path())
 	if cfg_res.get("ok", false):
 		var base_cfg: Dictionary = cfg_res["config"]
 		if cmd_settings != "":
@@ -309,6 +332,10 @@ func _ready() -> void:
 	if env_osc != "" and env_osc.is_valid_int():
 		osc_port = int(env_osc)
 
+	if min_edition:
+		# Min は VMC (OSC) を受けも送りもしない
+		vmc_recv_enabled = false
+		vmc_send_enabled = false
 	if bridge != null:
 		var ok := bridge.start_servers(ws_port, osc_port)
 		_apply_vmc_bridge_config(false)
@@ -329,10 +356,49 @@ func _ready() -> void:
 	_refresh_window_title()
 	_emit_state_changed()
 	_load_initial_cmdline_model()
+	if min_edition:
+		return
 	_build_tray_icon()
 	call_deferred("_ensure_operable_window")
 	updater.update_found.connect(func(_v, _u): _emit_state_changed())
 	updater.call_deferred("check_on_startup")
+
+
+## Min の起動時の準備: 窓には何も描かず (3D は出力用の画面だけで描く)、待っている間は CPU を使いすぎないようにする
+func _setup_min_edition() -> void:
+	var vp := get_viewport()
+	if vp != null:
+		vp.disable_3d = true
+	if DisplayServer.get_name() != "headless":
+		Engine.max_fps = 60
+	var lbl := Label.new()
+	lbl.name = "MinInfo"
+	lbl.position = Vector2(12, 8)
+	lbl.add_theme_color_override("font_color", Color(0.85, 0.87, 0.9))
+	var layer := CanvasLayer.new()
+	layer.name = "MinInfoLayer"
+	layer.layer = 10
+	layer.add_child(lbl)
+	add_child(layer)
+	_min_info_lbl = lbl
+	_refresh_min_info()
+
+
+var _min_info_lbl: Label = null
+
+
+func _refresh_min_info() -> void:
+	if _min_info_lbl == null:
+		return
+	var model: String = current_vrm.model_path.get_file() if current_vrm != null else "-"
+	_min_info_lbl.text = "UtsushiMirrorMin\nWebSocket: 127.0.0.1:%d\nmodel: %s\nposture: %s" % [ws_port, model, posture.state if posture != null else "-"]
+
+
+## 設定 (前回の状態) を書く場所。Min は本体と分ける
+func _default_config_path() -> String:
+	if min_edition and OS.get_environment("VRMVIEWER_CONFIG") == "":
+		return "user://utsushimirror_min_config.json"
+	return ""
 
 
 ## 起動の引数で渡された設定ファイル (.umset) のパス。無ければ ""
@@ -459,16 +525,30 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	if bridge != null:
-		_poll_rpc()
-		_poll_vmc()
-		hotkey_manager.poll_global()
-	_step_vmc_interpolation(delta)
-	tracking.poll()
-	video_motion.poll()
-	motion_recorder.process(delta, current_vrm)
-	ffmpeg.poll()
+	if min_edition:
+		if bridge != null:
+			_poll_rpc()
+	else:
+		if bridge != null:
+			_poll_rpc()
+			_poll_vmc()
+			hotkey_manager.poll_global()
+		_step_vmc_interpolation(delta)
+		tracking.poll()
+		video_motion.poll()
+		motion_recorder.process(delta, current_vrm)
+		ffmpeg.poll()
 
+	if not sequence_driving:
+		step_motion(delta)
+
+	capture_manager.process_frame(delta)
+	if not min_edition:
+		_send_vmc(delta)
+
+
+## 外からの動き (しゃべる・歩く)・リップシンクを dt 秒進める。時間割で動画を作るときは、時間割が 1 コマずつ呼ぶ
+func step_motion(delta: float) -> void:
 	if current_vrm != null:
 		current_vrm.lookat_world_target = camera_rig.get_camera_world_position()
 	motion.process(delta)
@@ -476,11 +556,10 @@ func _process(delta: float) -> void:
 	if current_vrm != null and current_vrm.expressions != null:
 		current_vrm.expressions.mouth_locked = lip_sync.active or motion.talking
 
-	capture_manager.process_frame(delta)
-	_send_vmc(delta)
-
 
 func _unhandled_input(event: InputEvent) -> void:
+	if min_edition:
+		return
 	if hotkey_manager.handle_key_event(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -638,6 +717,11 @@ func _poll_rpc() -> void:
 
 
 func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dictionary) -> void:
+	if min_edition and MIN_DISABLED_METHODS.has(method):
+		_reply_err(client_id, id_json, -32601, "UtsushiMirrorMin does not support: " + method)
+		return
+	if _dispatch_rpc_ext(client_id, id_json, method, params):
+		return
 	match method:
 		"ping":
 			_reply_ok(client_id, id_json, {"pong": true, "ws_port": ws_port, "osc_port": osc_port})
@@ -651,6 +735,9 @@ func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dict
 			motion.stop_talk()
 			_reply_ok(client_id, id_json, motion.state())
 		"walk":
+			if posture.is_seated():
+				_reply_err(client_id, id_json, -32602, "Cannot walk while seated (call set_posture with posture=stand first)")
+				return
 			var wres: Dictionary = motion.start_walk(params)
 			if wres.get("ok", false):
 				_reply_ok(client_id, id_json, wres)
@@ -909,6 +996,107 @@ func _dispatch_rpc(client_id: int, id_json: String, method: String, params: Dict
 			_reply_err(client_id, id_json, -32601, "Method not found: " + method)
 
 
+## 本体と Min で共通に足した外部命令 (設定画面のタブにある操作を、外からも行えるようにする)。扱ったら true
+func _dispatch_rpc_ext(client_id: int, id_json: String, method: String, params: Dictionary) -> bool:
+	match method:
+		"set_posture":
+			var pr: Dictionary = posture.apply(params)
+			if pr.get("ok", false):
+				_reply_ok(client_id, id_json, pr["posture"])
+			else:
+				_reply_err(client_id, id_json, -32602, str(pr.get("error", "")))
+		"get_posture":
+			_reply_ok(client_id, id_json, posture.to_dict())
+		"list_bundled_models":
+			_reply_ok(client_id, id_json, {"models": BundledModelsScript.list_bundled_models()})
+		"load_bundled_vrm":
+			var key := str(params.get("id", params.get("name", "")))
+			var found := ""
+			for m in BundledModelsScript.list_bundled_models():
+				if key == str(m.get("id", "")) or key == str(m.get("name", "")) or key == str(m.get("name_en", "")):
+					found = str(m.get("vrm_path", ""))
+					break
+			if found == "":
+				_reply_err(client_id, id_json, -32602, "Unknown bundled model: " + key)
+			else:
+				var br := load_bundled_vrm(found)
+				if br.get("ok", false):
+					_reply_ok(client_id, id_json, br)
+				else:
+					_reply_err(client_id, id_json, -32002, str(br.get("error", "load failed")))
+		"reset_model_transform":
+			reset_model_transform()
+			_reply_ok(client_id, id_json, get_model_transform_dict())
+		"set_spring_bone":
+			set_spring_bone_params(params)
+			_emit_state_changed()
+			_reply_ok(client_id, id_json, get_spring_bone_params_dict())
+		"set_expr_block":
+			if params.has("strength"):
+				set_expr_block_strength(clampf(float(params["strength"]), 0.0, 1.0))
+			_reply_ok(client_id, id_json, _expr_block_state())
+		"set_lipsync_options":
+			if params.has("mouth_open"):
+				lip_sync.intensity = clampf(float(params["mouth_open"]), 0.0, 1.5)
+			if params.has("emotion"):
+				lip_sync.emotion = bool(params["emotion"])
+			if params.has("play_audio"):
+				lip_sync.play_audio = bool(params["play_audio"])
+			if params.has("volume"):
+				lip_sync.set_volume(float(params["volume"]))
+			_emit_state_changed()
+			_reply_ok(client_id, id_json, lipsync_state())
+		"mirror_pose":
+			mirror_bones_pose(bool(params.get("left_to_right", true)))
+			_reply_ok(client_id, id_json, {"ok": true})
+		"list_animations":
+			_reply_ok(client_id, id_json, {"animations": vrma_player.get_clip_names(), "categories": _animation_categories(),
+				"presets_folder": presets_dir("animations")})
+		"delete_animation":
+			var dr: Dictionary = delete_preset_animation(str(params.get("name", "")))
+			if dr.get("ok", false):
+				_reply_ok(client_id, id_json, dr)
+			else:
+				_reply_err(client_id, id_json, -32602, str(dr.get("error", "")))
+		"camera_auto_frame":
+			if current_vrm != null:
+				camera_rig.auto_frame(current_vrm.get_approx_bounds())
+			_reply_ok(client_id, id_json, camera_rig.to_dict())
+		"list_shader_presets":
+			_reply_ok(client_id, id_json, {"presets": list_shader_presets(), "folder": presets_dir("shaders")})
+		"save_shader_preset":
+			var ssr: Dictionary = save_shader_preset(str(params.get("name", "")))
+			if ssr.get("ok", false):
+				_reply_ok(client_id, id_json, ssr)
+			else:
+				_reply_err(client_id, id_json, -32602, str(ssr.get("error", "")))
+		"export_effects", "import_effects", "export_settings", "import_settings":
+			var path := str(params.get("path", ""))
+			var er: Dictionary
+			match method:
+				"export_effects": er = export_effects(path)
+				"import_effects": er = import_effects(path)
+				"export_settings": er = export_settings(path)
+				_: er = import_settings(path)
+			if er.get("ok", false):
+				_emit_state_changed()
+				_reply_ok(client_id, id_json, er)
+			else:
+				_reply_err(client_id, id_json, -32602, str(er.get("error", method + " failed")))
+		"set_capture_options":
+			if params.has("record_lipsync_audio"):
+				capture_manager.record_lipsync_audio = bool(params["record_lipsync_audio"])
+			if params.has("screenshots_dir"):
+				capture_manager.screenshots_dir = str(params["screenshots_dir"])
+			if params.has("recordings_dir"):
+				capture_manager.recordings_dir = str(params["recordings_dir"])
+			_emit_state_changed()
+			_reply_ok(client_id, id_json, capture_manager.to_dict())
+		_:
+			return false
+	return true
+
+
 func _handle_capture_screenshot(client_id: int, id_json: String, params: Dictionary) -> void:
 	var res: Dictionary = await capture_manager.capture_screenshot(params)
 	if res.get("ok", false):
@@ -925,12 +1113,33 @@ func _handle_render_sequence(client_id: int, id_json: String, params: Dictionary
 		_reply_err(client_id, id_json, -32006, str(res.get("error", "render_sequence failed")))
 
 
+## 時間割の中から外部命令を呼ぶ (返事を送らずに、結果を返す)。capture_manager.render_sequence が使う
+const SEQUENCE_CLIENT := -7
+var _seq_reply: Dictionary = {}
+const SEQUENCE_FORBIDDEN := {"render_sequence": true, "capture_screenshot": true, "start_recording": true,
+	"stop_recording": true, "shutdown": true}
+
+
+func call_method_for_sequence(method: String, params: Dictionary) -> Dictionary:
+	if SEQUENCE_FORBIDDEN.has(method):
+		return {"ok": false, "error": "Not allowed inside a sequence: " + method}
+	_seq_reply = {"ok": false, "error": "no reply"}
+	_dispatch_rpc(SEQUENCE_CLIENT, "null", method, params)
+	return _seq_reply
+
+
 func _reply_ok(client_id: int, id_json: String, result_dict: Dictionary) -> void:
+	if client_id == SEQUENCE_CLIENT:
+		_seq_reply = {"ok": true, "result": result_dict}
+		return
 	if bridge != null:
 		bridge.send_rpc_response(client_id, bridge.build_rpc_ok(id_json, JSON.stringify(result_dict)))
 
 
 func _reply_err(client_id: int, id_json: String, code: int, msg: String) -> void:
+	if client_id == SEQUENCE_CLIENT:
+		_seq_reply = {"ok": false, "error": msg, "code": code}
+		return
 	if bridge != null:
 		bridge.send_rpc_response(client_id, bridge.build_rpc_err(id_json, code, msg))
 
@@ -1339,14 +1548,16 @@ func load_vrm(path: String, keep_camera: bool = false, apply_folder_umset: bool 
 	model_root.add_child(current_vrm)
 	current_vrm.animation_player = vrma_player
 	current_vrm.procedural_idle = procedural_idle
+	current_vrm.posture_layer = posture
 	current_vrm.animation_hand_fix = animation_hand_fix
 	current_vrm.lookat.mode = _last_lookat_mode
 	current_vrm.lookat.manual_target = _last_lookat_manual_target
 	current_vrm.first_person.set_first_person_mode(_last_first_person)
 	_apply_spring_bone_to_vrm()
 	_sync_vrm_tracking_flags()
-	current_vrm.props.set_appearance(prop_settings)
-	current_vrm.props.set_prop(str(prop_settings.get("prop", "")), str(prop_settings.get("hand", "right")))
+	if not min_edition:
+		current_vrm.props.set_appearance(prop_settings)
+		current_vrm.props.set_prop(str(prop_settings.get("prop", "")), str(prop_settings.get("hand", "right")))
 
 	var abs_path: String = current_vrm.model_path
 	if not recent_vrm_paths.has(abs_path):
@@ -1368,6 +1579,7 @@ func load_vrm(path: String, keep_camera: bool = false, apply_folder_umset: bool 
 	_notify_expr_block_if_needed()
 
 	_update_overlay_visibility()
+	_refresh_min_info()
 	var info: Dictionary = current_vrm.get_model_info()
 	model_loaded.emit(info)
 	_emit_state_changed()
@@ -1704,7 +1916,7 @@ func reset_bones_pose() -> void:
 
 
 func save_config(custom_path: String = "") -> Dictionary:
-	return ConfigManagerScript.save_config(build_config_dict(), custom_path)
+	return ConfigManagerScript.save_config(build_config_dict(), custom_path if custom_path != "" else _default_config_path())
 
 
 ## 今の設定をすべて 1 つのファイルに書き出す (別の PC への移行・バックアップ用)。
@@ -1755,10 +1967,10 @@ func _remember_settings_path(path: String) -> void:
 
 ## 履歴だけをいつもの設定ファイルに書き足す (ほかの設定は保存しない)。
 func _persist_recent_settings() -> void:
-	var res: Dictionary = ConfigManagerScript.load_config()
+	var res: Dictionary = ConfigManagerScript.load_config(_default_config_path())
 	var cfg: Dictionary = res.get("config", {}) if res.get("ok", false) else {}
 	cfg["recent_settings_paths"] = recent_settings_paths.duplicate()
-	ConfigManagerScript.save_config(cfg)
+	ConfigManagerScript.save_config(cfg, _default_config_path())
 
 
 ## 書き出した設定ファイル (または保存先の設定ファイルそのもの) を読み込んで反映する。
@@ -1787,7 +1999,7 @@ func import_settings(path: String) -> Dictionary:
 
 
 func reload_config(custom_path: String = "") -> Dictionary:
-	var res: Dictionary = ConfigManagerScript.load_config(custom_path)
+	var res: Dictionary = ConfigManagerScript.load_config(custom_path if custom_path != "" else _default_config_path())
 	if res.get("ok", false):
 		_apply_config_dict(res["config"])
 		_emit_state_changed()
@@ -1852,10 +2064,19 @@ func build_config_dict() -> Dictionary:
 		"prop": prop_settings.duplicate(),
 		"dynamic_lighting": dynamic_lighting.to_config(),
 		"lipsync": {"mode": lipsync_mode, "mouth_open": lip_sync.intensity, "emotion": lip_sync.emotion, "play_audio": lip_sync.play_audio, "volume": lip_sync.volume},
+		"posture": posture.config_dict(),
 	}
 
 
 func get_full_state() -> Dictionary:
+	var st := _get_full_state_all()
+	if min_edition:
+		for k in ["window", "vcam_status", "hotkeys", "update", "vmc", "tracking", "prop", "props_available"]:
+			st.erase(k)
+	return st
+
+
+func _get_full_state_all() -> Dictionary:
 	var win_dict: Dictionary = bg_manager.window_to_dict()
 	win_dict["settings_visible"] = settings_window.visible if settings_window != null else false
 	return {
@@ -1895,6 +2116,8 @@ func get_full_state() -> Dictionary:
 		"prop": prop_state(),
 		"props_available": list_props(),
 		"dynamic_lighting": dynamic_lighting.to_dict(),
+		"posture": posture.to_dict(),
+		"edition": "min" if min_edition else "full",
 	}
 
 
@@ -1930,14 +2153,14 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		dynamic_lighting.apply_config(cfg["dynamic_lighting"])
 	elif dynamic_lighting.is_active():
 		dynamic_lighting.forget()
-	if typeof(cfg.get("prop", null)) == TYPE_DICTIONARY:
+	if typeof(cfg.get("prop", null)) == TYPE_DICTIONARY and not min_edition:
 		set_prop_options(cfg["prop"], false)
 		set_prop(str(cfg["prop"].get("prop", "")), str(cfg["prop"].get("hand", "right")), false)
 	if cfg.has("effects") and typeof(cfg["effects"]) == TYPE_DICTIONARY:
 		post_effects.load_dict(cfg["effects"])
 	if cfg.has("background") and typeof(cfg["background"]) == TYPE_DICTIONARY:
 		bg_manager.apply_background(cfg["background"])
-	if cfg.has("window") and typeof(cfg["window"]) == TYPE_DICTIONARY:
+	if cfg.has("window") and typeof(cfg["window"]) == TYPE_DICTIONARY and not min_edition:
 		bg_manager.apply_window(cfg["window"])
 		if cfg["window"].has("settings_visible"):
 			_cfg_settings_visible = bool(cfg["window"]["settings_visible"])
@@ -1955,9 +2178,9 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		procedural_idle.apply_params(cfg["idle"])
 	if cfg.has("animation_hand_fix"):
 		set_animation_params({"hand_fix": bool(cfg["animation_hand_fix"])})
-	if cfg.has("hotkeys") and typeof(cfg["hotkeys"]) == TYPE_DICTIONARY:
+	if cfg.has("hotkeys") and typeof(cfg["hotkeys"]) == TYPE_DICTIONARY and not min_edition:
 		hotkey_manager.apply_params(cfg["hotkeys"])
-	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY:
+	if cfg.has("update") and typeof(cfg["update"]) == TYPE_DICTIONARY and not min_edition:
 		updater.apply_params(cfg["update"])
 	# v0.6.6 は口だけで "mouth_block_by_model" に保存していた
 	for key in ["mouth_block_by_model", "expr_block_by_model"]:
@@ -1970,7 +2193,7 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 	if cfg.has("api") and typeof(cfg["api"]) == TYPE_DICTIONARY:
 		ws_port = int(cfg["api"].get("ws_port", ws_port))
 		osc_port = int(cfg["api"].get("osc_port", osc_port))
-	if cfg.has("vmc") and typeof(cfg["vmc"]) == TYPE_DICTIONARY:
+	if cfg.has("vmc") and typeof(cfg["vmc"]) == TYPE_DICTIONARY and not min_edition:
 		apply_vmc_settings(cfg["vmc"])
 	if cfg.has("lipsync") and typeof(cfg["lipsync"]) == TYPE_DICTIONARY:
 		var ls: Dictionary = cfg["lipsync"]
@@ -1981,8 +2204,12 @@ func _apply_config_dict(cfg: Dictionary) -> void:
 		lip_sync.emotion = bool(ls.get("emotion", lip_sync.emotion))
 		lip_sync.play_audio = bool(ls.get("play_audio", lip_sync.play_audio))
 		lip_sync.set_volume(float(ls.get("volume", lip_sync.volume)))
-	if cfg.has("tracking") and typeof(cfg["tracking"]) == TYPE_DICTIONARY:
+	if cfg.has("tracking") and typeof(cfg["tracking"]) == TYPE_DICTIONARY and not min_edition:
 		tracking.apply_settings(cfg["tracking"])
+	if typeof(cfg.get("posture", null)) == TYPE_DICTIONARY:
+		var pc: Dictionary = cfg["posture"].duplicate()
+		pc["instant"] = true
+		posture.apply(pc)
 	var last_vrm := str(cfg.get("last_vrm_path", ""))
 	if last_vrm != "" and FileAccess.file_exists(last_vrm):
 		load_vrm(last_vrm, cfg.has("camera") and typeof(cfg["camera"]) == TYPE_DICTIONARY)
@@ -2053,6 +2280,7 @@ func _expr_weights_dict() -> Dictionary:
 
 func _emit_state_changed() -> void:
 	state_changed.emit()
+	_refresh_min_info()
 
 
 # ---------------------------------------------------------------------------
@@ -2072,7 +2300,7 @@ func set_language_mode(mode: String, emit: bool = true) -> Dictionary:
 
 func _refresh_window_title() -> void:
 	if get_window() != null:
-		get_window().title = I18n.t("うつしみらー")
+		get_window().title = "UtsushiMirrorMin" if min_edition else I18n.t("うつしみらー")
 
 
 func _refresh_ui_for_language() -> void:
