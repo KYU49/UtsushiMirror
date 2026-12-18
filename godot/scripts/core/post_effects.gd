@@ -120,6 +120,14 @@ func apply_preset(name: String) -> void:
 
 
 ## 外部・設定画面からの変更。style を指定すればプリセットを読み込んでから個別の値を上書きする。
+## 出力を縮小して描くとき (時間割の render_scale) の縮小率。ぼけの広さを画面に対して同じに保つ
+func set_render_scale(scale: float) -> void:
+	var bias := log(clampf(scale, 0.05, 1.0)) / log(2.0)
+	for entry in _entries:
+		for mat in [entry["mat_mix"], entry["mat_mul"], entry["mat_add"]]:
+			(mat as ShaderMaterial).set_shader_parameter("lod_bias", bias)
+
+
 func apply_params(d: Dictionary) -> void:
 	if d.has("style") and str(d.style) != style and PRESETS.has(str(d.style)):
 		apply_preset(str(d.style))

@@ -25,6 +25,8 @@ uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 uniform bool protect_clear = false;
 
 uniform float strength : hint_range(0.0, 1.0) = 1.0;
+// 縮小して描くときのミップマップの段のずれ (log2(縮小率)、0 以下)。ぼけの広さを画面に対して同じに保つ
+uniform float lod_bias = 0.0;
 
 // ---- 色
 uniform float exposure = 0.0;          // 段 (EV)
@@ -175,15 +177,25 @@ void fragment() {
 		col = kuwahara_soft(uv, px, min(kuwahara, 8.0), col);
 	}
 	if (softness > 0.0) {
-		col = mix(col, textureLod(screen_tex, uv, 1.6).rgb, clamp(softness, 0.0, 1.0));
+		col = mix(col, textureLod(screen_tex, uv, max(1.6 + lod_bias, 0.0)).rgb, clamp(softness, 0.0, 1.0));
 	}
 	if (sharpen > 0.0) {
-		col += (col - textureLod(screen_tex, uv, 1.0).rgb) * sharpen;
+		col += (col - textureLod(screen_tex, uv, max(1.0 + lod_bias, 0.0)).rgb) * sharpen;
 	}
+
+	// にじみ用の広いぼけ (縮小画像 = ミップマップ)。輪郭線の前に読む
+	bool need_wide = diffusion > 0.0 || halation > 0.0 || glow > 0.0;
+	vec3 wide = vec3(0.0);
+	float wide_lod = max(3.0 + lod_bias, 0.0);
+	if (need_wide) {
+		wide = textureLod(screen_tex, uv, wide_lod).rgb * 0.5 + textureLod(screen_tex, uv, max(4.5 + lod_bias, 0.0)).rgb * 0.5;
+	}
+	// 広いぼけがちょうど 0 なら、周り (数画素) はすべて真っ黒で、輪郭線は出ない。8 回の読み込みを省く (結果は同じ)
+	bool all_dark = need_wide && wide_lod >= 1.5 && max(max(wide.r, wide.g), wide.b) == 0.0;
 
 	// 輪郭線 (明るさの Sobel)
 	float e = 0.0;
-	if (edge > 0.0) {
+	if (edge > 0.0 && !all_dark) {
 		float tl = luma(textureLod(screen_tex, uv + vec2(-px.x, -px.y), 0.0).rgb);
 		float tc = luma(textureLod(screen_tex, uv + vec2(0.0, -px.y), 0.0).rgb);
 		float tr = luma(textureLod(screen_tex, uv + vec2(px.x, -px.y), 0.0).rgb);
@@ -198,8 +210,7 @@ void fragment() {
 	}
 
 	// にじみ (縮小画像 = ミップマップを使った広いぼけ)
-	if (diffusion > 0.0 || halation > 0.0 || glow > 0.0) {
-		vec3 wide = textureLod(screen_tex, uv, 3.0).rgb * 0.5 + textureLod(screen_tex, uv, 4.5).rgb * 0.5;
+	if (need_wide) {
 		vec3 hi = max(wide - diffusion_threshold, 0.0) / max(1.0 - diffusion_threshold, 0.01);
 		col = 1.0 - (1.0 - col) * (1.0 - clamp(hi * diffusion, 0.0, 1.0));   // スクリーン合成
 		col += hi * vec3(1.0, 0.3, 0.1) * halation;

@@ -48,6 +48,12 @@ C0=$(cpu_us)
 rm -f /tmp/ummin_stop
 python3 "$(dirname "$0")/cpu_sampler.py" "$CG" /tmp/ummin_stop > /tmp/ummin_cpu.txt &
 SAMP=$!
+# PERF_SEC を入れると、その秒数だけ perf で本体を記録する (~/ummin/perf.data)
+if [[ -n "${PERF_SEC:-}" ]]; then
+  PERF=$(ls /usr/lib/linux-tools/*/perf 2>/dev/null | head -1)
+  GPID=$(pgrep -x UtsushiMirrorMi | head -1)
+  ( sleep 1; "$PERF" record -q -F 499 -g -p "$GPID" -o "$WORK/perf.data" -- sleep "$PERF_SEC" >/dev/null 2>&1 ) &
+fi
 START=$(date +%s.%N)
 cli render-sequence "$SEQ"
 END=$(date +%s.%N)

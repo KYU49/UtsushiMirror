@@ -10,5 +10,5 @@ OUT=${BENCH_APP:-$D/../../out-min}
 for n in "$@"; do
   out=$(bash "$D/bench.sh" "$OUT" "$BENCH_VRM" "${BENCH_UMSET:-}" "$D/v/v_$n.json" 150 2>&1)
   [[ -n "${GRAB_DIR:-}" ]] && bash "$D/grab.sh" "$n" 7.2
-  echo "== $n renderer=${UMMIN_RENDERER:-vulkan}: $(echo "$out" | grep -E "render_ms|step_ms|push_ms|vrm_spring|eng_|BENCH_|CPU_BY" | tr '\n' ' ')"
+  echo "== $n renderer=${UMMIN_RENDERER:-vulkan}: $(echo "$out" | grep -E "render_ms|step_ms|push_ms|vrm_spring|BENCH_|CPU_BY" | tr '\n' ' ')"
 done

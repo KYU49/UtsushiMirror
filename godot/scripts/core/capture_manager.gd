@@ -364,6 +364,9 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 		_refresh_viewport_update_mode()
 		return start_res
 
+	var fx = app_ctrl.get("post_effects")
+	if fx != null:
+		fx.set_render_scale(float(rw) / float(width))
 	var vrm = app_ctrl.current_vrm
 	var prev_manual := false
 	if vrm != null:
@@ -380,10 +383,6 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var total_frames := maxi(int(round(duration_sec * float(render_fps))), 1)
 	# どこに時間が掛かったか (マイクロ秒): 動きの計算 / 描画 / 絵の取り出し / ffmpeg へ渡す
 	var tm := {"step": 0, "render": 0, "read": 0, "push": 0}
-	# エンジンの中の時間 (ミリ秒の合計): ノードの _process、描画の準備、出力の描画の CPU 側
-	var eng := {"process": 0.0, "frame_setup": 0.0, "vp_cpu": 0.0}
-	var vp_rid := output_viewport.get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(vp_rid, true)
 	var t_all0 := Time.get_ticks_usec()
 	# 書き出しの間は、1 秒あたりのコマ数の上限を外す (速く描けるときに待たない)
 	var prev_max_fps := Engine.max_fps
@@ -495,9 +494,6 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 		await RenderingServer.frame_post_draw
 		var t2 := Time.get_ticks_usec()
 		tm["render"] += t2 - t1
-		eng["process"] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-		eng["frame_setup"] += RenderingServer.get_frame_setup_time_cpu()
-		eng["vp_cpu"] += RenderingServer.viewport_get_measured_render_time_cpu(vp_rid)
 
 		var img := output_viewport.get_texture().get_image()
 		if img == null or img.is_empty():
@@ -514,14 +510,13 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 
 	var t_loop := Time.get_ticks_usec() - t_all0
 	Engine.max_fps = prev_max_fps
+	if fx != null:
+		fx.set_render_scale(1.0)
 	var stop_res: Dictionary = bridge.stop_recording()
 	var timing := {"frames_rendered": total_frames, "render_size": [rw, rh], "render_fps": render_fps,
 		"loop_sec": snappedf(t_loop / 1e6, 0.01), "finish_sec": snappedf((Time.get_ticks_usec() - t_all0 - t_loop) / 1e6, 0.01)}
 	for k in tm:
 		timing[k + "_ms_per_frame"] = snappedf(float(tm[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)
-	RenderingServer.viewport_set_measure_render_time(vp_rid, false)
-	for k in eng:
-		timing["eng_" + k + "_ms_per_frame"] = snappedf(eng[k] / float(maxi(total_frames, 1)), 0.01)
 	if vrm != null and vrm.prof_enabled:
 		for k in vrm.prof:
 			timing["vrm_" + k + "_ms_per_frame"] = snappedf(float(vrm.prof[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)
