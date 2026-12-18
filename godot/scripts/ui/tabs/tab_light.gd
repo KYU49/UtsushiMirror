@@ -164,29 +164,34 @@ func build(win, vb: VBoxContainer) -> void:
 
 	# ---- ライト詳細
 	var c_det: Dictionary = UiWidgets.card(vb, "ライト詳細 (Key / Fill / Rim / 環境光)", true, false)
+	var pair: Array
 	_sl_az = UiWidgets.slider(c_det["body"], "Key 方位角", -180.0, 180.0, 1.0, 35.0, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_azimuth_deg": v}), is_sync)
 	_sl_el = UiWidgets.slider(c_det["body"], "Key 仰角", -60.0, 85.0, 1.0, 30.0, func(v: float):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_elevation_deg": v}), is_sync)
-	_sl_key_e = UiWidgets.slider(c_det["body"], "Key 強さ", 0.0, 4.0, 0.05, 1.15, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_energy": v}), is_sync)
-	_cp_key = UiWidgets.color_row(c_det["body"], "Key 色", Color("#fff8f0"), func(col: Color):
+	pair = _color_pair(c_det["body"])
+	_cp_key = UiWidgets.color_row(pair[0], "Key 色", Color("#fff8f0"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_color": "#" + col.to_html(false)}), is_sync)
+	_sl_key_e = UiWidgets.slider(pair[1], "Key 強さ", 0.0, 4.0, 0.05, 1.15, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"key_energy": v}), is_sync)
 
-	_sl_fill_e = UiWidgets.slider(c_det["body"], "Fill 強さ", 0.0, 3.0, 0.05, 0.42, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"fill_energy": v}), is_sync)
-	_cp_fill = UiWidgets.color_row(c_det["body"], "Fill 色", Color("#dce8ff"), func(col: Color):
+	pair = _color_pair(c_det["body"])
+	_cp_fill = UiWidgets.color_row(pair[0], "Fill 色", Color("#dce8ff"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"fill_color": "#" + col.to_html(false)}), is_sync)
+	_sl_fill_e = UiWidgets.slider(pair[1], "Fill 強さ", 0.0, 3.0, 0.05, 0.42, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"fill_energy": v}), is_sync)
 
-	_sl_rim_e = UiWidgets.slider(c_det["body"], "Rim 強さ", 0.0, 3.0, 0.05, 0.55, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"rim_energy": v}), is_sync)
-	_cp_rim = UiWidgets.color_row(c_det["body"], "Rim 色", Color("#ffffff"), func(col: Color):
+	pair = _color_pair(c_det["body"])
+	_cp_rim = UiWidgets.color_row(pair[0], "Rim 色", Color("#ffffff"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"rim_color": "#" + col.to_html(false)}), is_sync)
+	_sl_rim_e = UiWidgets.slider(pair[1], "Rim 強さ", 0.0, 3.0, 0.05, 0.55, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"rim_energy": v}), is_sync)
 
-	_sl_amb_e = UiWidgets.slider(c_det["body"], "環境光強さ", 0.0, 2.0, 0.02, 0.45, func(v: float):
-		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_energy": v}), is_sync)
-	_cp_amb = UiWidgets.color_row(c_det["body"], "環境光色", Color("#e6ebf5"), func(col: Color):
+	pair = _color_pair(c_det["body"])
+	_cp_amb = UiWidgets.color_row(pair[0], "環境光色", Color("#e6ebf5"), func(col: Color):
 		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_color": "#" + col.to_html(false)}), is_sync)
+	_sl_amb_e = UiWidgets.slider(pair[1], "環境光強さ", 0.0, 2.0, 0.02, 0.45, func(v: float):
+		if _win.controller != null: _win.controller.lighting_rig.apply_params({"ambient_energy": v}), is_sync)
 
 	# ---- 落ち影 (キーライトの影)
 	var c_sh: Dictionary = UiWidgets.card(vb, "落ち影 (キーライトの影)", true, false)
@@ -319,3 +324,19 @@ func sync(st: Dictionary) -> void:
 	_sl_sh_dist.value = float(lt.get("shadow_distance", 12.0))
 	_sl_sh_bias.value = float(lt.get("shadow_bias", 0.1))
 	_sl_sh_nbias.value = float(lt.get("shadow_normal_bias", 2.0))
+
+
+## 光の色と強さを 1 組にする。幅が足りれば横に、足りなければ縦に (色が先) 並ぶ。戻り値: [色を入れる所, 強さを入れる所]
+static func _color_pair(parent: VBoxContainer) -> Array:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 18)
+	flow.add_theme_constant_override("v_separation", 7)
+	parent.add_child(flow)
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = UiWidgets.LABEL_WIDTH + 106
+	flow.add_child(col)
+	var strength := VBoxContainer.new()
+	strength.custom_minimum_size.x = 330
+	strength.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flow.add_child(strength)
+	return [col, strength]
