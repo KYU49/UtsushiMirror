@@ -10,6 +10,8 @@ const REF_DT := 1.0 / 60.0
 const FIXED_SUBSTEP := 1.0 / 120.0
 const MAX_ACCUM_DT := 0.1
 const MAX_SUBSTEPS := 6
+## 1 秒に何回計算を刻むか (既定 120 = FIXED_SUBSTEP)。GPU の無い PC では 60 にして軽くする
+var substep_hz := 1.0 / FIXED_SUBSTEP
 const AIR_DRAG_QUAD := 0.85
 const VIRTUAL_TAIL_LENGTH := 0.07
 
@@ -503,7 +505,7 @@ func update(dt: float) -> void:
 	_capture_frame_colliders()
 	_capture_frame_chains()
 
-	var substeps := clampi(int(ceil(clamped_dt / FIXED_SUBSTEP)), 1, MAX_SUBSTEPS)
+	var substeps := clampi(int(ceil(clamped_dt * substep_hz - 1e-4)), 1, MAX_SUBSTEPS)
 	var sub_dt := clamped_dt / float(substeps)
 
 	for s in range(substeps):

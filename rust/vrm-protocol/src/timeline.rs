@@ -145,6 +145,21 @@ pub struct TimelineSequence {
     /// 時間割の lipsync で流した音を、動画に重ねる (既定はアプリの設定)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lipsync_audio: Option<bool>,
+    /// 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す。既定は fps)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_fps: Option<u32>,
+    /// 描く大きさの倍率 (0.25〜1)。小さく描いて width x height へ拡大する
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_scale: Option<f32>,
+    /// mp4 の圧縮の速さ (ultrafast〜veryslow。既定 fast)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoder_preset: Option<String>,
+    /// mp4 の画質 (小さいほど良い。既定 18)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crf: Option<u32>,
+    /// 圧縮に使うスレッド数
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoder_threads: Option<u32>,
 }
 
 fn default_true() -> bool {

@@ -26,6 +26,18 @@ case "${UMMIN_RENDERER:-vulkan}" in
     ARGS+=(--rendering-method gl_compatibility --rendering-driver opengl3)
     export LIBGL_ALWAYS_SOFTWARE=1
     ;;
+  mobile)
+    ARGS+=(--rendering-method mobile --rendering-driver vulkan)
+    if [[ -z "${VK_ICD_FILENAMES:-}" && -z "${VK_DRIVER_FILES:-}" ]]; then
+      for icd in /usr/share/vulkan/icd.d/lvp_icd.x86_64.json /usr/share/vulkan/icd.d/lvp_icd.json; do
+        if [[ -f "$icd" ]]; then
+          export VK_DRIVER_FILES="$icd"
+          export VK_ICD_FILENAMES="$icd"
+          break
+        fi
+      done
+    fi
+    ;;
   *)
     ARGS+=(--rendering-driver vulkan)
     # GPU が無いときは Mesa の lavapipe (CPU で描く Vulkan) を選ぶ

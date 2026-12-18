@@ -471,11 +471,39 @@ func _apply() -> void:
 ## 影の解像度とぼかしの品質 (画面全体の設定)。
 var _applied_quality := ""
 
+## 描画を軽くするための上書き (GPU の無い PC 向け。設定ファイルには書かない)。
+##   shadow_atlas: 影の地図の大きさ (512〜8192)
+##   shadow_filter: 影の縁のぼかし (hard / very_low / low / medium / high / ultra)
+##   shadow_split: 影の地図の分け方 (pssm4 = 距離ごとに 4 枚 / pssm2 / ortho = 1 枚)
+var perf := {}
+
+const PERF_FILTERS := {
+	"hard": RenderingServer.SHADOW_QUALITY_HARD,
+	"very_low": RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW,
+	"low": RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+	"medium": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM,
+	"high": RenderingServer.SHADOW_QUALITY_SOFT_HIGH,
+	"ultra": RenderingServer.SHADOW_QUALITY_SOFT_ULTRA,
+}
+
+
+func set_perf(p: Dictionary) -> Dictionary:
+	for k in ["shadow_atlas", "shadow_filter", "shadow_split"]:
+		if p.has(k):
+			if p[k] == null or str(p[k]) == "":
+				perf.erase(k)
+			else:
+				perf[k] = p[k]
+	_applied_quality = ""
+	_apply()
+	return perf.duplicate()
+
 
 func _apply_shadow_quality() -> void:
-	if _applied_quality == shadow_quality:
+	var key := shadow_quality + JSON.stringify(perf)
+	if _applied_quality == key:
 		return
-	_applied_quality = shadow_quality
+	_applied_quality = key
 	var size := 4096
 	var q := RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM
 	match shadow_quality:
@@ -491,5 +519,17 @@ func _apply_shadow_quality() -> void:
 		_:
 			size = 4096
 			q = RenderingServer.SHADOW_QUALITY_SOFT_HIGH
+	if perf.has("shadow_atlas"):
+		size = clampi(int(perf["shadow_atlas"]), 512, 8192)
+	if perf.has("shadow_filter") and PERF_FILTERS.has(str(perf["shadow_filter"])):
+		q = PERF_FILTERS[str(perf["shadow_filter"])]
+	if key_light != null:
+		match str(perf.get("shadow_split", "pssm4")):
+			"ortho":
+				key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			"pssm2":
+				key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_:
+				key_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	RenderingServer.directional_shadow_atlas_set_size(size, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(q)

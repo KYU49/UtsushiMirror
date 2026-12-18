@@ -101,10 +101,16 @@ func _process(delta: float) -> void:
 	step(delta)
 
 
+## 1 コマの処理の段階ごとの時間 (マイクロ秒)。prof_enabled のときだけ足していく (時間割の書き出しの計測用)
+var prof_enabled := false
+var prof := {"pose": 0, "lookat_expr": 0, "spring": 0}
+
+
 ## Deterministic single frame update following official VRM 1.0 execution order.
 func step(dt: float) -> void:
 	if humanoid == null:
 		return
+	var _pt0 := Time.get_ticks_usec() if prof_enabled else 0
 	deterministic_time += dt
 
 	# Update MToon UV animation uniform deterministically
@@ -201,6 +207,7 @@ func step(dt: float) -> void:
 			props.pin_hands(self, humanoid, composed_bones)
 	last_composed_bones = composed_bones.duplicate()
 
+	var _pt1 := Time.get_ticks_usec() if prof_enabled else 0
 	# 3. LookAt
 	var lookat_exprs: Dictionary = {}
 	var tracked_eyes := vmc_bone_overrides.has("leftEye") or vmc_bone_overrides.has("rightEye")
@@ -237,6 +244,7 @@ func step(dt: float) -> void:
 	else:
 		last_effective_expressions.clear()
 
+	var _pt2 := Time.get_ticks_usec() if prof_enabled else 0
 	# 5. SpringBone
 	if spring_bone != null:
 		spring_bone.floor_y = global_position.y
@@ -248,6 +256,11 @@ func step(dt: float) -> void:
 		if arm_avoidance != null:
 			arm_avoidance.apply_soft_bust_yield(self, humanoid, spring_bone, composed_bones, dt)
 			arm_avoidance.apply_soft_sleeve_yield(self, humanoid, spring_bone, composed_bones, dt)
+	if prof_enabled:
+		var _pt3 := Time.get_ticks_usec()
+		prof["pose"] += _pt1 - _pt0
+		prof["lookat_expr"] += _pt2 - _pt1
+		prof["spring"] += _pt3 - _pt2
 
 
 ## 両手を合わせる補正の効き具合。腕をトラッキングや直接の指定で動かしているとき・小物を持っているときは効かせない

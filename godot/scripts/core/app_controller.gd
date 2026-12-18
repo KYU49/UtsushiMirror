@@ -266,7 +266,10 @@ func _ready() -> void:
 
 	camera_rig.setup(main_camera, output_camera)
 	lighting_rig.setup(key_light, fill_light, rim_light, world_env)
-	post_effects.attach(self, output_viewport)
+	if min_edition:
+		set_render_perf(MIN_RENDER_PERF)
+	# Min ではメイン画面を誰も見ないので、効果は出力にだけ掛ける
+	post_effects.attach(null if min_edition else self, output_viewport)
 	bg_manager.setup(
 		bridge,
 		main_bg_layer,
@@ -365,6 +368,32 @@ func _ready() -> void:
 
 
 ## Min の起動時の準備: 窓には何も描かず (3D は出力用の画面だけで描く)、待っている間は CPU を使いすぎないようにする
+## 描画と計算を軽くする設定 (GPU の無い PC 向け)。設定ファイルには書かない。
+##   shadow_atlas / shadow_filter / shadow_split: lighting_rig.set_perf を参照
+##   spring_hz: 揺れものの計算を 1 秒に何回刻むか (30〜240)
+var render_perf := {}
+## Min (GPU の無い Linux) の既定。影の地図を 2 枚・2048 にし、揺れものは 1/60 秒で刻む
+const MIN_RENDER_PERF := {"shadow_atlas": 2048, "shadow_filter": "very_low", "shadow_split": "pssm2", "spring_hz": 60.0}
+
+
+func set_render_perf(params: Dictionary) -> Dictionary:
+	if params.has("spring_hz"):
+		if params["spring_hz"] == null:
+			render_perf.erase("spring_hz")
+		else:
+			render_perf["spring_hz"] = clampf(float(params["spring_hz"]), 30.0, 240.0)
+	_apply_spring_perf()
+	var out: Dictionary = lighting_rig.set_perf(params)
+	if render_perf.has("spring_hz"):
+		out["spring_hz"] = render_perf["spring_hz"]
+	return out
+
+
+func _apply_spring_perf() -> void:
+	if current_vrm != null and current_vrm.spring_bone != null:
+		current_vrm.spring_bone.substep_hz = float(render_perf.get("spring_hz", 120.0))
+
+
 func _setup_min_edition() -> void:
 	var vp := get_viewport()
 	if vp != null:
@@ -1007,6 +1036,8 @@ func _dispatch_rpc_ext(client_id: int, id_json: String, method: String, params: 
 				_reply_err(client_id, id_json, -32602, str(pr.get("error", "")))
 		"get_posture":
 			_reply_ok(client_id, id_json, posture.to_dict())
+		"set_render_perf":
+			_reply_ok(client_id, id_json, set_render_perf(params))
 		"list_bundled_models":
 			_reply_ok(client_id, id_json, {"models": BundledModelsScript.list_bundled_models()})
 		"load_bundled_vrm":
@@ -1549,6 +1580,7 @@ func load_vrm(path: String, keep_camera: bool = false, apply_folder_umset: bool 
 	current_vrm.animation_player = vrma_player
 	current_vrm.procedural_idle = procedural_idle
 	current_vrm.posture_layer = posture
+	_apply_spring_perf()
 	current_vrm.animation_hand_fix = animation_hand_fix
 	current_vrm.lookat.mode = _last_lookat_mode
 	current_vrm.lookat.manual_target = _last_lookat_manual_target

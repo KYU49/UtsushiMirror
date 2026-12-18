@@ -1,0 +1,34 @@
+{
+ "output_path": "/root/ummin/bench_out.mp4",
+ "fps": 30,
+ "width": 1280,
+ "height": 720,
+ "duration_sec": 4.0,
+ "tracks": {
+  "animations": [
+   {
+    "time_sec": 0.0,
+    "name": "Idle_Loop"
+   },
+   {
+    "time_sec": 2.0,
+    "name": "female_pose_peaceshy_01",
+    "looping": false
+   }
+  ],
+  "posture": [
+   {
+    "time_sec": 0.0,
+    "posture": "sit",
+    "instant": true
+   }
+  ],
+  "talk": [
+   {
+    "time_sec": 0.5,
+    "text": "こんにちは、うつしみらーです。今日は軽くなったかを試しています。",
+    "duration_sec": 3.0
+   }
+  ]
+ }
+}

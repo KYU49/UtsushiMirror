@@ -7,6 +7,56 @@ use std::thread::JoinHandle;
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+/// 次の 1 回の録画だけに使う、圧縮の設定 (時間割の書き出しを速くするため)。
+/// preset / crf は mp4 (x264) の速さと画質、threads は圧縮に使うスレッド数。
+/// out_width / out_height / out_fps を描いた絵と違う値にすると、ffmpeg で拡大し、同じ絵を繰り返して埋める。
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EncodeOptions {
+    pub preset: Option<String>,
+    pub crf: Option<u32>,
+    pub threads: Option<u32>,
+    pub out_width: Option<u32>,
+    pub out_height: Option<u32>,
+    pub out_fps: Option<u32>,
+}
+
+static NEXT_ENCODE_OPTIONS: std::sync::Mutex<Option<EncodeOptions>> = std::sync::Mutex::new(None);
+
+/// 次の録画の圧縮の設定を決める (録画を始めると消える)
+pub fn set_next_encode_options(opts: Option<EncodeOptions>) {
+    if let Ok(mut g) = NEXT_ENCODE_OPTIONS.lock() {
+        *g = opts;
+    }
+}
+
+fn take_next_encode_options() -> EncodeOptions {
+    NEXT_ENCODE_OPTIONS.lock().ok().and_then(|mut g| g.take()).unwrap_or_default()
+}
+
+const X264_PRESETS: [&str; 10] = [
+    "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo",
+];
+
+/// ffmpeg の -vf (拡大・コマの繰り返し)。要らなければ None
+fn output_filter(opts: &EncodeOptions, width: u32, height: u32, fps: u32) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    if let (Some(w), Some(h)) = (opts.out_width, opts.out_height) {
+        if w != width || h != height {
+            parts.push(format!("scale={}:{}:flags=bicubic", w.max(2) & !1, h.max(2) & !1));
+        }
+    }
+    if let Some(f) = opts.out_fps {
+        if f != fps && f > 0 {
+            parts.push(format!("fps={f}"));
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(","))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordFormat {
     Mp4,
@@ -223,20 +273,36 @@ fn spawn_ffmpeg(
         cmd.args(["-i", aud]);
     }
 
+    let opts = take_next_encode_options();
+    if let Some(vf) = output_filter(&opts, width, height, fps) {
+        cmd.args(["-vf", &vf]);
+    }
+    let threads_arg = opts.threads.filter(|t| *t > 0).map(|t| t.to_string());
+
     match format {
         RecordFormat::Mp4 => {
+            let preset = opts
+                .preset
+                .as_deref()
+                .filter(|p| X264_PRESETS.contains(p))
+                .unwrap_or("fast")
+                .to_string();
+            let crf = opts.crf.unwrap_or(18).min(51).to_string();
             cmd.args([
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
                 "yuv420p",
                 "-crf",
-                "18",
+                &crf,
                 "-preset",
-                "fast",
+                &preset,
                 "-movflags",
                 "+faststart",
             ]);
+            if let Some(t) = &threads_arg {
+                cmd.args(["-threads", t]);
+            }
             if has_audio {
                 cmd.args(["-c:a", "aac", "-b:a", "192k", "-shortest"]);
             }
@@ -512,5 +578,25 @@ mod tests {
             assert!(!dir.join(format!("a.audio_tmp.{}", if fmt == RecordFormat::Mp4 { "mp4" } else { "webm" })).exists());
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod encode_option_tests {
+    use super::*;
+
+    #[test]
+    fn filter_scales_and_repeats_frames() {
+        let o = EncodeOptions { out_width: Some(1280), out_height: Some(720), out_fps: Some(30), ..Default::default() };
+        assert_eq!(output_filter(&o, 640, 360, 15).as_deref(), Some("scale=1280:720:flags=bicubic,fps=30"));
+        assert_eq!(output_filter(&o, 1280, 720, 30), None);
+        assert_eq!(output_filter(&EncodeOptions::default(), 640, 360, 15), None);
+    }
+
+    #[test]
+    fn options_are_used_once() {
+        set_next_encode_options(Some(EncodeOptions { crf: Some(23), ..Default::default() }));
+        assert_eq!(take_next_encode_options().crf, Some(23));
+        assert_eq!(take_next_encode_options().crf, None);
     }
 }

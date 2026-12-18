@@ -29,6 +29,7 @@ window/size/viewport_height=900
 window/size/viewport_width.min=480
 window/size/viewport_height.min=160
 window/size/transparent.min=false
+window/vsync/vsync_mode.min=0
 window/size/transparent=true
 window/per_pixel_transparency/allowed=true
 window/subwindows/embed_subwindows=false

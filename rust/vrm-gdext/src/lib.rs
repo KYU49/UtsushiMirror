@@ -354,6 +354,29 @@ impl VrmBridge {
         dict
     }
 
+    /// 次の 1 回の録画の圧縮の設定。opts: preset (x264 の速さ), crf, threads, out_width, out_height, out_fps。
+    /// 空の辞書で消す。
+    #[func]
+    pub fn set_recording_options(&mut self, opts: VarDictionary) {
+        if opts.is_empty() {
+            crate::recorder::set_next_encode_options(None);
+            return;
+        }
+        let get_u32 = |k: &str| -> Option<u32> {
+            opts.get(k).and_then(|v| v.try_to::<i64>().ok().or_else(|| v.try_to::<f64>().ok().map(|f| f as i64)))
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        let preset = opts.get("preset").and_then(|v| v.try_to::<GString>().ok()).map(|g| g.to_string()).filter(|p| !p.is_empty());
+        crate::recorder::set_next_encode_options(Some(crate::recorder::EncodeOptions {
+            preset,
+            crf: get_u32("crf"),
+            threads: get_u32("threads"),
+            out_width: get_u32("out_width"),
+            out_height: get_u32("out_height"),
+            out_fps: get_u32("out_fps"),
+        }));
+    }
+
     #[func]
     pub fn push_recording_frame(&mut self, rgba: PackedByteArray, sync_mode: bool) -> bool {
         let Some(rec) = &mut self.recorder else {

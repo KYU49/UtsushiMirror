@@ -328,16 +328,35 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var duration_sec: float = maxf(float(seq.get("duration_sec", 1.0)), 0.05)
 	var reset_before: bool = bool(seq.get("reset_before_start", false))
 	var tracks: Dictionary = seq.get("tracks", {})
+	# 速さのための指定 (GPU の無い PC 向け)
+	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps
+	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する
+	#   encoder_preset / crf / encoder_threads: mp4 の圧縮の速さ・画質・スレッド数
+	var render_fps: int = clampi(int(seq.get("render_fps", fps)), 1, fps)
+	var render_scale: float = clampf(float(seq.get("render_scale", 1.0)), 0.25, 1.0)
+	var rw: int = maxi(int(round(float(width) * render_scale / 2.0)) * 2, 64)
+	var rh: int = maxi(int(round(float(height) * render_scale / 2.0)) * 2, 64)
+	if bridge.has_method("set_recording_options"):
+		var eo := {}
+		for k in [["encoder_preset", "preset"], ["crf", "crf"], ["encoder_threads", "threads"]]:
+			if seq.has(k[0]):
+				eo[k[1]] = seq[k[0]]
+		if rw != width or rh != height:
+			eo["out_width"] = width
+			eo["out_height"] = height
+		if render_fps != fps:
+			eo["out_fps"] = fps
+		bridge.set_recording_options(eo)
 
 	var saved_out: Dictionary = bg_manager.output_to_dict() if bg_manager != null else {}
 	if bg_manager != null:
 		bg_manager.apply_output_viewport({
-			"width": width,
-			"height": height,
+			"width": rw,
+			"height": rh,
 			"background_mode": "transparent" if transparent else "match_main",
 		})
 
-	var start_res: Dictionary = bridge.start_recording(out_path, width, height, fps, fmt, audio_path, true)
+	var start_res: Dictionary = bridge.start_recording(out_path, rw, rh, render_fps, fmt, audio_path, true)
 	if not start_res.get("ok", false):
 		if bg_manager != null:
 			bg_manager.apply_output_viewport(saved_out)
@@ -357,8 +376,18 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 			if vrm.animation_player != null:
 				vrm.animation_player.stop()
 
-	var dt := 1.0 / float(fps)
-	var total_frames := maxi(int(round(duration_sec * float(fps))), 1)
+	var dt := 1.0 / float(render_fps)
+	var total_frames := maxi(int(round(duration_sec * float(render_fps))), 1)
+	# どこに時間が掛かったか (マイクロ秒): 動きの計算 / 描画 / 絵の取り出し / ffmpeg へ渡す
+	var tm := {"step": 0, "render": 0, "read": 0, "push": 0}
+	var t_all0 := Time.get_ticks_usec()
+	# 書き出しの間は、1 秒あたりのコマ数の上限を外す (速く描けるときに待たない)
+	var prev_max_fps := Engine.max_fps
+	Engine.max_fps = 0
+	if vrm != null:
+		vrm.prof_enabled = true
+		for k in vrm.prof:
+			vrm.prof[k] = 0
 	var anim_cues: Array = tracks.get("animations", []).duplicate()
 	anim_cues.sort_custom(func(a, b): return float(a.get("time_sec", 0.0)) < float(b.get("time_sec", 0.0)))
 	var next_cue := 0
@@ -395,6 +424,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var ok_all := true
 	for frame in range(total_frames):
 		var t := float(frame) * dt
+		var t0 := Time.get_ticks_usec()
 
 		while next_cmd < cmd_cues.size() and float(cmd_cues[next_cmd].get("time_sec", 0.0)) <= t + 1e-5:
 			var cc: Dictionary = cmd_cues[next_cmd]
@@ -455,8 +485,12 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				lip_session = lip_sync.session
 				lip_open = {"path": str(lip_sync.path), "offset": float(lip_sync._t), "start": t}
 
+		var t1 := Time.get_ticks_usec()
+		tm["step"] += t1 - t0
 		output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
+		var t2 := Time.get_ticks_usec()
+		tm["render"] += t2 - t1
 
 		var img := output_viewport.get_texture().get_image()
 		if img == null or img.is_empty():
@@ -464,11 +498,25 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 			break
 		if img.get_format() != Image.FORMAT_RGBA8:
 			img.convert(Image.FORMAT_RGBA8)
+		var t3 := Time.get_ticks_usec()
+		tm["read"] += t3 - t2
 		if not bridge.push_recording_frame(img.get_data(), true):
 			ok_all = false
 			break
+		tm["push"] += Time.get_ticks_usec() - t3
 
+	var t_loop := Time.get_ticks_usec() - t_all0
+	Engine.max_fps = prev_max_fps
 	var stop_res: Dictionary = bridge.stop_recording()
+	var timing := {"frames_rendered": total_frames, "render_size": [rw, rh], "render_fps": render_fps,
+		"loop_sec": snappedf(t_loop / 1e6, 0.01), "finish_sec": snappedf((Time.get_ticks_usec() - t_all0 - t_loop) / 1e6, 0.01)}
+	for k in tm:
+		timing[k + "_ms_per_frame"] = snappedf(float(tm[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)
+	if vrm != null and vrm.prof_enabled:
+		for k in vrm.prof:
+			timing["vrm_" + k + "_ms_per_frame"] = snappedf(float(vrm.prof[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)
+		vrm.prof_enabled = false
+	stop_res["timing"] = timing
 	if can_step_motion:
 		app_ctrl.sequence_driving = prev_driving
 	if vrm != null:
