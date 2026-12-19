@@ -738,6 +738,9 @@ const MIN_HIDDEN_TOOLS: &[&str] = &[
     "vrm_set_prop",
     "vrm_prop_action",
     "vrm_list_props",
+    // Min には同梱モデルを入れていない
+    "vrm_list_bundled_models",
+    "vrm_load_bundled_model",
 ];
 
 /// UtsushiMirrorMin 用か (起動の引数 `--min`、または環境変数 VRMVIEWER_EDITION=min)

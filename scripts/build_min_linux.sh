@@ -28,13 +28,11 @@ echo "[5/5] 道具と素材を写す"
 cp target/release/vrmviewer-cli target/release/vrmviewer-mcp "$OUT/"
 cp min/run_min.sh min/README.md "$OUT/"
 cp -r min/examples "$OUT/"
-mkdir -p "$OUT/assets/animations" "$OUT/assets/licenses" "$OUT/assets/samples"
+mkdir -p "$OUT/assets/animations" "$OUT/assets/licenses"
 cp -r assets/animations/. "$OUT/assets/animations/"
 cp -r assets/licenses/. "$OUT/assets/licenses/"
-cp assets/samples/models.json "$OUT/assets/samples/" 2>/dev/null || true
-for d in MikagamiEi MikagamiSho 卯月ミラ AsorGekki; do
-  [[ -d "assets/samples/$d" ]] && cp -r "assets/samples/$d" "$OUT/assets/samples/"
-done
+# Min には同梱モデル (assets/samples) を入れない (配布を小さくするため)
+rm -rf "$OUT/assets/samples"
 cp LICENSE VRM-model_license.md "$OUT/"
 chmod +x "$OUT/UtsushiMirrorMin.x86_64" "$OUT/run_min.sh" "$OUT/vrmviewer-cli" "$OUT/vrmviewer-mcp"
 echo "できました: $OUT"

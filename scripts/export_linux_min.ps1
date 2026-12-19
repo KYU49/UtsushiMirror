@@ -87,14 +87,9 @@ try {
     $dstLicDir = Join-Path $absOutDir "assets\licenses"
     New-Item -ItemType Directory -Force -Path $dstLicDir | Out-Null
     Copy-Item (Join-Path $RepoRoot "assets\licenses\*") $dstLicDir -Recurse -Force
-    $dstSampleDir = Join-Path $absOutDir "assets\samples"
-    New-Item -ItemType Directory -Force -Path $dstSampleDir | Out-Null
-    $manifestFile = Join-Path $RepoRoot "assets\samples\models.json"
-    if (Test-Path $manifestFile) { Copy-Item $manifestFile (Join-Path $dstSampleDir "models.json") -Force }
-    foreach ($sampleSub in @("MikagamiEi", "MikagamiSho", "卯月ミラ", "AsorGekki")) {
-        $srcSampleSub = Join-Path $RepoRoot ("assets\samples\" + $sampleSub)
-        if (Test-Path $srcSampleSub) { Copy-Item $srcSampleSub $dstSampleDir -Recurse -Force }
-    }
+    # Min には同梱モデル (assets/samples) を入れない (配布を小さくするため。自分の VRM を load_vrm で読む)
+    $oldSampleDir = Join-Path $absOutDir "assets\samples"
+    if (Test-Path $oldSampleDir) { Remove-Item $oldSampleDir -Recurse -Force }
     Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $absOutDir "LICENSE") -Force
     Copy-Item (Join-Path $RepoRoot "VRM-model_license.md") (Join-Path $absOutDir "VRM-model_license.md") -Force
 

@@ -6,7 +6,6 @@
   "duration_sec": 8.0,
   "tracks": {
     "commands": [
-      { "time_sec": 0.0, "method": "load_bundled_vrm", "params": { "id": "MikagamiEi" } },
       { "time_sec": 0.0, "method": "set_background", "params": { "mode": "solid", "color": "#2f3a4a" } },
       { "time_sec": 0.0, "method": "set_output_viewport", "params": { "background_mode": "match_main" } },
       { "time_sec": 0.0, "method": "apply_camera_preset", "params": { "preset": "full_body" } }

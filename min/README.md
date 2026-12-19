@@ -9,7 +9,7 @@
 
 | 本体のタブ | Min |
 |---|---|
-| モデル | 全部(同梱モデル・読み込み・位置・揺れ物・表情の拘束・一人称) |
+| モデル | 読み込み・位置・揺れ物・表情の拘束・一人称(同梱モデルは入っていません。自分の VRM を `load_vrm` で読みます) |
 | トラッキング | なし |
 | 表情・口パク | 全部(表情・視線・音声からのリップシンク・文からの口パク) |
 | ポーズ・モーション | 全部 + **座る・立つの切り替え** |
@@ -52,7 +52,7 @@ chmod +x UtsushiMirrorMin.x86_64 run_min.sh vrmviewer-cli vrmviewer-mcp
 }
 ```
 
-`--min` を付けると、Min で使えない道具(ウィンドウ・OBS 連携・仮想カメラ・小物)が一覧から外れます。
+`--min` を付けると、Min で使えない道具(ウィンドウ・OBS 連携・仮想カメラ・小物・同梱モデル)が一覧から外れます。
 
 ## 座る・立つ
 
@@ -72,6 +72,7 @@ chmod +x UtsushiMirrorMin.x86_64 run_min.sh vrmviewer-cli vrmviewer-mcp
 GPU の無い PC では、実時間の録画(`start_recording`)は描画が追いつかず、カクカクになります。**時間割での書き出し(`render_sequence`)を使ってください。** 1 コマずつ描くので、遅い PC でも動画は滑らかになり、口と音もずれません。
 
 ```sh
+./vrmviewer-cli rpc load_vrm '{"path":"/path/to/model.vrm"}'   # 先にモデルを読む (起動時に ./run_min.sh model.vrm でも可)
 ./vrmviewer-cli render-sequence examples/seated_talk.json
 ```
 
@@ -84,7 +85,7 @@ GPU の無い PC では、実時間の録画(`start_recording`)は描画が追�
 | `talk` | `{time_sec, text, duration_sec, speed, intensity}`(文から口パク) |
 | `lipsync` | `{time_sec, path, offset_sec, intensity, emotion}`(音声に口を合わせます。音は書き出した動画に重ねます) |
 | `expressions` / `camera` / `bones` / `lookat` / `lighting` | キーフレーム(本体と同じ) |
-| `commands` | `{time_sec, method, params}`: どの命令でも、その時刻に呼べます(`set_background`、`effects.set`、`apply_camera_preset`、`load_bundled_vrm` など) |
+| `commands` | `{time_sec, method, params}`: どの命令でも、その時刻に呼べます(`set_background`、`effects.set`、`apply_camera_preset`、`load_vrm` など) |
 
 同じ時刻の命令は、書いた順に実行します。失敗した命令は、結果の `command_errors` に入ります。
 
@@ -115,7 +116,7 @@ GPU が無いと、絵はすべて CPU で描きます。Min では、時間割�
 
 ## 主な命令(`vrmviewer-cli rpc <命令> '<JSON>'`)
 
-- モデル: `load_vrm`, `list_bundled_models`, `load_bundled_vrm`, `set_model_transform`, `reset_model_transform`, `set_spring_bone`, `set_expr_block`, `set_first_person`
+- モデル: `load_vrm`, `set_model_transform`, `reset_model_transform`, `set_spring_bone`, `set_expr_block`, `set_first_person`
 - 表情・口: `set_expressions`, `reset_expressions`, `set_lookat`, `set_lipsync_mode`, `lipsync`, `talk`, `set_lipsync_options`
 - ポーズ・モーション: `play_animation`, `stop_animation`, `set_animation_params`, `load_vrma`, `list_animations`, `set_bones`, `reset_bones`, `apply_pose_preset`, `mirror_pose`, `set_idle_params`, `set_posture`, `walk`, `turn`
 - カメラ・ライト・見た目: `set_camera`, `apply_camera_preset`, `camera_auto_frame`, `set_lighting`, `set_dynamic_lighting`, `effects.set`, `effects.get`, `apply_shader_preset`, `save_shader_preset`, `import_effects`, `export_effects`
