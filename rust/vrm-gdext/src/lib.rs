@@ -1,4 +1,5 @@
 pub mod ffmpeg;
+pub mod frame_cache;
 pub mod lipsync;
 pub mod osc_receiver;
 pub mod osc_sender;

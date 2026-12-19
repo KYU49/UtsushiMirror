@@ -300,6 +300,24 @@ class VrmaPlayer:
 		else:
 			time_sec = clampf(p_time_sec, 0.0, dur)
 
+	## 姿勢は計算せず、時間とつなぎ (blend) だけを進める (「重ねる方式」で、覚えた絵を使っている間)
+	func advance_only(dt: float) -> void:
+		if not playing or current_clip == null:
+			return
+		if not paused:
+			var dur := maxf(current_clip.duration, 0.001)
+			time_sec += dt * speed
+			if looping:
+				time_sec = fposmod(time_sec, dur)
+			elif time_sec >= dur:
+				time_sec = dur
+				paused = true
+		if not _prev_pose.is_empty() and _blend_duration > 0.001:
+			_blend_elapsed += dt
+			if _blend_elapsed >= _blend_duration:
+				_prev_pose = {}
+				_blend_duration = 0.0
+
 	func sample_pose(dt: float, humanoid) -> Dictionary:
 		if not playing or current_clip == null:
 			return {}

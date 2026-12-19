@@ -340,6 +340,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する (既定 1、Min は 0.5)
 	#   encoder_preset / crf / encoder_threads: mp4 の圧縮の速さ・画質・スレッド数
 	#   cast_shadows: 落ち影を描くか (Min だけ。既定 false = 軽い描き方)。書き出しの間だけ切り替え、終わったら戻す
+	#   body_cache: 重ねる方式 (Min だけ。既定 false)。ループのモーションの間は 1 周分だけ描いて使い回し、口と目を重ねる
 	var is_min: bool = bool(app_ctrl.get("min_edition"))
 	var render_fps: int = clampi(int(seq.get("render_fps", mini(fps, MIN_RENDER_FPS) if is_min else fps)), 1, fps)
 	var render_scale: float = clampf(float(seq.get("render_scale", MIN_RENDER_SCALE if is_min else 1.0)), 0.25, 1.0)
@@ -440,10 +441,29 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var lip_session := -1
 	var want_lip_audio: bool = audio_path == "" and bool(seq.get("lipsync_audio", record_lipsync_audio))
 
+	# 重ねる方式の準備
+	var bc := _BodyCache.new()
+	var bc_note := ""
+	if bool(seq.get("body_cache", false)):
+		if not is_min:
+			bc_note = "body_cache is only available in UtsushiMirrorMin"
+		elif not ClassDB.class_exists("VrmFrameCache"):
+			bc_note = "VrmFrameCache (vrm-gdext) is not available"
+		elif app_ctrl.dynamic_lighting != null and app_ctrl.dynamic_lighting.is_active():
+			bc_note = "not used while dynamic lighting is active"
+		else:
+			bc.enabled = true
+			bc.fc = ClassDB.instantiate("VrmFrameCache")
+			bc.width = rw
+			bc.height = rh
+			bc.blocked = _keyframe_spans(tracks)
+
 	var ok_all := true
 	for frame in range(total_frames):
 		var t := float(frame) * dt
 		var t0 := Time.get_ticks_usec()
+		var barrier := false
+		var bc_slot := -1
 
 		while next_cmd < cmd_cues.size() and float(cmd_cues[next_cmd].get("time_sec", 0.0)) <= t + 1e-5:
 			var cc: Dictionary = cmd_cues[next_cmd]
@@ -451,6 +471,8 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 			if not cr.get("ok", false):
 				cmd_errors.append({"time_sec": snappedf(t, 0.001), "method": str(cc.get("method", "")), "error": str(cr.get("error", ""))})
 			next_cmd += 1
+			if not FACE_ONLY_METHODS.has(str(cc.get("method", ""))):
+				barrier = true
 			vrm = app_ctrl.current_vrm  # モデルを読み替えたとき
 			if vrm != null:
 				vrm.manual_step_only = true
@@ -491,7 +513,11 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				app_ctrl.step_motion(dt)
 			if camera_rig != null:
 				vrm.lookat_world_target = camera_rig.get_camera_world_position()
-			vrm.step(dt)
+			bc_slot = bc.decide(frame, t, render_fps, barrier, app_ctrl, vrm) if bc.enabled else -1
+			if bc_slot >= 0 and bc.fc.has_frame(bc_slot):
+				vrm.step_face_only(dt)
+			else:
+				vrm.step(dt)
 
 		# 流したリップシンクの区間を覚える (動画の中の時間)
 		if want_lip_audio and lip_sync != null:
@@ -506,20 +532,64 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 
 		var t1 := Time.get_ticks_usec()
 		tm["step"] += t1 - t0
-		output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		await RenderingServer.frame_post_draw
-		var t2 := Time.get_ticks_usec()
-		tm["render"] += t2 - t1
 
-		var img := output_viewport.get_texture().get_image()
-		if img == null or img.is_empty():
-			ok_all = false
-			break
-		if img.get_format() != Image.FORMAT_RGBA8:
-			img.convert(Image.FORMAT_RGBA8)
+		var data := PackedByteArray()
+		if bc_slot >= 0 and bc.fc.has_frame(bc_slot):
+			# 覚えた絵に口と目を重ねる (描かない)
+			data = bc.fc.compose(bc_slot, _face_weights(vrm))
+			bc.composed += 1
+			if bc.composed % 30 == 0:
+				await get_tree().process_frame
+			var t2c := Time.get_ticks_usec()
+			tm["compose"] = int(tm.get("compose", 0)) + (t2c - t1)
+		elif bc_slot >= 0:
+			# ループの 2 周目: 元の絵と、口・目の形ごとの絵を描いて覚え、合成した絵を出す
+			var real_eff: Dictionary = vrm.last_effective_expressions.duplicate()
+			var base_eff := real_eff.duplicate()
+			for k in ["aa", "ih", "ou", "ee", "oh", "blink", "blinkLeft", "blinkRight"]:
+				if base_eff.has(k):
+					base_eff[k] = 0.0
+			vrm.expressions.apply_effective(base_eff)
+			var bimg: Image = await _render_rgba()
+			if bimg == null:
+				ok_all = false
+				break
+			bc.fc.set_base(bc_slot, bimg.get_data())
+			for si in range(FACE_SLOTS.size()):
+				var ename: String = FACE_SLOTS[si][0]
+				if not vrm.expressions.expressions.has(ename):
+					continue
+				var veff := base_eff.duplicate()
+				veff[ename] = float(FACE_SLOTS[si][1])
+				vrm.expressions.apply_effective(veff)
+				var vimg: Image = await _render_rgba()
+				if vimg == null:
+					ok_all = false
+					break
+				bc.fc.add_variant(bc_slot, si, vimg.get_data())
+			if not ok_all:
+				break
+			vrm.expressions.apply_effective(real_eff)
+			data = bc.fc.compose(bc_slot, _face_weights(vrm))
+			bc.built += 1
+			tm["render"] += Time.get_ticks_usec() - t1
+		else:
+			output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+			await RenderingServer.frame_post_draw
+			var t2 := Time.get_ticks_usec()
+			tm["render"] += t2 - t1
+
+			var img := output_viewport.get_texture().get_image()
+			if img == null or img.is_empty():
+				ok_all = false
+				break
+			if img.get_format() != Image.FORMAT_RGBA8:
+				img.convert(Image.FORMAT_RGBA8)
+			data = img.get_data()
+			tm["read"] += Time.get_ticks_usec() - t2
+			bc.normal += 1
 		var t3 := Time.get_ticks_usec()
-		tm["read"] += t3 - t2
-		if not bridge.push_recording_frame(img.get_data(), true):
+		if not bridge.push_recording_frame(data, true):
 			ok_all = false
 			break
 		tm["push"] += Time.get_ticks_usec() - t3
@@ -533,6 +603,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var stop_res: Dictionary = bridge.stop_recording()
 	var timing := {"frames_rendered": total_frames, "render_size": [rw, rh], "render_fps": render_fps,
 		"render_mode": "lite" if used_lite else "standard",
+		"body_cache": bc.report(bc_note),
 		"loop_sec": snappedf(t_loop / 1e6, 0.01), "finish_sec": snappedf((Time.get_ticks_usec() - t_all0 - t_loop) / 1e6, 0.01)}
 	for k in tm:
 		timing[k + "_ms_per_frame"] = snappedf(float(tm[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)
@@ -773,3 +844,121 @@ static func _eval_lookat_track(keys: Array, t: float) -> Dictionary:
 		var a: Array = d["target"]
 		tgt = Vector3(float(a[0]), float(a[1]), float(a[2]))
 	return {"mode": mode_str, "has_target": has_t, "target": tgt}
+
+
+# ------------------------------------------------------------ 重ねる方式 (body_cache)
+
+## 重ねる区間の中でも呼んでよい命令 (口と表情の元を動かすだけで、体・カメラ・光は変えない)
+const FACE_ONLY_METHODS := {"talk": true, "lipsync": true, "set_lipsync_mode": true, "stop_talk": true, "stop_lipsync": true}
+## 重ねる形: 口の あ・い・う・え・お と、目を閉じる形・半分閉じる形 (VrmFrameCache の slot の順)。[表情の名前, 効き]
+const FACE_SLOTS: Array = [["aa", 1.0], ["ih", 1.0], ["ou", 1.0], ["ee", 1.0], ["oh", 1.0], ["blink", 1.0], ["blink", 0.5]]
+## 口の形 (重みを足し合わせる) の数。残りの目は、絵を混ぜると二重に見えるので、開く・半分・閉じるのどれかに寄せる
+const FACE_MOUTH_SLOTS := 5
+
+
+class _BodyCache:
+	var enabled := false
+	var fc = null  # VrmFrameCache
+	var width := 0
+	var height := 0
+	var blocked: Array = []  # キーフレームで値が動く区間 [[始め, 終わり], ...]
+	var key := ""
+	var since_frame := 0
+	var loop_frames := 0
+	var composed := 0
+	var built := 0
+	var normal := 0
+	var segments := 0
+
+	## このコマで使う覚えた絵の番号 (0..)。描いて覚える 2 周目も同じ番号。使わないときは -1
+	func decide(frame: int, t: float, fps: int, barrier: bool, app_ctrl, vrm) -> int:
+		var k := _state_key(t, app_ctrl, vrm)
+		if barrier or k != key:
+			key = k
+			since_frame = frame
+			loop_frames = 0
+			if k != "":
+				var p = app_ctrl.vrma_player
+				loop_frames = maxi(int(round(p.current_clip.duration / p.speed * float(fps))), 1)
+				fc.reset(width, height, loop_frames)
+				segments += 1
+		if key == "" or loop_frames <= 0:
+			return -1
+		# 1 周目は普通に描く (前の動きからのつなぎと、揺れものが落ち着くのを待つ)
+		var k2 := frame - since_frame - loop_frames
+		if k2 < 0:
+			return -1
+		return k2 % loop_frames
+
+	func _state_key(t: float, app_ctrl, vrm) -> String:
+		if vrm == null:
+			return ""
+		for span in blocked:
+			if t >= float(span[0]) - 1e-5 and t <= float(span[1]) + 1e-5:
+				return ""
+		var p = app_ctrl.vrma_player
+		if p == null or p.current_clip == null or not p.playing or not p.looping or p.paused or p.speed <= 0.001:
+			return ""
+		var st := "stand"
+		if app_ctrl.posture != null:
+			st = str(app_ctrl.posture.state)
+			if st != "stand" and st != "sit":
+				return ""
+		return "%d|%s|%s" % [p.current_clip.get_instance_id(), str(p.speed), st]
+
+	func report(note: String) -> Dictionary:
+		var d := {"enabled": enabled, "frames_composed": composed, "frames_built": built, "frames_drawn": normal, "segments": segments}
+		if fc != null:
+			d["memory_mb"] = snappedf(float(fc.memory_bytes()) / 1048576.0, 0.1)
+		if note != "":
+			d["note"] = note
+		return d
+
+
+## キーフレームで値が動く区間 (カメラ・光・骨・視線・表情)。キーが 2 つ以上ある列の、最初から最後まで
+func _keyframe_spans(tracks: Dictionary) -> Array:
+	var out: Array = []
+	for name in ["camera", "lighting", "bones", "lookat", "expressions"]:
+		var keys: Array = tracks.get(name, [])
+		if keys.size() < 2:
+			continue
+		var t0 := INF
+		var t1 := -INF
+		for k in keys:
+			if typeof(k) == TYPE_DICTIONARY:
+				var tk := float(k.get("time_sec", 0.0))
+				t0 = minf(t0, tk)
+				t1 = maxf(t1, tk)
+		if t1 > t0:
+			out.append([t0, t1])
+	return out
+
+
+## 今の口と目の効き (FACE_SLOTS の順)
+func _face_weights(vrm) -> PackedFloat32Array:
+	var w := PackedFloat32Array()
+	w.resize(FACE_SLOTS.size())
+	if vrm == null:
+		return w
+	var eff: Dictionary = vrm.last_effective_expressions
+	for i in range(FACE_MOUTH_SLOTS):
+		w[i] = float(eff.get(FACE_SLOTS[i][0], 0.0))
+	var b := float(eff.get("blink", 0.0))
+	if b >= 0.75:
+		w[5] = 1.0
+	elif b >= 0.25:
+		w[6] = 1.0
+	return w
+
+
+## 出力の画面を 1 回描いて、RGBA8 の絵を返す (失敗したら null)
+func _render_rgba() -> Image:
+	output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	var img := output_viewport.get_texture().get_image()
+	if img == null or img.is_empty():
+		return null
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+

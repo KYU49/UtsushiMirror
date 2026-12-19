@@ -399,6 +399,8 @@ fn tool_definitions() -> Value {
                     "render_scale": { "type": "number", "description": "Draw at this fraction of width x height (0.25-1) and upscale. Lower is faster. Default: 1 (UtsushiMirrorMin: 0.5)." },
                     "encoder_preset": { "type": "string", "enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"], "description": "x264 speed preset for mp4. Faster presets make larger files. Default: fast (UtsushiMirrorMin: veryfast)." },
                     "crf": { "type": "integer", "description": "x264 quality for mp4 (lower is better and larger). Default 18." },
+                    "cast_shadows": { "type": "boolean", "description": "UtsushiMirrorMin only. Draw cast shadows (e.g. hair shadow on the face). Default false: a lighter renderer without cast shadows (about 1.4x faster)." },
+                    "body_cache": { "type": "boolean", "description": "UtsushiMirrorMin only. Default false. While a looping motion plays and the camera, lights, bones, gaze and expressions stay still, draw one loop of the body once and reuse it, overlaying only the mouth shapes and blinks (several times faster). The body then repeats the same loop exactly. Non-looping motions, posture changes and keyframed changes are drawn normally. The result's timing.body_cache shows how many frames were reused." },
                     "tracks": { "type": "object" }
                 },
                 "required": ["output_path", "duration_sec"]

@@ -71,6 +71,8 @@ chmod +x UtsushiMirrorMin.x86_64 run_min.sh vrmviewer-cli vrmviewer-mcp
 
 GPU の無い PC では、実時間の録画(`start_recording`)は描画が追いつかず、カクカクになります。**時間割での書き出し(`render_sequence`)を使ってください。** 1 コマずつ描くので、遅い PC でも動画は滑らかになり、口と音もずれません。
 
+「時間割」は、`render_sequence` に渡す JSON のことです(`vrmviewer-cli render-sequence 〇〇.json`、または MCP の `vrm_render_sequence`)。一番上の階層に動画全体の指定(長さ・大きさ・速さ)を書き、`tracks` に「何秒に何をするか」を書きます。例は `examples/seated_talk.json` です。
+
 ```sh
 ./vrmviewer-cli rpc load_vrm '{"path":"/path/to/model.vrm"}'   # 先にモデルを読む (起動時に ./run_min.sh model.vrm でも可)
 ./vrmviewer-cli render-sequence examples/seated_talk.json
@@ -89,9 +91,23 @@ GPU の無い PC では、実時間の録画(`start_recording`)は描画が追�
 
 同じ時刻の命令は、書いた順に実行します。失敗した命令は、結果の `command_errors` に入ります。
 
+一番上の階層に書けるもの:
+
+| 項目 | 中身 | 既定 |
+|---|---|---|
+| `output_path` | 書き出す動画の場所 | (必須) |
+| `duration_sec` | 動画の長さ(秒) | (必須) |
+| `fps` / `width` / `height` | 動画のコマ数と大きさ | 60 / 1280 / 720 |
+| `format` / `transparent` | `mp4` か `webm_alpha`(背景の透過) | `mp4` / false |
+| `audio_path` / `lipsync_audio` | 重ねる音 / `lipsync` の音を重ねるか | なし / true |
+| `reset_before_start` | 始める前に表情と骨を戻す | false |
+| `render_fps` / `render_scale` / `encoder_preset` / `crf` | 速さと画質(下の「書き出しの速さ」) | |
+| `cast_shadows` | 落ち影(髪が顔に落とす影など)を描くか | false |
+| `body_cache` | 重ねる方式(下の「重ねる方式」)を使うか | false |
+
 ### 書き出しの速さ
 
-GPU が無いと、絵はすべて CPU で描きます。Min では、時間割に指定が無いとき、次の既定で書き出します(見た目の効果・影・揺れ物はそのままで、細かさとコマ数を落とします)。
+GPU が無いと、絵はすべて CPU で描きます。Min では、時間割に指定が無いとき、次の既定で書き出します(見た目の効果・揺れ物はそのままで、細かさとコマ数を落とし、落ち影を描きません)。
 
 | 項目 | 中身 | Min の既定 | 本体の既定 |
 |---|---|---|---|
@@ -99,20 +115,34 @@ GPU が無いと、絵はすべて CPU で描きます。Min では、時間割�
 | `render_scale` | 描く大きさの倍率(0.25〜1)。小さく描いて `width` x `height` へ拡大する | 0.5 | 1 |
 | `encoder_preset` | mp4 の圧縮の速さ(`ultrafast` / `superfast` / `veryfast` / `fast` など) | `veryfast` | `fast` |
 | `crf` | mp4 の画質(小さいほどきれいで大きい) | 18 | 18 |
+| `cast_shadows` | 落ち影を描くか。false のときは、光を簡単に計算する軽い描き方になる(体の向きによる陰はそのまま) | false | (本体では使わない) |
 
 1.5 コア・8GB の VM(Ubuntu 24.04)での目安(1280x720、胸から上、画面効果あり):
 
 | 指定 | 動画 1 秒あたりの時間 |
 |---|---|
-| 既定(15 コマ・0.5 倍・`veryfast`) | 約 1.0 秒(30 分の動画が約 30 分半。メモリは 2.5GB ほど、ファイルは約 300MB) |
-| `"encoder_preset": "ultrafast"` を足す | 約 1.0 秒(動画のファイルは約 3.5 倍) |
-| `"render_scale": 0.75` | 約 1.6 秒(細かいところがきれい) |
-| `"render_fps": 30, "render_scale": 1` | 約 4 秒(本体と同じ) |
+| 既定(15 コマ・0.5 倍・`veryfast`・落ち影なし) | 約 0.87 秒(30 分の動画が約 26 分) |
+| `"cast_shadows": true` を足す | 約 1.17 秒 |
+| `"body_cache": true` を足す(待機して話すだけの動画) | 約 0.17 秒(30 分の動画が約 5 分。ファイルは約 270MB) |
+| `"body_cache": true, "encoder_preset": "ultrafast"` | 約 0.11 秒(30 分の動画が約 3 分半。ファイルは約 1GB) |
+| `"render_scale": 0.75` | 約 1.25 秒(細かいところがきれい) |
+| `"render_fps": 30, "render_scale": 1` | 約 3.3 秒(本体と同じ) |
 
 - 画面効果のうち、絵画(`kuwahara`)はとても重いので、急ぐときは `effects.set` で 0 にしてください。
 - CPU の割り当てが絞られているとき(cgroup の `cpu.max`)、`run_min.sh` は描くスレッドの数をそれに合わせます。VM の外(ハイパーバイザー)で絞られているときは見えないので、`LP_NUM_THREADS=2 ./run_min.sh` のように入れると少し速くなります。
 - 影の細かさなどは `set_render_perf` で変えられます(`shadow_atlas`: 512〜8192、`shadow_filter`: `hard` / `very_low` / `low` / `medium` / `high` / `ultra`、`shadow_split`: `pssm4` / `pssm2` / `ortho`、`spring_hz`: 揺れ物の計算の細かさ 30〜240)。Min の既定は `2048` / `very_low` / `pssm2` / `60` です。
-- 結果の `timing` に、1 コマあたりの時間の内訳(`step` = 動きの計算、`render` = 描画、`read` / `push` = 受け渡し)が入ります。
+- 結果の `timing` に、1 コマあたりの時間の内訳(`step` = 動きの計算、`render` = 描画、`read` / `push` = 受け渡し)と、使った描き方(`render_mode`: `lite` = 軽い描き方 / `standard`)が入ります。
+- 落ち影は `set_render_perf` の `cast_shadows` でも切り替えられます(時間割の外で、スクリーンショットなどを撮るとき)。動く照明(`set_dynamic_lighting`)を使っている間は、落ち影の指定にかかわらず普通の描き方になります。
+
+### 重ねる方式 (`body_cache`)
+
+`"body_cache": true` と書いたときだけ使います。ループするモーション(`looping` が true)が流れている間は、体の絵を 1 周分だけ描いて使い回し、口(あ・い・う・え・お)とまばたきだけを重ねます。
+
+- 使う区間: ループのモーションが流れ、カメラ・光・骨・視線・表情のキーフレームが動かず、座る・立つの途中でない間。モーションが変わったら、1 周目は普通に描き、2 周目に体の絵と口・目の形を描いて覚え、3 周目からは描かずに重ねます。
+- 普通に描く区間: ループしないモーション、座る・立つの途中、キーフレームで何かが動いている間、`commands` の命令(`talk` / `lipsync` 以外)を呼んだ直後の 1 周。
+- 体の動きは、そのモーションの 1 周分をそのまま繰り返します(揺れ物や待機の小さな揺れも同じ動きの繰り返しになります)。
+- まばたきは、開く・半分・閉じるの 3 つの絵の切り替えです。口は形ごとの絵を重みで重ねます。
+- 結果の `timing.body_cache` に、重ねたコマ(`frames_composed`)・覚えたコマ(`frames_built`)・普通に描いたコマ(`frames_drawn`)の数が入ります。
 
 ## 主な命令(`vrmviewer-cli rpc <命令> '<JSON>'`)
 

@@ -290,6 +290,22 @@ func update(dt: float, lookat_expr_weights: Dictionary = {}, auto_blink_weight: 
 			if effective.has(one):
 				effective[one] = minf(float(effective[one]), 1.0 - both)
 
+	return _write_effective(effective, {"lookat_mul": lookat_mul, "blink_mul": blink_mul, "mouth_mul": mouth_mul})
+
+
+## 効き (表情の名前 → 0〜1) をそのまま形と材質へ書く。上書きや自動のまばたきは足さない。
+## 「重ねる方式」で、同じ姿勢のまま口や目の形だけを変えて描くときに使う
+func apply_effective(effective: Dictionary) -> void:
+	var muls := {"lookat_mul": 1.0, "blink_mul": 1.0, "mouth_mul": 1.0}
+	for k in muls:
+		muls[k] = float(_prev_result.get(k, 1.0))
+	var eff := {}
+	for ename in expressions.keys():
+		eff[ename] = clampf(float(effective.get(ename, 0.0)), 0.0, 1.0)
+	_write_effective(eff, muls)
+
+
+func _write_effective(effective: Dictionary, muls: Dictionary) -> Dictionary:
 	# 4. Skip GPU/blend-shape writes when effective weights have not changed since last frame
 	var changed := not _applied_once or _prev_effective.size() != effective.size()
 	if not changed:
@@ -374,7 +390,8 @@ func update(dt: float, lookat_expr_weights: Dictionary = {}, auto_blink_weight: 
 			mat.uv1_offset = Vector3(base_uv["offset"].x + o_add.x, base_uv["offset"].y + o_add.y, 0.0)
 
 	_prev_effective = effective.duplicate()
-	_prev_result = {"lookat_mul": lookat_mul, "blink_mul": blink_mul, "mouth_mul": mouth_mul, "effective": effective}
+	_prev_result = muls.duplicate()
+	_prev_result["effective"] = effective
 	_applied_once = true
 	return _prev_result
 

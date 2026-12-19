@@ -107,6 +107,23 @@ var prof := {"pose": 0, "lookat_expr": 0, "spring": 0}
 
 
 ## Deterministic single frame update following official VRM 1.0 execution order.
+## 表情 (口・まばたき) だけを進める。姿勢・視線・揺れものは計算せず、モーションは時間だけ進める。
+## 「重ねる方式」で、覚えた体の絵に口と目を重ねている間に使う
+func step_face_only(dt: float) -> void:
+	if humanoid == null:
+		return
+	deterministic_time += dt
+	RenderingServer.global_shader_parameter_set("vv_time", deterministic_time)
+	if animation_player != null and animation_player.has_method("advance_only"):
+		animation_player.advance_only(dt)
+	var blink := 0.0
+	if procedural_idle != null and procedural_idle.has_method("sample_idle"):
+		blink = float(procedural_idle.sample_idle(dt).get("blink_weight", 0.0))
+	if expressions != null:
+		var expr_res: Dictionary = expressions.update(dt, {}, blink)
+		last_effective_expressions = expr_res.get("effective", {}).duplicate()
+
+
 func step(dt: float) -> void:
 	if humanoid == null:
 		return
