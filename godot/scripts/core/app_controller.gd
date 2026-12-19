@@ -268,6 +268,8 @@ func _ready() -> void:
 	lighting_rig.setup(key_light, fill_light, rim_light, world_env)
 	if min_edition:
 		set_render_perf(MIN_RENDER_PERF)
+		# SubViewport にはプロジェクトの設定が効かないので、輪郭をなめらかにする処理をここで付ける
+		set_render_perf({"antialias": OS.get_environment("UMMIN_AA") if OS.has_environment("UMMIN_AA") else "msaa4"})
 	# Min ではメイン画面を誰も見ないので、効果は出力にだけ掛ける
 	post_effects.attach(null if min_edition else self, output_viewport)
 	bg_manager.setup(
@@ -389,6 +391,12 @@ func set_render_perf(params: Dictionary) -> Dictionary:
 			render_perf.erase("cast_shadows")
 		else:
 			render_perf["cast_shadows"] = bool(params["cast_shadows"])
+	if params.has("antialias"):
+		var aa := str(params["antialias"])
+		output_viewport.msaa_3d = Viewport.MSAA_4X if aa == "msaa4" else (Viewport.MSAA_2X if aa.begins_with("msaa2") else Viewport.MSAA_DISABLED)
+		output_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if aa.ends_with("smaa") else (
+			Viewport.SCREEN_SPACE_AA_FXAA if aa == "fxaa" else Viewport.SCREEN_SPACE_AA_DISABLED)
+		render_perf["antialias"] = aa
 	_apply_spring_perf()
 	_apply_lite()
 	var out: Dictionary = lighting_rig.set_perf(params)

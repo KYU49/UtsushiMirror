@@ -381,26 +381,26 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "vrm_render_sequence",
-            "description": "Render a deterministic zero-drop frame-by-frame video sequence (MP4 or transparent WebM) from a JSON timeline. Best way to make videos on a slow PC without a GPU: every motion advances exactly one frame per frame, so the mouth never drifts from the audio. tracks: animations [{time_sec, name, looping, speed, blend_sec}], camera / expressions / bones / lookat / lighting keyframes, posture [{time_sec, posture: sit|stand, instant, speed}], lipsync [{time_sec, path, offset_sec, intensity, emotion}] (the audio is mixed into the video unless audio_path is given or lipsync_audio is false), talk [{time_sec, text, duration_sec, speed, intensity}], commands [{time_sec, method, params}] (call any viewer method at that time, e.g. set_background, effects.set, set_lighting, apply_camera_preset, play_animation, set_expressions, load_bundled_vrm). Cues at the same time run in the order written. The result lists command_errors if any cue failed.",
+            "description": "Render a deterministic zero-drop frame-by-frame video sequence (MP4 or transparent WebM) from a JSON timeline. Best way to make videos on a slow PC without a GPU: every motion advances exactly one frame per frame, so the mouth never drifts from the audio. tracks: animations [{time_sec, name, looping, speed, blend_sec}], camera / expressions / bones / lookat / lighting keyframes (easing: linear | ease_in | ease_out | ease_in_out | smooth | step; applies to the move that ends at that keyframe; default linear, but bones default to smooth in UtsushiMirrorMin), posture [{time_sec, posture: sit|stand, instant, speed}], lipsync [{time_sec, path, offset_sec, intensity, emotion}] (the audio is mixed into the video unless audio_path is given or lipsync_audio is false), talk [{time_sec, text, duration_sec, speed, intensity}], commands [{time_sec, method, params}] (call any viewer method at that time, e.g. set_background, effects.set, set_lighting, apply_camera_preset, play_animation, set_expressions, load_bundled_vrm). Cues at the same time run in the order written. The result lists command_errors if any cue failed.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "output_path": { "type": "string" },
                     "fps": { "type": "integer", "default": 60 },
-                    "width": { "type": "integer", "default": 1280 },
-                    "height": { "type": "integer", "default": 720 },
+                    "width": { "type": "integer", "description": "Default: 1280 (UtsushiMirrorMin: 1920)." },
+                    "height": { "type": "integer", "description": "Default: 720 (UtsushiMirrorMin: 1080)." },
                     "transparent": { "type": "boolean", "default": false },
                     "format": { "type": "string", "enum": ["mp4", "webm_alpha"], "default": "mp4" },
                     "audio_path": { "type": "string" },
                     "duration_sec": { "type": "number" },
                     "reset_before_start": { "type": "boolean", "default": false },
                     "lipsync_audio": { "type": "boolean", "default": true },
-                    "render_fps": { "type": "integer", "description": "Distinct frames drawn per second (the rest repeat). Lower is faster. Default: fps (UtsushiMirrorMin: 15)." },
-                    "render_scale": { "type": "number", "description": "Draw at this fraction of width x height (0.25-1) and upscale. Lower is faster. Default: 1 (UtsushiMirrorMin: 0.5)." },
+                    "render_fps": { "type": "integer", "description": "Distinct frames drawn per second (the rest repeat). Lower is faster. Default: fps (UtsushiMirrorMin: at most 30)." },
+                    "render_scale": { "type": "number", "description": "Draw at this fraction of width x height (0.25-1) and upscale. Lower is faster. Default: 1. Keep 1 for videos you publish." },
                     "encoder_preset": { "type": "string", "enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"], "description": "x264 speed preset for mp4. Faster presets make larger files. Default: fast (UtsushiMirrorMin: veryfast)." },
                     "crf": { "type": "integer", "description": "x264 quality for mp4 (lower is better and larger). Default 18." },
                     "cast_shadows": { "type": "boolean", "description": "UtsushiMirrorMin only. Draw cast shadows (e.g. hair shadow on the face). Default false: a lighter renderer without cast shadows (about 1.4x faster)." },
-                    "body_cache": { "type": "boolean", "description": "UtsushiMirrorMin only. Default false. While the body state (motion, pose/bones, posture, non-mouth expressions, gaze, camera, lights) stays the same, draw one loop of the body once (about 15 s) and reuse it, overlaying only the mouth shapes and blinks. Works for looping motions and for held/static poses; changes at any time (e.g. a head tilt with a smile) are drawn normally and reused if held for a loop. Learned frames are saved on disk and reused by later renders with the same model and settings. Renders at full size (render_scale 1) by default. The result's timing.body_cache shows reused, built and normally drawn frames." },
+                    "body_cache": { "type": "boolean", "description": "UtsushiMirrorMin only. Default false. While the body state (motion, pose/bones, posture, non-mouth expressions, gaze, camera, lights) stays the same, draw one loop of the body once (about 15 s) and reuse it, overlaying only the mouth shapes and blinks. Works for looping motions and for held/static poses; changes at any time (e.g. a head tilt with a smile) are drawn normally and reused if held for a loop. Learned frames are saved on disk and reused by later renders with the same model and settings. The result's timing.body_cache shows reused, built and normally drawn frames." },
                     "tracks": { "type": "object" }
                 },
                 "required": ["output_path", "duration_sec"]

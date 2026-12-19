@@ -310,8 +310,7 @@ func get_vcam_status() -> Dictionary:
 
 ## Min (GPU の無い PC) で、時間割に指定が無いときの速さの既定。
 ## 1.5 コアの VM で 30 分の動画がほぼ 30 分で書き出せるくらい (見た目の効果はそのまま、細かさとコマ数を落とす)
-const MIN_RENDER_FPS := 15
-const MIN_RENDER_SCALE := 0.5
+const MIN_RENDER_FPS := 30
 const MIN_ENCODER_PRESET := "veryfast"
 
 
@@ -323,8 +322,9 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 
 	_sequencer_busy = true
 	var fps: int = clampi(int(seq.get("fps", 60)), 1, 120)
-	var width: int = clampi(int(seq.get("width", 1280)), 64, 3840)
-	var height: int = clampi(int(seq.get("height", 720)), 64, 2160)
+	var is_min: bool = bool(app_ctrl.get("min_edition"))
+	var width: int = clampi(int(seq.get("width", 1920 if is_min else 1280)), 64, 3840)
+	var height: int = clampi(int(seq.get("height", 1080 if is_min else 720)), 64, 2160)
 	var transparent: bool = bool(seq.get("transparent", false))
 	var fmt: String = str(seq.get("format", "mp4"))
 	var out_path := _resolve_output_path(str(seq.get("output_path", "recordings/sequence.mp4")))
@@ -336,16 +336,13 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	var reset_before: bool = bool(seq.get("reset_before_start", false))
 	var tracks: Dictionary = seq.get("tracks", {})
 	# 速さのための指定 (GPU の無い PC 向け)
-	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps (Min は 15)
-	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する (既定 1、Min は 0.5。Min でも body_cache なら 1)
+	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps (Min は多くても 30)
+	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する (既定 1)
 	#   encoder_preset / crf / encoder_threads: mp4 の圧縮の速さ・画質・スレッド数
 	#   cast_shadows: 落ち影を描くか (Min だけ。既定 false = 軽い描き方)。書き出しの間だけ切り替え、終わったら戻す
 	#   body_cache: 重ねる方式 (Min だけ。既定 false)。ループのモーションの間は 1 周分だけ描いて使い回し、口と目を重ねる
-	var is_min: bool = bool(app_ctrl.get("min_edition"))
 	var render_fps: int = clampi(int(seq.get("render_fps", mini(fps, MIN_RENDER_FPS) if is_min else fps)), 1, fps)
-	# 重ねる方式では、描くのは前描きの間だけなので、既定でも等倍で描く (動画の配信に耐える画質にする)
-	var scale_default: float = 1.0 if (not is_min or bool(seq.get("body_cache", false))) else MIN_RENDER_SCALE
-	var render_scale: float = clampf(float(seq.get("render_scale", scale_default)), 0.25, 1.0)
+	var render_scale: float = clampf(float(seq.get("render_scale", 1.0)), 0.25, 1.0)
 	var rw: int = maxi(int(round(float(width) * render_scale / 2.0)) * 2, 64)
 	var rh: int = maxi(int(round(float(height) * render_scale / 2.0)) * 2, 64)
 	if bridge.has_method("set_recording_options"):
@@ -446,6 +443,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	# 重ねる方式の準備
 	var bc := _BodyCache.new()
 	var bc_note := ""
+	var face_view: _FaceView = null
 	if bool(seq.get("body_cache", false)):
 		if not is_min:
 			bc_note = "body_cache is only available in UtsushiMirrorMin"
@@ -460,6 +458,16 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 			bc.fps = render_fps
 			bc.dir = OS.get_user_data_dir().path_join("body_cache")
 			DirAccess.make_dir_recursive_absolute(bc.dir)
+			face_view = _FaceView.new(output_viewport, fx)
+	# Min では本体の窓を誰も見ないので、書き出しの間は描かない
+	var root_rid := get_tree().root.get_viewport_rid()
+	if is_min:
+		RenderingServer.viewport_set_update_mode(root_rid, RenderingServer.VIEWPORT_UPDATE_DISABLED)
+	var idle = vrm.procedural_idle if vrm != null else null
+
+	# 体・表情・カメラなどが動き出す時刻 (早い順)
+	var changes := _change_times([cam_keys, light_keys, expr_keys, bone_keys, lookat_keys], [anim_cues, cmd_cues])
+	var next_change := 0
 
 	var ok_all := true
 	for frame in range(total_frames):
@@ -501,7 +509,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				var ew := _eval_map_track(expr_keys, "weights", t)
 				vrm.expressions.set_weights(ew, 0.0, false)
 			if not bone_keys.is_empty():
-				var bm := _eval_bone_track(bone_keys, t)
+				var bm := _eval_bone_track(bone_keys, t, "smooth" if is_min else "linear")
 				for bname in bm["bones"].keys():
 					vrm.direct_bone_overrides[bname] = bm["bones"][bname]
 				if bm["has_hips"]:
@@ -516,8 +524,23 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				app_ctrl.step_motion(dt)
 			if camera_rig != null:
 				vrm.lookat_world_target = camera_rig.get_camera_world_position()
+			if bc.enabled and frame == 0:
+				bc.settle(dt, app_ctrl, vrm)
+				# 描き始めの数枚は、形の変わる部品 (顔) が抜けることがある。捨てる絵を描いて、準備を済ませておく
+				for i in range(3):
+					await _render_rgba()
+					face_view.begin(output_viewport, vrm)
+					face_view.aim(output_viewport, "mouth")
+					for w in [1.0, 0.0]:
+						vrm.expressions.apply_effective({"aa": w, "blink": w})
+						face_view.render()
 			bc_slot = bc.decide(frame, barrier, app_ctrl, vrm) if bc.enabled else -1
-			if bc_slot >= 0 and bc.fc.has_frame(bc_slot):
+			# 覚えた絵を使う間は、表情と時刻だけを進める。次に何かが動く少し前からは姿勢と揺れものも進めて、
+			# 普通に描く所へ移ったときに髪や体が飛ばないようにする
+			while next_change < changes.size() and changes[next_change] < t:
+				next_change += 1
+			var till: float = changes[next_change] - t if next_change < changes.size() else INF
+			if bc_slot >= 0 and bc.fade >= 1.0 and bc.fc.has_frame(bc_slot) and till > PREROLL_SEC:
 				vrm.step_face_only(dt)
 			else:
 				vrm.step(dt)
@@ -537,7 +560,18 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 		tm["step"] += t1 - t0
 
 		var data := PackedByteArray()
-		if bc_slot >= 0 and bc.fc.has_frame(bc_slot):
+		if bc_slot >= 0 and bc.fade < 1.0:
+			# 同じポーズに戻った直後: 今の絵を描き、覚えた絵へ少しずつ移る
+			var fimg: Image = await _render_rgba()
+			if fimg == null:
+				ok_all = false
+				break
+			data = fimg.get_data()
+			if bc.fade > 0.0:
+				data = bc.fc.blend(data, bc.fc.compose(bc_slot, _face_weights(vrm)), smoothstep(0.0, 1.0, bc.fade))
+			bc.normal += 1
+			tm["render"] += Time.get_ticks_usec() - t1
+		elif bc_slot >= 0 and bc.fc.has_frame(bc_slot):
 			# 覚えた絵に口と目を重ねる (描かない)
 			data = bc.fc.compose(bc_slot, _face_weights(vrm))
 			bc.composed += 1
@@ -553,44 +587,66 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 				if base_eff.has(k):
 					base_eff[k] = 0.0
 			vrm.expressions.apply_effective(base_eff)
+			var tb0 := Time.get_ticks_usec()
 			var bimg: Image = await _render_rgba()
 			if bimg == null:
 				ok_all = false
 				break
 			bc.fc.set_base(bc_slot, bimg.get_data())
-			for si in range(FACE_SLOTS.size()):
-				var ename: String = FACE_SLOTS[si][0]
-				if not vrm.expressions.expressions.has(ename):
+			var tb1 := Time.get_ticks_usec()
+			tm["build_base"] = int(tm.get("build_base", 0)) + (tb1 - tb0)
+			# 口と目の形は、そのまわりだけの小さな画面で描き、元の形との差だけを覚える
+			face_view.begin(output_viewport, vrm)
+			for part in ["eyes", "mouth"]:
+				var slots: Array = []
+				for si in range(FACE_SLOTS.size()):
+					if (FACE_SLOTS[si][0] == "blink") == (part == "eyes") and vrm.expressions.expressions.has(FACE_SLOTS[si][0]):
+						slots.append(si)
+				if slots.is_empty():
 					continue
-				var veff := base_eff.duplicate()
-				veff[ename] = float(FACE_SLOTS[si][1])
-				vrm.expressions.apply_effective(veff)
-				var vimg: Image = await _render_rgba()
-				if vimg == null:
-					ok_all = false
-					break
-				bc.fc.add_variant(bc_slot, si, vimg.get_data())
-			if not ok_all:
-				break
+				vrm.expressions.apply_effective(base_eff)
+				var face_rect: Rect2i = face_view.aim(output_viewport, part)
+				var face_base: PackedByteArray = face_view.render()
+				# 全体の絵の同じ所と比べる。顔が描かれていないなど、大きく違うときは両方を描き直す
+				var tries := 0
+				while bc.fc.region_diff(bc_slot, face_rect, face_base) > FACE_MISMATCH and tries < 4:
+					tries += 1
+					bc.redrawn += 1
+					bimg = await _render_rgba()
+					if bimg != null:
+						bc.fc.set_base(bc_slot, bimg.get_data())
+					face_base = face_view.render()
+				var found := Rect2i()
+				for si in slots:
+					var veff := base_eff.duplicate()
+					veff[FACE_SLOTS[si][0]] = float(FACE_SLOTS[si][1])
+					vrm.expressions.apply_effective(veff)
+					var shape: PackedByteArray = face_view.render()
+					if bc.fc.add_variant_region(bc_slot, si, face_rect, face_base, shape):
+						var vr: Rect2i = bc.fc.variant_rect(bc_slot, si)
+						if face_view.learned.has(part) and not face_rect.grow(-2).encloses(vr):
+							# 変わった所が四角の端まで届いた: 描き損じかもしれないので、もう一度描く
+							bc.redrawn += 1
+							bc.fc.add_variant_region(bc_slot, si, face_rect, face_base, face_view.render())
+							vr = bc.fc.variant_rect(bc_slot, si)
+						found = vr if found.size == Vector2i.ZERO else found.merge(vr)
+				face_view.learn(part, found, face_rect)
+			tm["build_face"] = int(tm.get("build_face", 0)) + (Time.get_ticks_usec() - tb1)
+			await get_tree().process_frame
 			vrm.expressions.apply_effective(real_eff)
 			data = bc.fc.compose(bc_slot, _face_weights(vrm))
 			bc.built += 1
 			bc.after_build()
 			tm["render"] += Time.get_ticks_usec() - t1
 		else:
-			output_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-			await RenderingServer.frame_post_draw
-			var t2 := Time.get_ticks_usec()
-			tm["render"] += t2 - t1
-
-			var img := output_viewport.get_texture().get_image()
-			if img == null or img.is_empty():
+			var img: Image = await _render_rgba()
+			if img == null:
 				ok_all = false
 				break
-			if img.get_format() != Image.FORMAT_RGBA8:
-				img.convert(Image.FORMAT_RGBA8)
 			data = img.get_data()
-			tm["read"] += Time.get_ticks_usec() - t2
+			var tl := Time.get_ticks_usec() - t1
+			tm["render"] += tl
+			tm["live"] = int(tm.get("live", 0)) + tl
 			bc.normal += 1
 		var t3 := Time.get_ticks_usec()
 		if not bridge.push_recording_frame(data, true):
@@ -599,6 +655,12 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 		tm["push"] += Time.get_ticks_usec() - t3
 
 	var t_loop := Time.get_ticks_usec() - t_all0
+	if is_min:
+		RenderingServer.viewport_set_update_mode(root_rid, RenderingServer.VIEWPORT_UPDATE_WHEN_VISIBLE)
+	if face_view != null:
+		face_view.close(fx)
+	if bc.enabled and idle != null:
+		idle.lock_period(0.0, idle._time, true)
 	Engine.max_fps = prev_max_fps
 	if is_min and seq.has("cast_shadows") and app_ctrl.has_method("set_render_perf"):
 		app_ctrl.set_render_perf({"cast_shadows": prev_cast})
@@ -727,8 +789,30 @@ static func _ease(t: float, easing: String) -> float:
 			return 1.0 - (1.0 - x) * (1.0 - x)
 		"ease_in_out":
 			return x * x * (3.0 - 2.0 * x)
+		"smooth":
+			return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 		_:
 			return x
+
+
+## 時間割で、口以外の何かが動き出す時刻を早い順に返す。キーフレームは、次のキーと中身が違う所だけ
+static func _change_times(key_tracks: Array, cue_tracks: Array) -> Array:
+	var out: Array = []
+	for keys in key_tracks:
+		for i in range(keys.size() - 1):
+			var a: Dictionary = keys[i].duplicate()
+			var b: Dictionary = keys[i + 1].duplicate()
+			for d in [a, b]:
+				d.erase("time_sec")
+				d.erase("easing")
+			if a != b:
+				out.append(float(keys[i].get("time_sec", 0.0)))
+	for cues in cue_tracks:
+		for cue in cues:
+			if not FACE_ONLY_METHODS.has(str(cue.get("method", ""))):
+				out.append(float(cue.get("time_sec", 0.0)))
+	out.sort()
+	return out
 
 
 static func _eval_dict_track(keys: Array, t: float, scalar_fields: Array, vec3_fields: Array) -> Dictionary:
@@ -794,7 +878,7 @@ static func _eval_map_track(keys: Array, field: String, t: float) -> Dictionary:
 	return out
 
 
-static func _eval_bone_track(keys: Array, t: float) -> Dictionary:
+static func _eval_bone_track(keys: Array, t: float, default_easing: String = "linear") -> Dictionary:
 	var n := keys.size()
 	if n == 0:
 		return {"bones": {}, "has_hips": false, "hips": Vector3.ZERO}
@@ -810,7 +894,7 @@ static func _eval_bone_track(keys: Array, t: float) -> Dictionary:
 	var k1: Dictionary = keys[mini(i + 1, n - 1)]
 	var t0 := float(k0.get("time_sec", 0.0))
 	var t1 := float(k1.get("time_sec", 0.0))
-	var alpha := 0.0 if i == n - 1 or t <= t0 else _ease((t - t0) / maxf(t1 - t0, 1e-6), str(k1.get("easing", "linear")))
+	var alpha := 0.0 if i == n - 1 or t <= t0 else _ease((t - t0) / maxf(t1 - t0, 1e-6), str(k1.get("easing", default_easing)))
 	var b0: Dictionary = k0.get("bones_euler_deg", {})
 	var b1: Dictionary = k1.get("bones_euler_deg", {})
 	var seen := {}
@@ -861,6 +945,10 @@ const FACE_SLOTS: Array = [["aa", 1.0], ["ih", 1.0], ["ou", 1.0], ["ee", 1.0], [
 const FACE_MOUTH_HALF_OFFSET := 7
 ## 口の形 (重みを足し合わせる) の数。残りの目は、絵を混ぜると二重に見えるので、開く・半分・閉じるのどれかに寄せる
 const FACE_MOUTH_SLOTS := 5
+## 何かが動き出すこの秒数前から、姿勢と揺れものの計算を再開する
+const PREROLL_SEC := 3.0
+## 全体の絵と顔だけの絵の、同じ所の差の平均 (0〜255) がこれを超えたら、描き損じとみなす
+const FACE_MISMATCH := 6.0
 
 
 ## 重ねる方式の状態。体の絵に影響するもの (モデル・設定・モーション・ポーズ・口以外の表情・カメラ・光) が
@@ -868,14 +956,19 @@ const FACE_MOUTH_SLOTS := 5
 class _BodyCache:
 	const VrmExpressionsScript := preload("res://scripts/vrm/vrm_expressions.gd")
 	## 覚えた絵の形式を変えたら上げる (古いファイルを使わないように)
-	const BODY_CACHE_VERSION := 2
+	const BODY_CACHE_VERSION := 4
 	## ループするモーションは、この長さに近い回数分を 1 周として覚える (待機の小さな揺れのつなぎ目を目立たなくする)
 	const BODY_CACHE_TARGET_SEC := 15.0
-	## モーションを流していない (止めたポーズ) ときの 1 周。待機の揺れのつなぎ目が一番小さくなる長さ
-	const BODY_CACHE_STATIC_SEC := 15.2
-	## メモリに置いておく状態の数と、ディスクに残す合計の大きさ (古いものから消す)
-	const BODY_CACHE_MEM_ENTRIES := 3
-	const BODY_CACHE_DISK_MAX_BYTES := 4294967296
+	## モーションを流していない (止めたポーズ) ときの 1 周。待機の揺れも、この長さでちょうど 1 周する
+	const BODY_CACHE_STATIC_SEC := 15.0
+	## 初めての状態を覚え始めるまでの秒数 (揺れものが落ち着くのを待つ。短く終わるポーズは覚えない)
+	const BODY_CACHE_WARMUP_SEC := 5.0
+	## 覚えた状態に戻ったとき、髪などが落ち着くまで普通に描く秒数と、覚えた絵へ移る秒数
+	const BODY_CACHE_SETTLE_SEC := 1.0
+	const BODY_CACHE_FADE_SEC := 0.3
+	## メモリとディスクに置いておく合計の大きさ (古いものから消す)
+	const BODY_CACHE_MEM_MAX_BYTES := 2684354560
+	const BODY_CACHE_DISK_MAX_BYTES := 8589934592
 
 	var enabled := false
 	var width := 0
@@ -888,13 +981,16 @@ class _BodyCache:
 	var saved: Dictionary = {}  # ディスクに書いた状態
 	var cur_sig := ""
 	var since_frame := 0
-	var cycle_frames := 1
-	var cycles := 1
-	var cycle := 0
-	var last_t := 0.0
+	var loop_frames := 1  # 1 周のコマ数
+	var period := 1.0  # 1 周の秒数
+	var one := 1.0  # ループするモーション 1 回分の秒数
+	var locked := ""  # 待機の揺れをそろえた相手 (モーションと 1 周の長さ)
+	var settled := false  # 最初のポーズを空回しで落ち着かせたか
+	var fade := 1.0  # 0 = 今の絵、1 = 覚えた絵
 	var fc = null  # 今の状態の VrmFrameCache
 	var composed := 0
 	var built := 0
+	var redrawn := 0  # 描き損じを見つけて描き直した数
 	var normal := 0
 	var segments := 0
 	var disk_hits := 0
@@ -912,61 +1008,75 @@ class _BodyCache:
 		var dyn := _dyn_sig(app_ctrl, vrm)
 		var sig := "" if dyn == "" else static_sig + "|" + dyn
 		var p = app_ctrl.vrma_player
+		var idle = vrm.procedural_idle if vrm != null else null
 		var looping := dyn.begins_with("loop:")
 		if sig != cur_sig:
 			cur_sig = sig
 			since_frame = frame
-			cycle = 0
 			fc = null
 			if sig != "":
 				segments += 1
 				_plan(p, looping)
-				fc = _find_entry(sig, cycle_frames * cycles)
+				# 待機の揺れを、この 1 周の長さとモーションの位置にそろえる。そろえ直す間は普通に描く
+				var key := "%s:%.4f" % [p.current_clip.name if looping else "", period]
+				if idle != null and key != locked and (looping or locked == ""):
+					locked = key
+					idle.lock_period(period, p.time_sec / p.speed if looping else 0.0, frame == 0)
+				fc = _find_entry(sig, loop_frames)
 				if log.size() < 40:
-					log.append({"frame": frame, "frames": cycle_frames * cycles, "id": _path(sig).get_file().left(8),
+					log.append({"frame": frame, "frames": loop_frames, "id": _path(sig).get_file().left(8),
 						"found": fc != null, "state": dyn.left(60)})
 		if sig == "":
 			return -1
-		if fc == null:
-			# 初めての状態: 移り変わりの途中の状態で覚えた絵を押し出さないよう、1 周続いてから作る
-			if frame - since_frame < cycle_frames * cycles:
-				if looping:
-					_track_cycle(p)
-				return -1
-			fc = _new_entry(sig, cycle_frames * cycles)
-			since_frame = frame - cycle_frames * cycles
-		var idx := 0
-		if looping:
-			_track_cycle(p)
-			idx = (cycle % cycles) * cycle_frames + mini(int(round(last_t / p.speed * float(fps))), cycle_frames - 1)
-		else:
-			var it := 0.0
-			if vrm.procedural_idle != null:
-				it = float(vrm.procedural_idle._time)
-			idx = int(round(fposmod(it, BODY_CACHE_STATIC_SEC) * float(fps))) % cycle_frames
-		if fc.has_frame(idx):
-			return idx
-		# まだ覚えていない: 入ってから 1 周は普通に描いて揺れものを落ち着かせ、その後に描いて覚える
-		if frame - since_frame < cycle_frames * cycles:
+		if idle != null and idle.is_relocking():
+			since_frame = frame
 			return -1
+		var since := float(frame - since_frame) / float(fps)
+		if settled and since_frame == 0:
+			since += BODY_CACHE_WARMUP_SEC
+		if fc == null:
+			if since < BODY_CACHE_WARMUP_SEC:
+				return -1
+			fc = _new_entry(sig, loop_frames)
+		var idx := _index(p, idle, looping)
+		if not fc.has_frame(idx):
+			# まだ覚えていない番号。揺れものが落ち着いてから、描いて覚える
+			fade = 1.0
+			return idx if since >= BODY_CACHE_WARMUP_SEC else -1
+		fade = 1.0 if since_frame == 0 else clampf((since - BODY_CACHE_SETTLE_SEC) / BODY_CACHE_FADE_SEC, 0.0, 1.0)
 		return idx
 
-	func _track_cycle(p) -> void:
-		var t: float = p.time_sec
-		if t < last_t - 0.0001:
-			cycle += 1
-		last_t = t
+	## 最初のコマのポーズで空回しして、髪などの揺れを落ち着かせる (始まった瞬間に髪が跳ねないように)
+	func settle(dt: float, app_ctrl, vrm) -> void:
+		var p = app_ctrl.vrma_player
+		var idle = vrm.procedural_idle
+		var dyn := _dyn_sig(app_ctrl, vrm)
+		if dyn == "":
+			return
+		_plan(p, dyn.begins_with("loop:"))
+		var t0: float = p.time_sec if p != null else 0.0
+		if idle != null:
+			locked = "%s:%.4f" % [p.current_clip.name if dyn.begins_with("loop:") else "", period]
+			idle.lock_period(period, t0 / p.speed if dyn.begins_with("loop:") else 0.0, true)
+		for i in range(int(BODY_CACHE_WARMUP_SEC / dt)):
+			vrm.step(dt)
+		settled = true
 
-	## 1 周の長さを決める。ループのモーションは 1 回分のコマ数 × 回数 (合わせて BODY_CACHE_TARGET_SEC に近く)
-	func _plan(p, looping: bool) -> void:
-		cycles = 1
+	## 今の位置 (待機の揺れの時刻と、ループするモーションの位置) が、1 周の何コマ目か
+	func _index(p, idle, looping: bool) -> int:
+		var pos := fposmod(float(idle._time) if idle != null else 0.0, period)
 		if looping:
-			var one: float = maxf(p.current_clip.duration, 0.01) / p.speed
-			cycle_frames = maxi(int(round(one * float(fps))), 1)
-			cycles = maxi(1, int(round(BODY_CACHE_TARGET_SEC / one)))
-			last_t = p.time_sec
-		else:
-			cycle_frames = maxi(int(round(BODY_CACHE_STATIC_SEC * float(fps))), 1)
+			var c: float = p.time_sec / p.speed
+			pos = c + round((pos - c) / one) * one
+		return posmod(int(round(pos * float(fps))), loop_frames)
+
+	## 1 周の長さを決める。ループのモーションは 1 回分 × 回数 (合わせて BODY_CACHE_TARGET_SEC に近く)
+	func _plan(p, looping: bool) -> void:
+		period = BODY_CACHE_STATIC_SEC
+		if looping:
+			one = maxf(p.current_clip.duration, 0.01) / p.speed
+			period = one * maxf(1.0, round(BODY_CACHE_TARGET_SEC / one))
+		loop_frames = maxi(int(round(period * float(fps))), 1)
 
 	## 描いて覚えた後。1 周分そろったらディスクに書く
 	func after_build() -> void:
@@ -981,6 +1091,7 @@ class _BodyCache:
 				return
 			fc.fill_missing()
 		saved[cur_sig] = true
+		_trim_memory()
 		if fc.save(_path(cur_sig)):
 			disk_saved += 1
 			_trim_disk()
@@ -1017,12 +1128,21 @@ class _BodyCache:
 	func _keep(sig: String, c) -> void:
 		entries[sig] = c
 		_touch(sig)
-		while order.size() > BODY_CACHE_MEM_ENTRIES:
-			var old: String = order.pop_front()
-			if old == cur_sig:
-				order.append(old)
+		_trim_memory()
+
+	## メモリの覚えた絵が大きくなりすぎたら、今の状態を除いて古いものから捨てる (ディスクにあれば、また読める)
+	func _trim_memory() -> void:
+		var total := 0
+		for k in entries:
+			total += int(entries[k].memory_bytes())
+		for k in order.duplicate():
+			if total <= BODY_CACHE_MEM_MAX_BYTES:
+				return
+			if k == cur_sig:
 				continue
-			entries.erase(old)
+			total -= int(entries[k].memory_bytes())
+			entries.erase(k)
+			order.erase(k)
 
 	func _static_sig(app_ctrl, vrm) -> String:
 		var cfg: Dictionary = app_ctrl.build_config_dict()
@@ -1107,7 +1227,7 @@ class _BodyCache:
 			total -= int(old[2])
 
 	func report(note: String) -> Dictionary:
-		var d := {"enabled": enabled, "frames_composed": composed, "frames_built": built, "frames_drawn": normal,
+		var d := {"enabled": enabled, "frames_composed": composed, "frames_built": built, "redrawn": redrawn, "frames_drawn": normal,
 			"segments": segments, "loaded_from_disk": disk_hits, "saved_to_disk": disk_saved}
 		var mem := 0
 		for k in entries:
@@ -1125,6 +1245,108 @@ class _BodyCache:
 		if note != "":
 			d["note"] = note
 		return d
+
+
+## 口と目の形を描くための、顔のまわりだけの小さな画面。出力のカメラの視野から、顔の四角だけを切り出して描く
+class _FaceView:
+	## 頭の骨から顔の中心までの高さと、顔を囲む半径 (メートル)
+	const CENTER_UP := 0.07
+	const RADIUS := 0.17
+	const MARGIN := 16.0  # 覚えた四角のまわりの余白 (画素)
+	const STEP := 32  # 位置と大きさをそろえる画素 (効果のぼけの縮小画像と目が合うように)
+
+	var vp: SubViewport
+	var cam: Camera3D
+
+	var center := Vector3.ZERO
+	var radius := 0.0
+	## 部分 (口・目) ごとに、前のコマで形が変わった四角 (顔の中心からの画素)。次のコマからは、そのまわりだけを描く
+	var learned: Dictionary = {}
+	var mid := Vector2.ZERO
+
+	func _init(out: SubViewport, fx) -> void:
+		vp = SubViewport.new()
+		vp.size = Vector2i(64, 64)
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		vp.world_3d = out.world_3d
+		vp.transparent_bg = out.transparent_bg
+		vp.msaa_3d = out.msaa_3d
+		vp.screen_space_aa = out.screen_space_aa
+		cam = Camera3D.new()
+		vp.add_child(cam)
+		out.get_parent().add_child(vp)
+		cam.current = true
+		if fx != null:
+			fx.attach(null, vp)
+
+	## 今のコマの顔の位置を調べる
+	func begin(out: SubViewport, vrm) -> void:
+		var head: Transform3D = vrm.humanoid.get_bone_world_transform("head")
+		radius = RADIUS * head.basis.y.length()
+		center = head.origin + head.basis.y.normalized() * CENTER_UP * head.basis.y.length()
+		mid = out.get_camera_3d().unproject_position(center)
+
+	## 部分 part を描く四角に画面を合わせ、その四角 (出力の画面の画素) を返す
+	func aim(out: SubViewport, part: String) -> Rect2i:
+		var src := out.get_camera_3d()
+		var full := Vector2(out.size)
+		var rect := Rect2i(Vector2i.ZERO, out.size)
+		var depth: float = -(src.global_transform.affine_inverse() * center).z
+		var tan_half := tan(deg_to_rad(src.fov) * 0.5)
+		if src.projection == Camera3D.PROJECTION_PERSPECTIVE and depth > 0.1:
+			var want := Rect2(mid - Vector2.ONE * radius / (depth * tan_half) * full.y * 0.5, Vector2.ONE * radius / (depth * tan_half) * full.y)
+			if learned.has(part):
+				want = learned[part]
+				want.position += mid
+			var p0 := Vector2i((want.position / STEP).floor()) * STEP
+			var p1 := Vector2i((want.end / STEP).ceil()) * STEP
+			rect = Rect2i(p0, p1 - p0).intersection(Rect2i(Vector2i.ZERO, out.size))
+			if rect.size.x < STEP or rect.size.y < STEP:
+				rect = Rect2i(Vector2i.ZERO, out.size)
+		if vp.size != rect.size:
+			vp.size = rect.size
+		vp.transparent_bg = out.transparent_bg
+		cam.environment = src.environment
+		cam.global_transform = src.global_transform
+		cam.near = src.near
+		cam.far = src.far
+		if src.projection == Camera3D.PROJECTION_PERSPECTIVE:
+			var off := Vector2(rect.position) + Vector2(rect.size) * 0.5 - full * 0.5
+			var per_px := 2.0 * src.near * tan_half / full.y
+			cam.projection = Camera3D.PROJECTION_FRUSTUM
+			cam.size = per_px * rect.size.y
+			cam.frustum_offset = Vector2(off.x, -off.y) * per_px
+		else:
+			cam.projection = src.projection
+			cam.size = src.size
+		return rect
+
+	## 形が変わった四角を覚える。描いた四角の端に届いていたら、はみ出しているかもしれないので、次は顔全体から探し直す
+	func learn(part: String, found: Rect2i, drawn: Rect2i) -> void:
+		if found.size == Vector2i.ZERO:
+			return
+		if learned.has(part) and not drawn.grow(-2).encloses(found):
+			learned.erase(part)
+			return
+		var r := Rect2(found).grow(MARGIN)
+		r.position -= mid
+		learned[part] = r if not learned.has(part) else (learned[part] as Rect2).merge(r) if not (learned[part] as Rect2).grow(-MARGIN * 0.5).encloses(Rect2(Vector2(found.position) - mid, found.size)) else learned[part]
+
+	## この画面だけを描いて、絵を返す (本体の窓には出さない)
+	func render() -> PackedByteArray:
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		RenderingServer.force_draw(false)
+		var img := vp.get_texture().get_image()
+		if img == null or img.is_empty():
+			return PackedByteArray()
+		if img.get_format() != Image.FORMAT_RGBA8:
+			img.convert(Image.FORMAT_RGBA8)
+		return img.get_data()
+
+	func close(fx) -> void:
+		if fx != null:
+			fx.detach(vp)
+		vp.queue_free()
 
 
 ## 今の口と目の効き (FACE_SLOTS の順)

@@ -102,6 +102,15 @@ func attach(parent: Node, output_viewport: SubViewport) -> void:
 	_apply()
 
 
+## attach で付けた層を、画面 vp から外す (一時的な画面を捨てるとき)
+func detach(vp: Viewport) -> void:
+	for entry in _entries.duplicate():
+		if entry["vp"] == vp:
+			_entries.erase(entry)
+			_layers.erase(entry["layer"])
+			entry["layer"].queue_free()
+
+
 func apply_preset(name: String) -> void:
 	if not PRESETS.has(name):
 		return

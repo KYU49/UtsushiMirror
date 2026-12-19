@@ -9,6 +9,8 @@ pub enum EasingType {
     EaseIn,
     EaseOut,
     EaseInOut,
+    /// 出だしと止まり際がとてもゆっくり (人の首や手の動きに近い、躍度が最小の曲線)
+    Smooth,
     Step,
 }
 
@@ -48,8 +50,9 @@ pub struct ExpressionKeyframe {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct BonePoseKeyframe {
     pub time_sec: f32,
-    #[serde(default)]
-    pub easing: EasingType,
+    /// 書かないときは、アプリが決める (UtsushiMirrorMin は smooth、本体は linear)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub easing: Option<EasingType>,
     /// Humanoid bone name -> Euler XYZ in degrees.
     #[serde(default)]
     pub bones_euler_deg: BTreeMap<String, [f32; 3]>,
@@ -127,10 +130,11 @@ pub struct TimelineSequence {
     pub output_path: String,
     #[serde(default = "default_fps")]
     pub fps: u32,
-    #[serde(default = "default_width")]
-    pub width: u32,
-    #[serde(default = "default_height")]
-    pub height: u32,
+    /// 書かないときは、アプリが決める (UtsushiMirrorMin は 1920x1080、本体は 1280x720)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
     #[serde(default)]
     pub transparent: bool,
     #[serde(default)]
@@ -180,12 +184,6 @@ fn default_blend() -> f32 {
 fn default_fps() -> u32 {
     60
 }
-fn default_width() -> u32 {
-    1280
-}
-fn default_height() -> u32 {
-    720
-}
 
 #[cfg(test)]
 mod tests {
@@ -204,8 +202,8 @@ mod tests {
         }"#;
         let seq: TimelineSequence = serde_json::from_str(json).unwrap();
         assert_eq!(seq.fps, 60);
-        assert_eq!(seq.width, 1280);
-        assert_eq!(seq.height, 720);
+        assert_eq!(seq.width, None);
+        assert!(!serde_json::to_string(&seq).unwrap().contains("\"width\""));
         assert_eq!(seq.format, VideoFormat::Mp4);
         assert_eq!(seq.tracks.camera.len(), 2);
         assert_eq!(seq.tracks.camera[1].easing, EasingType::EaseInOut);

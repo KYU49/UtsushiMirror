@@ -20,6 +20,11 @@ export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
 export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="$(echo "$LD_LIBRARY_PATH" | tr ':' '\n' | grep -v '^/usr/lib/wsl' | paste -sd:)"
 
+# WSL の起動直後は systemd がまだ準備中で、枠を作れない。終わるまで待つ
+for i in $(seq 1 60); do
+  systemctl is-system-running 2>/dev/null | grep -qE "running|degraded" && break
+  sleep 1
+done
 LIMIT=()
 if command -v systemd-run >/dev/null && systemctl is-system-running 2>/dev/null | grep -qE "running|degraded"; then
   LIMIT=(systemd-run --scope --quiet -p CPUQuota="${QUOTA}%" -p MemoryMax=8G -p AllowedCPUs=0-3)

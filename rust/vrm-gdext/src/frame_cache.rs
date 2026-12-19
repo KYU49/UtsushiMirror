@@ -48,6 +48,12 @@ fn rle_encode(px: &[u8]) -> Vec<u8> {
     out
 }
 
+/// 2 枚の絵を混ぜる (t = 0 で a、1 で b)
+pub fn blend_bytes(a: &[u8], b: &[u8], t: f32) -> Vec<u8> {
+    let w = (t.clamp(0.0, 1.0) * 256.0).round() as u32;
+    a.iter().zip(b).map(|(&x, &y)| ((x as u32 * (256 - w) + y as u32 * w + 128) >> 8) as u8).collect()
+}
+
 fn rle_decode(data: &[u8], out_len: usize) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(out_len);
     let mut p = 0;
@@ -178,6 +184,59 @@ impl FrameStore {
         }
         let frame = self.frames.get(idx)?.as_ref()?;
         rle_decode(&frame.base, self.frame_len())
+    }
+
+    pub fn region_diff(&self, idx: usize, x: usize, y: usize, w: usize, h: usize, base: &[u8]) -> f32 {
+        let fw = self.width;
+        let Some(full) = self.raw_base(idx) else { return 255.0 };
+        if x + w > fw || y + h > self.height || base.len() != w * h * 4 {
+            return 255.0;
+        }
+        let mut sum = 0u64;
+        for row in 0..h {
+            let a = &full[((y + row) * fw + x) * 4..((y + row) * fw + x + w) * 4];
+            let b = &base[row * w * 4..(row + 1) * w * 4];
+            sum += a.chunks_exact(4).zip(b.chunks_exact(4)).map(|(a, b)| (0..3).map(|c| a[c].abs_diff(b[c]) as u64).sum::<u64>()).sum::<u64>();
+        }
+        sum as f32 / (w * h * 3) as f32
+    }
+
+    /// 画面の一部だけを描いた 2 枚 (元の形 base と、形 slot の rgba。左上が x, y、大きさ w x h) の差を覚える
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_variant_region(&mut self, idx: usize, slot: usize, x: usize, y: usize, w: usize, h: usize, base: &[u8], rgba: &[u8]) -> bool {
+        if slot >= SLOTS || x + w > self.width || y + h > self.height || base.len() != w * h * 4 || rgba.len() != base.len() {
+            return false;
+        }
+        let Some(Some(frame)) = self.frames.get_mut(idx) else {
+            return false;
+        };
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0usize, 0usize);
+        for (i, (a, b)) in rgba.chunks_exact(4).zip(base.chunks_exact(4)).enumerate() {
+            if (0..3).any(|c| (a[c] as i16 - b[c] as i16).abs() > DIFF_THRESHOLD) {
+                let (px, py) = (i % w, i / w);
+                x0 = x0.min(px);
+                y0 = y0.min(py);
+                x1 = x1.max(px + 1);
+                y1 = y1.max(py + 1);
+            }
+        }
+        if x1 <= x0 {
+            frame.variants[slot] = None;
+            return false;
+        }
+        let (x0, y0) = (x0.saturating_sub(MARGIN), y0.saturating_sub(MARGIN));
+        let (x1, y1) = ((x1 + MARGIN).min(w), (y1 + MARGIN).min(h));
+        let mut diff = Vec::with_capacity((x1 - x0) * (y1 - y0) * 3);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let p = (py * w + px) * 4;
+                for c in 0..3 {
+                    diff.push(rgba[p + c] as i16 - base[p + c] as i16);
+                }
+            }
+        }
+        frame.variants[slot] = Some(Variant { x0: x + x0, y0: y + y0, w: x1 - x0, h: y1 - y0, diff });
+        true
     }
 
     pub fn compose(&self, idx: usize, weights: &[f32]) -> Vec<u8> {
@@ -439,6 +498,44 @@ impl VrmFrameCache {
         self.store.frames_present() as i32
     }
 
+    /// 画面の一部 (rect) だけを描いた 2 枚の差を、形 slot として覚える
+    #[func]
+    fn add_variant_region(&mut self, idx: i32, slot: i32, rect: Rect2i, base: PackedByteArray, rgba: PackedByteArray) -> bool {
+        let (p, s) = (rect.position, rect.size);
+        if idx < 0 || slot < 0 || p.x < 0 || p.y < 0 || s.x <= 0 || s.y <= 0 {
+            return false;
+        }
+        self.store.add_variant_region(
+            idx as usize, slot as usize, p.x as usize, p.y as usize, s.x as usize, s.y as usize, base.as_slice(), rgba.as_slice(),
+        )
+    }
+
+    /// 覚えた元の絵の四角 rect と、同じ所だけを描いた絵 base の差の平均 (0〜255)。比べられなければ 255
+    #[func]
+    fn region_diff(&self, idx: i32, rect: Rect2i, base: PackedByteArray) -> f32 {
+        let (p, s) = (rect.position, rect.size);
+        if idx < 0 || p.x < 0 || p.y < 0 || s.x <= 0 || s.y <= 0 {
+            return 255.0;
+        }
+        self.store.region_diff(idx as usize, p.x as usize, p.y as usize, s.x as usize, s.y as usize, base.as_slice())
+    }
+
+    /// 形 slot が変えた四角 (無ければ大きさ 0)
+    #[func]
+    fn variant_rect(&self, idx: i32, slot: i32) -> Rect2i {
+        let v = self.store.frames.get(idx.max(0) as usize).and_then(|f| f.as_ref()).and_then(|f| f.variants.get(slot.max(0) as usize)).and_then(|v| v.as_ref());
+        v.map(|v| Rect2i::from_components(v.x0 as i32, v.y0 as i32, v.w as i32, v.h as i32)).unwrap_or_default()
+    }
+
+    /// 2 枚の絵を混ぜる (t = 0 で a、1 で b)。大きさが違えば b を返す
+    #[func]
+    fn blend(a: PackedByteArray, b: PackedByteArray, t: f32) -> PackedByteArray {
+        if a.len() != b.len() {
+            return b;
+        }
+        PackedByteArray::from(blend_bytes(a.as_slice(), b.as_slice(), t).as_slice())
+    }
+
     #[func]
     fn fill_missing(&mut self) -> i32 {
         self.store.fill_missing() as i32
@@ -560,6 +657,34 @@ mod tests {
         assert_eq!(s.compose(0, &z)[0], 1);
         assert_eq!(s.compose(2, &z)[0], 1);
         assert_eq!(s.compose(4, &z)[0], 3);
+    }
+
+    #[test]
+    fn region_variant_matches_full_variant() {
+        let (w, h) = (16, 12);
+        let base = img(w, h, |x, y| [(x * 9) as u8, (y * 11) as u8, 50, 255]);
+        let shape = img(w, h, |x, y| if (6..9).contains(&x) && (5..7).contains(&y) { [200, 10, 90, 255] } else { [(x * 9) as u8, (y * 11) as u8, 50, 255] });
+        let (rx, ry, rw, rh) = (4, 3, 8, 6);
+        let crop = |src: &[u8]| -> Vec<u8> {
+            (ry..ry + rh).flat_map(|y| src[(y * w + rx) * 4..(y * w + rx + rw) * 4].to_vec()).collect()
+        };
+        let mut s = FrameStore::default();
+        s.reset(w, h, 1);
+        s.set_base(0, &base);
+        assert!(s.add_variant_region(0, 0, rx, ry, rw, rh, &crop(&base), &crop(&shape)));
+        assert_eq!(s.compose(0, &[1.0]), shape);
+        assert_eq!(s.compose(0, &[0.0]), base);
+        assert_eq!(s.region_diff(0, rx, ry, rw, rh, &crop(&base)), 0.0);
+        assert!(s.region_diff(0, rx, ry, rw, rh, &vec![0u8; rw * rh * 4]) > 10.0);
+        assert!(!s.add_variant_region(0, 0, 10, 3, rw, rh, &crop(&base), &crop(&shape)));
+    }
+
+    #[test]
+    fn blend_ends_are_exact() {
+        let (a, b) = (vec![0u8, 10, 255, 7], vec![255u8, 20, 0, 7]);
+        assert_eq!(blend_bytes(&a, &b, 0.0), a);
+        assert_eq!(blend_bytes(&a, &b, 1.0), b);
+        assert_eq!(blend_bytes(&a, &b, 0.5)[1], 15);
     }
 
     #[test]

@@ -15,6 +15,14 @@ var sway: bool = true
 var intensity: float = 1.0
 
 var _time: float = 0.0
+## 0 より大きいとき、呼吸と体の揺れを、この秒数でちょうど元へ戻る周期にそろえる (書き出しの重ねる方式が、1 周分の絵を
+## つなぎ目なく使い回すため)。0 なら元の周期のまま
+var _period: float = 0.0
+## 周期や時刻を変えたとき、前の揺れからなめらかに移る (前の時刻・前の周期・残り秒)
+var _old_time: float = 0.0
+var _old_period: float = 0.0
+var _relock_left: float = 0.0
+const RELOCK_SEC := 1.0
 var _blink_timer: float = 2.5
 var _blink_progress: float = -1.0 # < 0 means open
 var _saccade_timer: float = 1.2
@@ -53,6 +61,28 @@ func get_params() -> Dictionary:
 	}
 
 
+## 揺れの周期を period 秒にそろえ、時刻を time にする。instant でなければ、前の揺れから RELOCK_SEC 秒で移る
+func lock_period(period: float, time: float, instant: bool) -> void:
+	_old_time = _time
+	_old_period = _period
+	_relock_left = 0.0 if instant else RELOCK_SEC
+	_period = period
+	_time = time
+
+
+func is_relocking() -> bool:
+	return _relock_left > 0.0
+
+
+## [呼吸, 横の揺れ, ひねり, 頭] の -1〜1 の値
+static func _waves(t: float, period: float) -> Vector4:
+	var w := [1.65, 0.72, 0.43, 0.53]
+	if period > 0.0:
+		for i in range(4):
+			w[i] = maxf(1.0, round(w[i] * period / TAU)) * TAU / period
+	return Vector4(sin(t * w[0]), sin(t * w[1]), cos(t * w[2]), sin(t * w[3]))
+
+
 func sample_idle(dt: float) -> Dictionary:
 	var bones: Dictionary = {}
 	var hips_delta := Vector3.ZERO
@@ -69,22 +99,27 @@ func sample_idle(dt: float) -> Dictionary:
 
 	_time += dt
 	var k := intensity
+	var wv := _waves(_time, _period)
+	if _relock_left > 0.0:
+		_old_time += dt
+		_relock_left = maxf(_relock_left - dt, 0.0)
+		wv = _waves(_old_time, _old_period).lerp(wv, smoothstep(0.0, 1.0, 1.0 - _relock_left / RELOCK_SEC))
 
 	# 1. Breathing (~15 breaths/min = 0.25 Hz)
 	if breathing:
-		var b := sin(_time * 1.65)
+		var b := wv.x
 		bones["chest"] = Quaternion.from_euler(Vector3(deg_to_rad(1.6 * b * k), 0.0, 0.0))
 		bones["upperChest"] = Quaternion.from_euler(Vector3(deg_to_rad(1.2 * b * k), 0.0, 0.0))
 		# 肩はすくめない。左右の肩を鏡写しに回すと、後ろや前で手を組む動きで両手が左右へ離れたり寄ったりする
 
 	# 2. Subtle standing sway
 	if sway:
-		var s1 := sin(_time * 0.72)
-		var s2 := cos(_time * 0.43)
+		var s1 := wv.y
+		var s2 := wv.z
 		hips_delta = Vector3(0.007 * s1 * k, 0.003 * s2 * k, 0.0)
 		bones["hips"] = Quaternion.from_euler(Vector3(0.0, deg_to_rad(1.2 * s2 * k), deg_to_rad(0.9 * s1 * k)))
 		bones["spine"] = Quaternion.from_euler(Vector3(deg_to_rad(0.8 * s2 * k), deg_to_rad(-0.9 * s2 * k), deg_to_rad(-0.6 * s1 * k)))
-		bones["head"] = Quaternion.from_euler(Vector3(deg_to_rad(0.9 * sin(_time * 0.53) * k), deg_to_rad(1.4 * s2 * k), 0.0))
+		bones["head"] = Quaternion.from_euler(Vector3(deg_to_rad(0.9 * wv.w * k), deg_to_rad(1.4 * s2 * k), 0.0))
 
 	# 3. Natural blinking (70ms close, 120ms open)
 	if blink:
