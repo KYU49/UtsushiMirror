@@ -6,13 +6,67 @@
 //! 合成では、元の絵に「差分 × 重み」を足す。重み 1 のときは、その形を描いた絵と同じになる。
 
 use godot::prelude::*;
+use std::io::{Read, Write};
 
 /// 形の数: 0..5 = aa, ih, ou, ee, oh / 5 = blink / 6 = blink を半分
-pub const SLOTS: usize = 7;
+pub const SLOTS: usize = 12;
 /// これより小さい差 (0〜255 の段) は、違いとして数えない
 const DIFF_THRESHOLD: i16 = 2;
 /// 囲む四角を広げる画素数
 const MARGIN: usize = 2;
+/// ファイルの始めの印
+const MAGIC: &[u8; 6] = b"UMBC2\n";
+
+/// 画素 (4 バイト) の並びを、同じ画素の続き (背景など) をまとめて縮める。
+/// 印 (u16): 上の 1 ビットが立っていれば「次の 1 画素を n 回」、立っていなければ「n 画素をそのまま」
+fn rle_encode(px: &[u8]) -> Vec<u8> {
+    let n = px.len() / 4;
+    let get = |i: usize| &px[i * 4..i * 4 + 4];
+    let mut out = Vec::with_capacity(px.len() / 2);
+    let mut i = 0;
+    while i < n {
+        let mut run = 1;
+        while i + run < n && run < 0x7fff && get(i + run) == get(i) {
+            run += 1;
+        }
+        if run >= 3 {
+            out.extend_from_slice(&((0x8000 | run) as u16).to_le_bytes());
+            out.extend_from_slice(get(i));
+            i += run;
+            continue;
+        }
+        let start = i;
+        while i < n && i - start < 0x7fff {
+            if i + 2 < n && get(i) == get(i + 1) && get(i) == get(i + 2) {
+                break;
+            }
+            i += 1;
+        }
+        out.extend_from_slice(&((i - start) as u16).to_le_bytes());
+        out.extend_from_slice(&px[start * 4..i * 4]);
+    }
+    out
+}
+
+fn rle_decode(data: &[u8], out_len: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(out_len);
+    let mut p = 0;
+    while p + 2 <= data.len() && out.len() < out_len {
+        let tag = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
+        p += 2;
+        if tag & 0x8000 != 0 {
+            let px = data.get(p..p + 4)?;
+            for _ in 0..(tag & 0x7fff) {
+                out.extend_from_slice(px);
+            }
+            p += 4;
+        } else {
+            out.extend_from_slice(data.get(p..p + tag * 4)?);
+            p += tag * 4;
+        }
+    }
+    (out.len() == out_len).then_some(out)
+}
 
 #[derive(Debug, Clone)]
 struct Variant {
@@ -26,6 +80,7 @@ struct Variant {
 
 #[derive(Debug, Clone, Default)]
 struct Frame {
+    /// 元の絵 (rle_encode で縮めたもの。等倍の大きさでもメモリに収まるように)
     base: Vec<u8>,
     variants: Vec<Option<Variant>>,
 }
@@ -35,6 +90,8 @@ pub struct FrameStore {
     width: usize,
     height: usize,
     frames: Vec<Option<Frame>>,
+    /// 最後に覚えた元の絵 (縮める前)。続く add_variant で使う
+    last_raw: Option<(usize, Vec<u8>)>,
 }
 
 impl FrameStore {
@@ -42,6 +99,7 @@ impl FrameStore {
         self.width = width;
         self.height = height;
         self.frames = vec![None; count];
+        self.last_raw = None;
     }
 
     fn frame_len(&self) -> usize {
@@ -52,7 +110,8 @@ impl FrameStore {
         if idx >= self.frames.len() || rgba.len() != self.frame_len() {
             return false;
         }
-        self.frames[idx] = Some(Frame { base: rgba.to_vec(), variants: vec![None; SLOTS] });
+        self.frames[idx] = Some(Frame { base: rle_encode(rgba), variants: vec![None; SLOTS] });
+        self.last_raw = Some((idx, rgba.to_vec()));
         true
     }
 
@@ -66,10 +125,13 @@ impl FrameStore {
         if slot >= SLOTS || rgba.len() != w * h * 4 {
             return false;
         }
+        let Some(raw) = self.raw_base(idx) else {
+            return false;
+        };
+        let base = &raw[..];
         let Some(Some(frame)) = self.frames.get_mut(idx) else {
             return false;
         };
-        let base = &frame.base;
         let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
         for y in 0..h {
             let row = y * w * 4;
@@ -107,11 +169,24 @@ impl FrameStore {
     }
 
     /// 元の絵に、形ごとの差分 × 重みを足した絵を返す。コマが無ければ空
+    /// コマ idx の元の絵を、縮める前の形で返す
+    fn raw_base(&self, idx: usize) -> Option<Vec<u8>> {
+        if let Some((i, raw)) = &self.last_raw {
+            if *i == idx {
+                return Some(raw.clone());
+            }
+        }
+        let frame = self.frames.get(idx)?.as_ref()?;
+        rle_decode(&frame.base, self.frame_len())
+    }
+
     pub fn compose(&self, idx: usize, weights: &[f32]) -> Vec<u8> {
         let Some(Some(frame)) = self.frames.get(idx) else {
             return Vec::new();
         };
-        let mut out = frame.base.clone();
+        let Some(mut out) = self.raw_base(idx) else {
+            return Vec::new();
+        };
         let w = self.width;
         // 効く形の四角をまとめた範囲で、足し算を整数 (1/256 単位) で行い、最後に 0〜255 に収める
         let active: Vec<(i32, &Variant)> = frame
@@ -165,6 +240,144 @@ impl FrameStore {
         out
     }
 
+    pub fn count(&self) -> usize {
+        self.frames.len()
+    }
+
+    /// 覚えていないコマを、一番近い (前後に回って) 覚えたコマで埋める。埋めた数を返す
+    pub fn fill_missing(&mut self) -> usize {
+        let n = self.frames.len();
+        if n == 0 || self.frames.iter().all(|f| f.is_none()) {
+            return 0;
+        }
+        let mut filled = 0;
+        for i in 0..n {
+            if self.frames[i].is_some() {
+                continue;
+            }
+            let src = (1..n).find_map(|d| {
+                [(i + n - d) % n, (i + d) % n].into_iter().find(|&j| self.frames[j].is_some())
+            });
+            if let Some(j) = src {
+                self.frames[i] = self.frames[j].clone();
+                filled += 1;
+            }
+        }
+        filled
+    }
+
+    pub fn frames_present(&self) -> usize {
+        self.frames.iter().filter(|f| f.is_some()).count()
+    }
+
+    /// ファイルへ書く (書き出しをまたいで使うため)
+    pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let tmp = path.with_extension("tmp");
+        {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+            f.write_all(MAGIC)?;
+            for v in [self.width, self.height, self.frames.len()] {
+                f.write_all(&(v as u32).to_le_bytes())?;
+            }
+            for fr in &self.frames {
+                match fr {
+                    None => f.write_all(&[0])?,
+                    Some(fr) => {
+                        f.write_all(&[1])?;
+                        f.write_all(&(fr.base.len() as u32).to_le_bytes())?;
+                        f.write_all(&fr.base)?;
+                        f.write_all(&[fr.variants.len() as u8])?;
+                        for v in &fr.variants {
+                            match v {
+                                None => f.write_all(&[0])?,
+                                Some(v) => {
+                                    f.write_all(&[1])?;
+                                    for n in [v.x0, v.y0, v.w, v.h] {
+                                        f.write_all(&(n as u32).to_le_bytes())?;
+                                    }
+                                    let mut buf = Vec::with_capacity(v.diff.len() * 2);
+                                    for d in &v.diff {
+                                        buf.extend_from_slice(&d.to_le_bytes());
+                                    }
+                                    f.write_all(&buf)?;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            f.flush()?;
+        }
+        std::fs::rename(&tmp, path)
+    }
+
+    /// ファイルから読む。大きさが違う・壊れているときは Err
+    pub fn load(&mut self, path: &std::path::Path, width: usize, height: usize) -> std::io::Result<()> {
+        let bad = || std::io::Error::new(std::io::ErrorKind::InvalidData, "bad body cache file");
+        let mut f = std::io::BufReader::new(std::fs::File::open(path)?);
+        let mut magic = [0u8; 6];
+        f.read_exact(&mut magic)?;
+        if &magic != MAGIC {
+            return Err(bad());
+        }
+        let mut u32s = |f: &mut std::io::BufReader<std::fs::File>| -> std::io::Result<usize> {
+            let mut b = [0u8; 4];
+            f.read_exact(&mut b)?;
+            Ok(u32::from_le_bytes(b) as usize)
+        };
+        let (w, h, count) = (u32s(&mut f)?, u32s(&mut f)?, u32s(&mut f)?);
+        if w != width || h != height || count == 0 || count > 100_000 {
+            return Err(bad());
+        }
+        let mut frames = Vec::with_capacity(count);
+        let mut flag = [0u8; 1];
+        for _ in 0..count {
+            f.read_exact(&mut flag)?;
+            if flag[0] == 0 {
+                frames.push(None);
+                continue;
+            }
+            let plen = u32s(&mut f)?;
+            if plen > w * h * 4 + w * h * 2 + 16 {
+                return Err(bad());
+            }
+            let mut packed = vec![0u8; plen];
+            f.read_exact(&mut packed)?;
+            if rle_decode(&packed, w * h * 4).is_none() {
+                return Err(bad());
+            }
+            let base = packed;
+            f.read_exact(&mut flag)?;
+            let nv = flag[0] as usize;
+            let mut variants = vec![None; SLOTS.max(nv)];
+            for slot in 0..nv {
+                f.read_exact(&mut flag)?;
+                if flag[0] == 0 {
+                    continue;
+                }
+                let (x0, y0, vw, vh) = (u32s(&mut f)?, u32s(&mut f)?, u32s(&mut f)?, u32s(&mut f)?);
+                if x0 + vw > w || y0 + vh > h {
+                    return Err(bad());
+                }
+                let mut raw = vec![0u8; vw * vh * 3 * 2];
+                f.read_exact(&mut raw)?;
+                let diff = raw.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+                variants[slot] = Some(Variant { x0, y0, w: vw, h: vh, diff });
+            }
+            variants.truncate(SLOTS);
+            frames.push(Some(Frame { base, variants }));
+        }
+        self.width = w;
+        self.height = h;
+        self.frames = frames;
+        self.last_raw = None;
+        // 使った印に、ファイルの時刻を今にする (古いものから消すため)
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
+            let _ = file.set_modified(std::time::SystemTime::now());
+        }
+        Ok(())
+    }
+
     pub fn memory_bytes(&self) -> usize {
         self.frames
             .iter()
@@ -213,6 +426,35 @@ impl VrmFrameCache {
             return PackedByteArray::new();
         }
         PackedByteArray::from(self.store.compose(idx as usize, weights.as_slice()).as_slice())
+    }
+
+    #[func]
+    fn count(&self) -> i32 {
+        self.store.count() as i32
+    }
+
+    /// 覚えたコマの数 (count と同じなら 1 周分そろっている)
+    #[func]
+    fn frames_present(&self) -> i32 {
+        self.store.frames_present() as i32
+    }
+
+    #[func]
+    fn fill_missing(&mut self) -> i32 {
+        self.store.fill_missing() as i32
+    }
+
+    #[func]
+    fn save(&self, path: GString) -> bool {
+        self.store.save(std::path::Path::new(&path.to_string())).is_ok()
+    }
+
+    /// 大きさが width x height のファイルなら読んで true
+    #[func]
+    fn load(&mut self, path: GString, width: i32, height: i32) -> bool {
+        self.store
+            .load(std::path::Path::new(&path.to_string()), width.max(0) as usize, height.max(0) as usize)
+            .is_ok()
     }
 
     #[func]
@@ -282,6 +524,60 @@ mod tests {
     }
 
     #[test]
+    fn save_and_load_round_trip() {
+        let (w, h) = (8, 6);
+        let base = img(w, h, |x, y| [(x * 20) as u8, (y * 30) as u8, 7, 255]);
+        let v = img(w, h, |x, y| if x == 3 && y == 2 { [255, 0, 0, 255] } else { [(x * 20) as u8, (y * 30) as u8, 7, 255] });
+        let mut s = FrameStore::default();
+        s.reset(w, h, 3);
+        s.set_base(2, &base);
+        s.add_variant(2, 6, &v);
+        let dir = std::env::temp_dir().join(format!("umbc_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.umbc");
+        s.save(&path).unwrap();
+        let mut t = FrameStore::default();
+        t.load(&path, w, h).unwrap();
+        assert_eq!(t.count(), 3);
+        assert_eq!(t.frames_present(), 1);
+        let wts = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+        assert_eq!(t.compose(2, &wts), s.compose(2, &wts));
+        // 大きさが違えば読まない
+        assert!(FrameStore::default().load(&path, w + 1, h).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fill_missing_copies_nearest() {
+        let (w, h) = (2, 2);
+        let mut s = FrameStore::default();
+        s.reset(w, h, 5);
+        s.set_base(1, &img(w, h, |_, _| [1, 1, 1, 255]));
+        s.set_base(3, &img(w, h, |_, _| [3, 3, 3, 255]));
+        assert_eq!(s.fill_missing(), 3);
+        assert_eq!(s.frames_present(), 5);
+        let z = [0.0; SLOTS];
+        assert_eq!(s.compose(0, &z)[0], 1);
+        assert_eq!(s.compose(2, &z)[0], 1);
+        assert_eq!(s.compose(4, &z)[0], 3);
+    }
+
+    #[test]
+    fn rle_round_trip() {
+        let mut px = Vec::new();
+        for i in 0..5000u32 {
+            let v = if (1000..1003).contains(&i) || i > 4000 { [0, 0, 0, 0] } else { [(i % 7) as u8, 1, 2, 255] };
+            px.extend_from_slice(&v);
+        }
+        // 長い続き (0x7fff を超える) も
+        px.extend(std::iter::repeat([9u8, 9, 9, 9]).take(40000).flatten());
+        let enc = rle_encode(&px);
+        assert!(enc.len() < px.len());
+        assert_eq!(rle_decode(&enc, px.len()).unwrap(), px);
+        assert!(rle_decode(&enc[..enc.len() - 3], px.len()).is_none());
+    }
+
+    #[test]
     fn identical_variant_is_not_stored() {
         let (w, h) = (4, 4);
         let base = img(w, h, |_, _| [10, 20, 30, 255]);
@@ -289,6 +585,6 @@ mod tests {
         s.reset(w, h, 1);
         s.set_base(0, &base);
         assert!(!s.add_variant(0, 2, &base));
-        assert_eq!(s.memory_bytes(), base.len());
+        assert_eq!(s.memory_bytes(), rle_encode(&base).len());
     }
 }
