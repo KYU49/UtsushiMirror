@@ -40,6 +40,23 @@ global uniform float vv_cast_dark;
 global uniform vec3 vv_shade_tint;       // 影の色味
 global uniform vec3 vv_ambient_color;
 global uniform float vv_ambient_energy;
+#ifdef VV_LITE
+// Min の軽い描き方 (unshaded): キー・フィル・リムの平行光を、Godot の光の仕組みを通さずここで計算する。
+// 向きはワールド空間で光の来る方向、色は線形の色 × 強さ × 0.68 (light() の LIGHT_COLOR * 0.68 / π と同じ)
+global uniform vec3 vv_lite_dir0;
+global uniform vec3 vv_lite_col0;
+global uniform vec3 vv_lite_dir1;
+global uniform vec3 vv_lite_col1;
+global uniform vec3 vv_lite_dir2;
+global uniform vec3 vv_lite_col2;
+
+vec3 lite_light(vec3 n, vec3 dir_world, vec3 col, mat4 view, float shift, float min_v, float max_v, vec3 shade, vec3 lit) {
+	vec3 l = normalize((view * vec4(dir_world, 0.0)).xyz);
+	float shading = dot(n, l) + shift + vv_shade_shift;
+	float t = clamp((shading - min_v) / max(0.0001, max_v - min_v), 0.0, 1.0);
+	return mix(shade, lit, t) * col;
+}
+#endif
 
 // Normal
 uniform bool u_has_normal_tex = false;
@@ -160,10 +177,29 @@ void fragment() {
 		// Base ambient / GI contribution weighted by giEqualization & LightingRig ambient
 		vec3 gi_approx = mix(eff_shade, lit_col, 0.5) * vv_ambient_color * (vv_ambient_energy / 0.45) * (0.08 + 0.08 * u_gi_equalization);
 		EMISSION = emissive + matcap_term + rim * (1.0 - 0.5 * u_rim_lighting_mix) + gi_approx;
+#ifdef VV_LITE
+		// light() と同じ計算 (落ち影なし)。shift は ROUGHNESS を通したときと同じく -2〜2 に収める
+		vec3 n = NORMAL;
+		if (u_has_normal_tex) {
+			vec3 nm = texture(u_normal_tex, uv).xyz;
+			nm.xy = nm.xy * 2.0 - 1.0;
+			nm.z = sqrt(max(0.0, 1.0 - dot(nm.xy, nm.xy)));
+			n = normalize(mix(NORMAL, TANGENT * nm.x + BINORMAL * nm.y + NORMAL * nm.z, u_normal_scale));
+		}
+		float lshift = clamp(shift, -2.0, 2.0);
+		float toony = clamp(u_shading_toony + vv_toony_offset, 0.0, 0.999);
+		vec3 lit_safe = max(lit_col, vec3(0.001));
+		vec3 direct = lite_light(n, vv_lite_dir0, vv_lite_col0, VIEW_MATRIX, lshift, -1.0 + toony, 1.0 - toony, eff_shade, lit_safe)
+				+ lite_light(n, vv_lite_dir1, vv_lite_col1, VIEW_MATRIX, lshift, -1.0 + toony, 1.0 - toony, eff_shade, lit_safe)
+				+ lite_light(n, vv_lite_dir2, vv_lite_col2, VIEW_MATRIX, lshift, -1.0 + toony, 1.0 - toony, eff_shade, lit_safe);
+		ALBEDO = direct + EMISSION;
+		EMISSION = vec3(0.0);
+#else
 		// Pass precomputed lit/shade/shift into light() without re-sampling textures per light
 		ALBEDO = max(lit_col, vec3(0.001));
 		BACKLIGHT = eff_shade;
 		ROUGHNESS = clamp(shift * 0.25 + 0.5, 0.0, 1.0);
+#endif
 	}
 	METALLIC = 0.0;
 	SPECULAR = 0.0;

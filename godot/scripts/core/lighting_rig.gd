@@ -443,6 +443,11 @@ func _apply() -> void:
 		rim_light.shadow_enabled = false
 	RenderingServer.global_shader_parameter_set("vv_ambient_color", Vector3(ambient_color.r, ambient_color.g, ambient_color.b))
 	RenderingServer.global_shader_parameter_set("vv_ambient_energy", ambient_energy)
+	for l in [key_light, fill_light, rim_light]:
+		if l != null:
+			l.visible = not lite
+	if lite:
+		_push_lite_globals()
 	if world_env != null and world_env.environment != null:
 		var env := world_env.environment
 		env.ambient_light_color = ambient_color
@@ -470,6 +475,30 @@ func _apply() -> void:
 
 ## 影の解像度とぼかしの品質 (画面全体の設定)。
 var _applied_quality := ""
+
+## Min の軽い描き方: MToon が自分で光を計算するので、Godot の平行光は消し (影の地図も描かない)、
+## 向きと色をグローバル変数で渡す
+var lite := false
+
+
+func set_lite(on: bool) -> void:
+	lite = on
+	_apply()
+
+
+func _push_lite_globals() -> void:
+	var lights := [key_light, fill_light, rim_light]
+	for i in range(3):
+		var l: DirectionalLight3D = lights[i]
+		var dir := Vector3.UP
+		var col := Vector3.ZERO
+		if l != null:
+			var b: Basis = l.global_transform.basis if l.is_inside_tree() else l.transform.basis
+			dir = b.z.normalized()
+			var c := l.light_color.srgb_to_linear()
+			col = Vector3(c.r, c.g, c.b) * l.light_energy * 0.68
+		RenderingServer.global_shader_parameter_set("vv_lite_dir%d" % i, dir)
+		RenderingServer.global_shader_parameter_set("vv_lite_col%d" % i, col)
 
 ## 描画を軽くするための上書き (GPU の無い PC 向け。設定ファイルには書かない)。
 ##   shadow_atlas: 影の地図の大きさ (512〜8192)

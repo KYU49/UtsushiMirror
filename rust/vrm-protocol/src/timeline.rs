@@ -160,6 +160,12 @@ pub struct TimelineSequence {
     /// 圧縮に使うスレッド数
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encoder_threads: Option<u32>,
+    /// 落ち影を描くか (UtsushiMirrorMin だけ。既定 false = 軽い描き方)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_shadows: Option<bool>,
+    /// 重ねる方式 (UtsushiMirrorMin だけ): ループのモーションの間は 1 周分だけ描いて使い回し、口と目を重ねる
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_cache: Option<bool>,
 }
 
 fn default_true() -> bool {

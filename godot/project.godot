@@ -63,6 +63,30 @@ vv_shade_tint={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+vv_lite_dir0={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+vv_lite_col0={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+vv_lite_dir1={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+vv_lite_col1={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+vv_lite_dir2={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+vv_lite_col2={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 vv_ambient_color={
 "type": "vec3",
 "value": Vector3(0.902, 0.922, 0.961)

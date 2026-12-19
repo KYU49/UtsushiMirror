@@ -287,6 +287,7 @@ func _ready() -> void:
 	dynamic_lighting.setup(lighting_rig, world_env, model_root, presets_dir("lighting"), func():
 		return bg_manager.output_camera.environment if bg_manager.output_camera != null else null)
 	dynamic_lighting.changed.connect(_emit_state_changed)
+	dynamic_lighting.changed.connect(_apply_lite)
 	hotkey_manager.setup(bridge)
 	capture_manager.setup(bridge, output_viewport, bg_manager, camera_rig, lighting_rig)
 	ffmpeg.setup(bridge)
@@ -371,9 +372,10 @@ func _ready() -> void:
 ## 描画と計算を軽くする設定 (GPU の無い PC 向け)。設定ファイルには書かない。
 ##   shadow_atlas / shadow_filter / shadow_split: lighting_rig.set_perf を参照
 ##   spring_hz: 揺れものの計算を 1 秒に何回刻むか (30〜240)
+##   cast_shadows: 落ち影を描くか (Min だけ)。false のとき、MToon を軽い描き方 (unshaded で光を自前で計算) にする
 var render_perf := {}
-## Min (GPU の無い Linux) の既定。影の地図を 2 枚・2048 にし、揺れものは 1/60 秒で刻む
-const MIN_RENDER_PERF := {"shadow_atlas": 2048, "shadow_filter": "very_low", "shadow_split": "pssm2", "spring_hz": 60.0}
+## Min (GPU の無い Linux) の既定。影の地図を 2 枚・2048 にし、揺れものは 1/60 秒で刻む。落ち影は描かない
+const MIN_RENDER_PERF := {"shadow_atlas": 2048, "shadow_filter": "very_low", "shadow_split": "pssm2", "spring_hz": 60.0, "cast_shadows": false}
 
 
 func set_render_perf(params: Dictionary) -> Dictionary:
@@ -382,11 +384,36 @@ func set_render_perf(params: Dictionary) -> Dictionary:
 			render_perf.erase("spring_hz")
 		else:
 			render_perf["spring_hz"] = clampf(float(params["spring_hz"]), 30.0, 240.0)
+	if params.has("cast_shadows"):
+		if params["cast_shadows"] == null:
+			render_perf.erase("cast_shadows")
+		else:
+			render_perf["cast_shadows"] = bool(params["cast_shadows"])
 	_apply_spring_perf()
+	_apply_lite()
 	var out: Dictionary = lighting_rig.set_perf(params)
 	if render_perf.has("spring_hz"):
 		out["spring_hz"] = render_perf["spring_hz"]
+	out["cast_shadows"] = not VrmMtoon.lite_mode
+	out["lite_render"] = VrmMtoon.lite_mode
 	return out
+
+
+## 軽い描き方を使うか: Min で、落ち影を描かない指定のとき。動く照明 (点光源・スポット) を使っている間は、
+## 自前の光の計算では出せないので普通の描き方にする
+func _want_lite() -> bool:
+	if not min_edition or bool(render_perf.get("cast_shadows", true)):
+		return false
+	return not (dynamic_lighting != null and dynamic_lighting.is_active())
+
+
+func _apply_lite() -> void:
+	var want := _want_lite()
+	if VrmMtoon.lite_mode == want and lighting_rig.lite == want:
+		return
+	VrmMtoon.lite_mode = want
+	VrmMtoon.swap_lite(model_root, want)
+	lighting_rig.set_lite(want)
 
 
 func _apply_spring_perf() -> void:
@@ -1581,6 +1608,7 @@ func load_vrm(path: String, keep_camera: bool = false, apply_folder_umset: bool 
 	current_vrm.procedural_idle = procedural_idle
 	current_vrm.posture_layer = posture
 	_apply_spring_perf()
+	_apply_lite()
 	current_vrm.animation_hand_fix = animation_hand_fix
 	current_vrm.lookat.mode = _last_lookat_mode
 	current_vrm.lookat.manual_target = _last_lookat_manual_target

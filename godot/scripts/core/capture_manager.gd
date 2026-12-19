@@ -339,6 +339,7 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	#   render_fps: 違う絵を描くのは 1 秒に何コマか (残りは同じ絵を繰り返す)。既定は fps (Min は 15)
 	#   render_scale: 描く大きさの倍率 (0.25〜1)。小さく描いて、ffmpeg で width x height へ拡大する (既定 1、Min は 0.5)
 	#   encoder_preset / crf / encoder_threads: mp4 の圧縮の速さ・画質・スレッド数
+	#   cast_shadows: 落ち影を描くか (Min だけ。既定 false = 軽い描き方)。書き出しの間だけ切り替え、終わったら戻す
 	var is_min: bool = bool(app_ctrl.get("min_edition"))
 	var render_fps: int = clampi(int(seq.get("render_fps", mini(fps, MIN_RENDER_FPS) if is_min else fps)), 1, fps)
 	var render_scale: float = clampf(float(seq.get("render_scale", MIN_RENDER_SCALE if is_min else 1.0)), 0.25, 1.0)
@@ -397,6 +398,11 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 	# 書き出しの間は、1 秒あたりのコマ数の上限を外す (速く描けるときに待たない)
 	var prev_max_fps := Engine.max_fps
 	Engine.max_fps = 0
+	var prev_cast = null
+	if is_min and seq.has("cast_shadows") and app_ctrl.has_method("set_render_perf"):
+		prev_cast = app_ctrl.render_perf.get("cast_shadows", null)
+		app_ctrl.set_render_perf({"cast_shadows": bool(seq["cast_shadows"])})
+	var used_lite: bool = VrmMtoon.lite_mode
 	if vrm != null:
 		vrm.prof_enabled = true
 		for k in vrm.prof:
@@ -520,10 +526,13 @@ func render_sequence(seq: Dictionary, app_ctrl) -> Dictionary:
 
 	var t_loop := Time.get_ticks_usec() - t_all0
 	Engine.max_fps = prev_max_fps
+	if is_min and seq.has("cast_shadows") and app_ctrl.has_method("set_render_perf"):
+		app_ctrl.set_render_perf({"cast_shadows": prev_cast})
 	if fx != null:
 		fx.set_render_scale(1.0)
 	var stop_res: Dictionary = bridge.stop_recording()
 	var timing := {"frames_rendered": total_frames, "render_size": [rw, rh], "render_fps": render_fps,
+		"render_mode": "lite" if used_lite else "standard",
 		"loop_sec": snappedf(t_loop / 1e6, 0.01), "finish_sec": snappedf((Time.get_ticks_usec() - t_all0 - t_loop) / 1e6, 0.01)}
 	for k in tm:
 		timing[k + "_ms_per_frame"] = snappedf(float(tm[k]) / 1000.0 / float(maxi(total_frames, 1)), 0.01)

@@ -13,11 +13,18 @@ const OUTLINE_SHADER_RES: Shader = preload("res://shaders/mtoon10_outline.gdshad
 static var _shader_cache: Dictionary = {}
 static var _outline_shader_cache: Dictionary = {}
 static var _base_shader_code: String = ""
+## Min の軽い描き方: MToon を unshaded にして、光をシェーダーの中で計算する (落ち影なし・点光源なし)。
+## 新しく作る材質はこれに従う。読み込み済みのモデルは swap_lite() で差し替える
+static var lite_mode := false
+## 作ったシェーダー → 作ったときの引数 [double_sided, is_blend, z_write, is_unlit]
+static var _shader_args: Dictionary = {}
 static var _outline_shader_code: String = ""
 
 
-static func _get_mtoon_shader(double_sided: bool, is_blend: bool, z_write: bool, is_unlit: bool) -> Shader:
-	var key := "%s_%s_%s_%s" % [double_sided, is_blend, z_write, is_unlit]
+static func _get_mtoon_shader(double_sided: bool, is_blend: bool, z_write: bool, is_unlit: bool, lite_req: int = -1) -> Shader:
+	# lite_req: -1 = lite_mode に従う / 0 = 普通 / 1 = 軽い描き方
+	var lite := (lite_mode if lite_req < 0 else lite_req == 1) and not is_unlit
+	var key := "%s_%s_%s_%s_%s" % [double_sided, is_blend, z_write, is_unlit, lite]
 	if _shader_cache.has(key):
 		return _shader_cache[key]
 
@@ -34,7 +41,7 @@ static func _get_mtoon_shader(double_sided: bool, is_blend: bool, z_write: bool,
 		modes.append("depth_draw_always" if z_write else "depth_draw_never")
 	else:
 		modes.append("depth_draw_opaque")
-	if is_unlit:
+	if is_unlit or lite:
 		modes.append("unshaded")
 	else:
 		modes.append("ambient_light_disabled")
@@ -46,10 +53,40 @@ static func _get_mtoon_shader(double_sided: bool, is_blend: bool, z_write: bool,
 	)
 	if is_blend:
 		code = code.replace("// ALPHA_OUTPUT_LINE", "ALPHA = base.a;")
+	if lite:
+		code = code.replace("shader_type spatial;", "shader_type spatial;\n#define VV_LITE")
 	var sh := Shader.new()
 	sh.code = code
 	_shader_cache[key] = sh
+	_shader_args[sh] = [double_sided, is_blend, z_write, is_unlit]
 	return sh
+
+
+## root の下の MToon の材質を、軽い描き方 (lite) か普通の描き方へ差し替える。差し替えた材質の数を返す
+static func swap_lite(root: Node, lite: bool) -> int:
+	if root == null:
+		return 0
+	var seen: Dictionary = {}
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var mats: Array = [mi.material_override]
+		for i in range(mi.mesh.get_surface_count()):
+			mats.append(mi.mesh.surface_get_material(i))
+			mats.append(mi.get_surface_override_material(i))
+		for m in mats:
+			var sm := m as ShaderMaterial
+			if sm != null and _shader_args.has(sm.shader):
+				seen[sm] = true
+	for sm: ShaderMaterial in seen.keys():
+		var a: Array = _shader_args[sm.shader]
+		sm.shader = _get_mtoon_shader(a[0], a[1], a[2], a[3], 1 if lite else 0)
+	return seen.size()
 
 
 static func _get_outline_shader(is_blend: bool, z_write: bool) -> Shader:
