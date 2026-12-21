@@ -649,6 +649,29 @@ for tip_gap, want in ((0.01, True), (0.10, False)):
     got = [(a, b) for a, b, k in r_tc.touch if k > 0.5]
     ok &= check(f"人差し指の先の触れ合い (隙間 {tip_gap}): {r_tc.touch}", ((1, 1) in got) == want and all(p == (1, 1) for p in got))
 
+# 7e) 手の大きさの基準は左右で共通。先に小さく映った手があっても、同じ大きさに映る左右の手は同じ奥行きになる
+def hand_sized(cx, k):
+    h = [L(x=cx, y=0.45, z=0.0) for _ in range(21)]
+    h[0] = L(x=cx, y=0.45 + 0.05 * k, z=0.0)
+    h[9] = L(x=cx, y=0.45 - 0.03 * k, z=0.0)
+    return h
+
+
+sv_ps = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+fr = 0
+for i in range(5):  # 左手だけ、小さく映る (横向きなど)
+    sv_ps.solve(pose_world=body(False), pose_image=pray_pose(0.62, 0.38),
+                hands=[(hand_sized(0.62, 0.6), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9))], t=fr / 30.0)
+    fr += 1
+for i in range(6):  # 両手が同じ大きさに映る
+    sv_ps.solve(pose_world=body(False), pose_image=pray_pose(0.62, 0.38),
+                hands=[(hand_sized(0.62, 1.0), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9)),
+                       (hand_sized(0.38, 1.0), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=fr / 30.0)
+    fr += 1
+ps_l = float(sv_ps._palm_scale_f["left"].prev)
+ps_r = float(sv_ps._palm_scale_f["right"].prev)
+ok &= check(f"同じ大きさに映る左右の手は、手の大きさの比も同じ (左 {ps_l:.2f} 右 {ps_r:.2f})", abs(ps_l - ps_r) < 0.01)
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))

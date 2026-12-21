@@ -1518,10 +1518,11 @@ class Solver:
             palm_px = max(palm_len_px, palm_wid_px * 1.2)
             if palm_px > 1e-4:
                 palm_rel = palm_px / swa
-                base_p = self._palm_base.get(side)
+                # 手の大きさの基準は左右で共通 (左右で別にすると、同じ距離の手でも左右で奥行きが変わる)
+                base_p = self._palm_base.get("both")
                 if base_p is None:
                     base_p = max(0.14, min(0.30, palm_rel))
-                    self._palm_base[side] = base_p
+                    self._palm_base["both"] = base_p
                 palm_scale = max(0.6, min(1.8, palm_rel / base_p))
             else:
                 palm_scale = 1.0
