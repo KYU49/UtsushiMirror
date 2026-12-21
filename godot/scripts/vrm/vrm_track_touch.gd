@@ -43,7 +43,69 @@ func apply(runtime: Node3D, humanoid, composed: Dictionary, touches: Array, dt: 
 	var axis := Contact._side_axis(composed)
 	for it in 6:
 		if not _pull_once(humanoid, inv, composed, axis, weights):
-			return
+			break
+	# 寄せた手の指どうしが、指の太さより近づいてめり込んでいたら、その分だけ左右の手を離す。
+	# 手のひらを合わせると、人とモデルの指の形の違いで、触れ合いの組に入っていない指 (親指など) まで重なる
+	var g := 0.0
+	for code in _gain.keys():
+		g = maxf(g, float(_gain[code]))
+	for it in 4:
+		if not _separate_once(humanoid, inv, composed, axis, g):
+			break
+
+
+## 左右の指の骨の線どうしが指の太さより近い所を探し、めり込みのいちばん深い分だけ手を離す。離したら true
+func _separate_once(humanoid, inv: Transform3D, composed: Dictionary, axis: Vector3, gain: float) -> bool:
+	var thick := _thickness(humanoid, inv)
+	if thick <= 0.0 or gain <= 0.0:
+		return false
+	var segs_l := _finger_segs(humanoid, inv, "left")
+	var segs_r := _finger_segs(humanoid, inv, "right")
+	var push := Vector3.ZERO
+	var deepest := 0.0
+	for a in segs_l:
+		for b in segs_r:
+			var cp := Geometry3D.get_closest_points_between_segments(a[0], a[1], b[0], b[1])
+			var gap: Vector3 = cp[0] - cp[1]  # 右から左へ
+			var depth := thick - gap.length()
+			if depth <= 0.0 or gap.length() < 1e-5:
+				continue
+			push += gap.normalized() * depth
+			deepest = maxf(deepest, depth)
+	if deepest < 0.001 or push.length() < 1e-6:
+		return false
+	var shift := push.normalized() * deepest * gain
+	for s in ["left", "right"]:
+		var move := shift * (0.5 if s == "left" else -0.5)
+		var wr := Contact._pos(humanoid, inv, s + "Hand")
+		_contact._move_wrist(humanoid, inv, composed, s, wr + move, Quaternion.IDENTITY, axis)
+	return true
+
+
+## 指の太さの目安: 人差し指と中指の付け根の間隔 (指の幅) の 0.7 倍
+static func _thickness(humanoid, inv: Transform3D) -> float:
+	if not humanoid.has_bone("leftIndexProximal") or not humanoid.has_bone("leftMiddleProximal"):
+		return 0.0
+	return Contact._pos(humanoid, inv, "leftIndexProximal").distance_to(Contact._pos(humanoid, inv, "leftMiddleProximal")) * 0.7
+
+
+## 指の骨の線 (付け根から、先の骨を半分ほど伸ばした所まで) の一覧: [[始点, 終点], ...]。
+## 指先の端までは含めない (指先どうしを突き合わせた形を、めり込みとみなさないため)
+static func _finger_segs(humanoid, inv: Transform3D, side: String) -> Array:
+	var out := []
+	for i in 5:
+		var f: String = side + POINTS[i]
+		var names := ["Metacarpal", "Proximal", "Distal"] if i == 0 else ["Proximal", "Intermediate", "Distal"]
+		var pts := []
+		for nm in names:
+			if humanoid.has_bone(f + nm):
+				pts.append(Contact._pos(humanoid, inv, f + nm))
+		if pts.size() < 2:
+			continue
+		pts.append(pts[-1] + (pts[-1] - pts[-2]) * 0.4)
+		for k in range(pts.size() - 1):
+			out.append([pts[k], pts[k + 1]])
+	return out
 
 
 func _pull_once(humanoid, inv: Transform3D, composed: Dictionary, axis: Vector3, weights: Dictionary) -> bool:

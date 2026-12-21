@@ -95,6 +95,26 @@ func _run() -> void:
 			_settle(rt, [[7, 1.0]])
 			_check("%s: 埋まり回避が左右の手を別々に押しても指先が触れ合う (%.1f cm → %.1f cm)" % [model, g_pre * 100, _gap(rt, 1, 1) * 100], _gap(rt, 1, 1) < 0.02)
 		rt.avoid_body_enabled = false
+		# 指先を隣の指へ寄せる組が来ても (左の人差し指・中指・薬指を、どれも右の人差し指へ)、左右の指はめり込まない
+		var pen_ok := false
+		for op in [75.0, 90.0, 105.0]:
+			_arms(rt, op)
+			_settle(rt, [])
+			if _gap(rt, 1, 1) > 0.2:
+				continue
+			_settle(rt, [[7, 1.0], [13, 1.0], [19, 1.0]])
+			var inv_p: Transform3D = rt.global_transform.affine_inverse()
+			var thick: float = T._thickness(rt.humanoid, inv_p)
+			var closest := INF
+			for a in T._finger_segs(rt.humanoid, inv_p, "left"):
+				for b in T._finger_segs(rt.humanoid, inv_p, "right"):
+					var cp := Geometry3D.get_closest_points_between_segments(a[0], a[1], b[0], b[1])
+					closest = minf(closest, cp[0].distance_to(cp[1]))
+			_check("%s: 隣の指へ寄せる組が来ても指はめり込まない (指の骨どうし %.1f cm、指の太さ %.1f cm、人差し指の先 %.1f cm)" % [model, closest * 100, thick * 100, _gap(rt, 1, 1) * 100],
+				closest > thick * 0.9 and _gap(rt, 1, 1) < 0.05)
+			pen_ok = true
+			break
+		_check("%s: めり込みを見る形が見つかる" % model, pen_ok)
 		# 隙間が大きすぎるときは見間違いとみなして寄せない
 		_arms(rt, 0.0)
 		_settle(rt, [])

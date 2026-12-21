@@ -1036,12 +1036,14 @@ class Solver:
                 d = float(np.linalg.norm(lp - rp)) / hs
                 # くっついた指先でも、検出の点は指の太さとぶれの分だけ離れる。手の大きさの 25% までは全部寄せる
                 k = float(np.clip((0.40 - d) / 0.15, 0.0, 1.0))
-                if k > 0.0 and (best is None or k > best[2]):
-                    best = (li, ri, k)
+                # 強さが同じ (どちらも十分近い) なら、いちばん近い点を相手にする。
+                # 手のひらを合わせて横から見ると指が重なって写り、隣の指まで強さが同じになる
+                if k > 0.0 and (best is None or (k, -d) > (best[2], -best[3])):
+                    best = (li, ri, k, d)
             if best is not None:
                 out.append(best)
-        out.sort(key=lambda x: -x[2])
-        return out[:3]
+        out.sort(key=lambda x: (-x[2], x[3]))
+        return [(li, ri, k) for li, ri, k, _ in out[:3]]
 
     def _solve_hands(self, hands: list, pose_image, res: SolveResult) -> None:
         """見えている手を左右の腕に割り当て、手主導ハイブリッド腕 IK で腕と手を安定させる。"""

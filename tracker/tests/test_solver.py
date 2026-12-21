@@ -639,6 +639,21 @@ for ghost_case in (False, True):
         ok &= check("両手を寄せて手のひらを合わせても、両方の手が残る",
                     both_seen)
 
+# 7c3) 手のひらを合わせて横から見ると、左右の指先が少しずつずれて縦に並ぶ。
+#      どの指先も十分近いときは、いちばん近い指先 (同じ指) を相手にする (隣の指へ寄せると手が重なる)
+def edge_hand(cx):
+    h = [L(x=cx, y=0.60, z=0.0) for _ in range(21)]
+    h[9] = L(x=cx, y=0.48, z=0.0)
+    for n, tip in enumerate((4, 8, 12, 16, 20)):
+        h[tip] = L(x=cx, y=0.40 + 0.012 * n, z=0.0)
+    return h
+
+
+sv_edge = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+pairs_edge = sv_edge._touch_pairs({"left": (edge_hand(0.505),), "right": (edge_hand(0.495),)})
+ok &= check(f"横から見た合わせた手では、同じ指どうしが組になる ({[(l, r) for l, r, _ in pairs_edge]})",
+            len(pairs_edge) > 0 and all(l == r for l, r, _ in pairs_edge))
+
 # 7c2) 合わせた手を下から上げてきたとき (二つの手を一度も別々に追えていない) も、左右の判定が逆ではっきりしていて
 #      手首どうしが離れていれば、両方の手を残す
 sv_up = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
