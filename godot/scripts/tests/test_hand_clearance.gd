@@ -31,6 +31,12 @@ func _depth(rt) -> float:
 	return worst
 
 
+## 左の手のひら (中指の付け根) が、腰の中心から水平にどれだけ離れているか (m)
+func _out(rt) -> float:
+	var d: Vector3 = C._pos(rt.humanoid, Transform3D(), "leftMiddleProximal") - C._pos(rt.humanoid, Transform3D(), "hips")
+	return Vector2(d.x, d.z).length()
+
+
 func _settle(rt) -> void:
 	for i in 60:
 		rt.step(1.0 / 60.0)
@@ -67,17 +73,20 @@ func _run() -> void:
 		_settle(rt)
 		var off_l: Vector3 = C._pos(rt.humanoid, Transform3D(), "leftHand")
 		var off_r: Vector3 = C._pos(rt.humanoid, Transform3D(), "rightHand")
+		var off_palm := _out(rt)
 		rt.animation_hand_fix = true
 		_settle(rt)
 		var after := _depth(rt)
 		var on_l: Vector3 = C._pos(rt.humanoid, Transform3D(), "leftHand")
 		var on_r: Vector3 = C._pos(rt.humanoid, Transform3D(), "rightHand")
+		var on_palm := _out(rt)
 		rt.animation_hand_fix = false
 		_settle(rt)
 		var before := _depth(rt)
 		_check("%s: 体の形を測れる" % model, rt.hand_clearance._rows.size() > 8)
 		_check("%s: 埋まった手が外へ出る (%.1f cm → %.1f cm)" % [model, before * 100, after * 100], before > 0.03 and after < 0.006)
-		_check("%s: 手は左の外側へ動く" % model, on_l.x > off_l.x + 0.02)
+		# 服が手のすぐ外にあるモデルでは、手首はあまり動かさず手を曲げて出すので、手のひらで見る
+		_check("%s: 手のひらが体から離れる (%.1f cm → %.1f cm)" % [model, off_palm * 100, on_palm * 100], on_palm > off_palm + 0.01 and on_l.x > off_l.x)
 		_check("%s: 埋まっていない手は動かない" % model, on_r.distance_to(off_r) < 0.0005)
 		_check("%s: オフにすると元の動きのまま" % model, C._pos(rt.humanoid, Transform3D(), "leftHand").distance_to(off_l) < 0.0005)
 		rt.free()

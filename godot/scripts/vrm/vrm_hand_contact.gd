@@ -29,6 +29,7 @@ const REF_ARM := 0.43     # 下の長さの基準にした腕の長さ (上腕 +
 const HOLD := 0.006       # 合わさる間隔からこれだけ離れるまでは、合わせたままにする (手の揺れを吸う)
 const MAX_TILT := deg_to_rad(30.0)  # 手のひらを合わせるために、手を傾けてよい角度
 const FADE := 0.28        # 合わさる間隔からこれだけ離れたら、元の動きのまま
+const SINK_OK := 0.003    # 押しつけ (PRESS) に加えて、これだけのめり込みは許す (手の揺れで離し続けないように)
 
 var _clip_cache := {}     # 動きの名前 -> {"near", "touch", "tilt"} (測れないときは空)
 var _skin := {}           # "left" / "right" -> {骨の番号: PackedVector3Array (骨から見た頂点)}
@@ -87,6 +88,35 @@ func apply(runtime: Node3D, humanoid, player, composed: Dictionary, weights: Dic
 	for s in SIDES:
 		var turn := torso * Quaternion.IDENTITY.slerp(tilt[s], f) * torso.inverse()
 		_move_wrist(humanoid, inv, composed, s, (wl + shift) if s == "left" else (wr - shift), turn, axis)
+	# 合わさる間隔 (touch) は合わさりきった瞬間の指の形で測っているので、近づく途中は指の曲がり方が違い、
+	# 指どうしが入り込むことがある。今の手の形でめり込みを測り、深ければその分だけ離す
+	if _skin.is_empty():
+		return
+	var sink := -_mesh_gap(humanoid, inv, axis) - PRESS - SINK_OK
+	if sink > 0.0:
+		for s in SIDES:
+			var w := _pos(humanoid, inv, s + "Hand")
+			_move_wrist(humanoid, inv, composed, s, w + axis * (sink * (0.5 if s == "left" else -0.5)), Quaternion.IDENTITY, axis)
+
+
+## 今の姿勢で、左右の手の面の間の距離 (めり込んでいれば負)
+func _mesh_gap(humanoid, inv: Transform3D, axis: Vector3) -> float:
+	var u := axis.cross(Vector3.UP).normalized()
+	var v := axis.cross(u)
+	var low := {}
+	var wl := _pos(humanoid, inv, "leftHand")
+	for p in _hand_points(humanoid, inv, "left", wl):
+		p += wl
+		var c := Vector2i(roundi(p.dot(u) / CELL), roundi(p.dot(v) / CELL))
+		low[c] = minf(low.get(c, INF), p.dot(axis))
+	var gap := INF
+	var wr := _pos(humanoid, inv, "rightHand")
+	for p in _hand_points(humanoid, inv, "right", wr):
+		p += wr
+		var c := Vector2i(roundi(p.dot(u) / CELL), roundi(p.dot(v) / CELL))
+		if low.has(c):
+			gap = minf(gap, float(low[c]) - p.dot(axis))
+	return gap if not is_inf(gap) else 1.0
 
 
 ## このモデルで動きをたどって near と touch を測る。終わったら骨を composed の姿勢に戻す

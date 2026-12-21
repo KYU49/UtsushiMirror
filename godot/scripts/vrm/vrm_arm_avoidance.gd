@@ -832,6 +832,10 @@ static func _append_spring_body_obstacles(
 			var lat_span: float = absf((p1_l - p0_l).dot(torso_left)) if cdef.shape == "capsule" else 0.0
 			var max_fwd: float = maxf((p0_l - bust_base).dot(torso_fwd), (p1_l - bust_base).dot(torso_fwd)) if cdef.shape == "capsule" else (p0_l - bust_base).dot(torso_fwd)
 			var out_lat: float = maxf(absf((p0_l - hips_pos).dot(torso_left)), absf((p1_l - hips_pos).dot(torso_left))) if cdef.shape == "capsule" else absf((p0_l - hips_pos).dot(torso_left))
+			# 体の横幅より外へはみ出す球は、着物の裾・袖や広いスカートを体から離すための衣装用なので、
+			# 体として使うと下ろした腕を外へ押し出す。除外する (体そのものの球は 0.5 前後に収まる)
+			if cdef.shape == "sphere" and (out_lat + r_c) > body_w * 0.6:
+				continue
 			# 背中〜肩幅を横にまたぐ髪用バー (HairBody) は垂れ腕を押し出さないよう除外する
 			if cdef.shape == "capsule" and lat_span > body_w * 0.75 and max_fwd < 0.03:
 				continue

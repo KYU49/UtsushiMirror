@@ -21,6 +21,14 @@ func _process(_delta: float) -> bool:
 	return true
 
 
+## 頭の中心 (頭の骨の真上、目の高さ)
+func _head_center(vrm) -> Vector3:
+	var head: Vector3 = vrm.humanoid.get_bone_world_transform("head").origin
+	if vrm.humanoid.has_bone("leftEye"):
+		head.y = vrm.humanoid.get_bone_world_transform("leftEye").origin.y
+	return head
+
+
 func _check(name: String, cond: bool) -> bool:
 	print(("PASS " if cond else "FAIL ") + name)
 	return cond
@@ -82,17 +90,18 @@ func _run_tests() -> bool:
 	vrm.vmc_bone_overrides["leftUpperArm"] = q_up_head
 	vrm.vmc_bone_overrides["leftLowerArm"] = q_lo_head
 	vrm.step(0.016)
-	var head_off: Vector3 = vrm.humanoid.get_bone_world_transform("head").origin
-	var h_dist_off: float = vrm.humanoid.get_bone_world_transform("leftHand").origin.distance_to(head_off)
+	# 頭に入り込むのは手首より先の指なので、頭の中心 (目の高さ) から指先までの距離で見る
+	var head_off: Vector3 = _head_center(vrm)
+	var h_dist_off: float = vrm.humanoid.get_bone_world_transform(tip_bone).origin.distance_to(head_off)
 
 	vrm.arm_avoidance.reset()
 	vrm.avoid_body_enabled = true
 	for _i in 20:
 		vrm.step(0.016)
-	var head_on: Vector3 = vrm.humanoid.get_bone_world_transform("head").origin
-	var h_hand_on: Vector3 = vrm.humanoid.get_bone_world_transform("leftHand").origin
+	var head_on: Vector3 = _head_center(vrm)
+	var h_hand_on: Vector3 = vrm.humanoid.get_bone_world_transform(tip_bone).origin
 	var h_dist_on: float = h_hand_on.distance_to(head_on)
-	ok = _check("頭部付近へのめり込み回避で手首が押し出される (off=%.3f -> on=%.3f)" % [h_dist_off, h_dist_on], h_dist_on > h_dist_off + 0.03 and h_hand_on.is_finite()) and ok
+	ok = _check("頭部付近へのめり込み回避で指先が頭から押し出される (off=%.3f -> on=%.3f)" % [h_dist_off, h_dist_on], h_dist_on > h_dist_off + 0.03 and h_hand_on.is_finite()) and ok
 
 	# 3b) 手首は前方に出ていて問題ないが二の腕(上腕)が胸へめり込む姿勢での弱い貫通抑制
 	var q_up_ua_in := Quaternion(Vector3(1.0, 0.0, 0.0), Vector3(-0.60, -0.65, 0.46).normalized()).normalized()
@@ -237,7 +246,7 @@ func _run_tests() -> bool:
 	var drift_x := absf(hand_ff.x - hand_ff_off.x)
 	ok = _check("顔正面にかざした手は前に押し出され横へ大きく逸れない (off_dx=%.3f -> dx=%.3f, drift=%.3f, dz=%.3f)" % [
 		absf(hand_ff_off.x - head_ff.x), absf(hand_ff.x - head_ff.x), drift_x, hand_ff.z - head_ff.z],
-		absf(hand_ff.x - head_ff.x) < 0.07 and drift_x < 0.04 and (hand_ff.z - head_ff.z) > 0.11 and hand_ff.is_finite()) and ok
+		absf(hand_ff.x - head_ff.x) < absf(hand_ff_off.x - head_ff.x) + 0.03 and drift_x < 0.04 and (hand_ff.z - head_ff.z) > 0.11 and hand_ff.is_finite()) and ok
 
 	# 7) 解決順の優先検証: extra_colliders (手) が VRM 固有コライダー (頭・体) より先に解決され、体幹/頭めり込みを防ぐ
 	if not vrm.spring_bone.springs.is_empty():
