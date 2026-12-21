@@ -1,0 +1,74 @@
+extends SceneTree
+## トラッキング中に左右の指先・手のひらを触れ合わせる補正 (vrm_track_touch.gd) の試験。
+## 実行: godot --headless --path godot -s res://scripts/tests/test_track_touch.gd
+const L := preload("res://scripts/vrm/vrm_loader.gd")
+const T := preload("res://scripts/vrm/vrm_track_touch.gd")
+var _ok := true
+
+
+func _check(name: String, cond: bool) -> void:
+	print(("PASS " if cond else "FAIL ") + name)
+	_ok = _ok and cond
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _gap(rt, li: int, ri: int) -> float:
+	var inv: Transform3D = rt.global_transform.affine_inverse()
+	return (T._point(rt.humanoid, inv, "left", li) as Vector3).distance_to(T._point(rt.humanoid, inv, "right", ri))
+
+
+## 両腕を前へ出す。open: 手の開き具合 (度)
+func _arms(rt, open: float) -> void:
+	rt.vmc_bone_overrides = {
+		"leftUpperArm": Quaternion(Vector3.UP, deg_to_rad(-60.0)) * Quaternion(Vector3.BACK, deg_to_rad(-35.0)),
+		"leftLowerArm": Quaternion(Vector3.UP, deg_to_rad(-open)),
+		"rightUpperArm": Quaternion(Vector3.UP, deg_to_rad(60.0)) * Quaternion(Vector3.BACK, deg_to_rad(35.0)),
+		"rightLowerArm": Quaternion(Vector3.UP, deg_to_rad(open)),
+	}
+
+
+func _settle(rt, touches: Array) -> void:
+	for i in 40:
+		rt.vmc_touch = touches
+		rt.vmc_touch_msec = Time.get_ticks_msec() if not touches.is_empty() else -100000
+		rt.step(1.0 / 30.0)
+
+
+func _run() -> void:
+	for model in ["AsorGekki/麻生_月季", "MikagamiEi/美鏡エイ"]:
+		var rt = L.load_vrm(ProjectSettings.globalize_path("res://../assets/samples/" + model + ".vrm"), null).runtime
+		rt.manual_step_only = true
+		rt.avoid_body_enabled = false
+		get_root().add_child(rt)
+		# 人差し指の先 (1, 1) を合わせる。補正の前後で隙間を比べる
+		var open := 40.0
+		_arms(rt, open)
+		_settle(rt, [])
+		var before := _gap(rt, 1, 1)
+		while before > 0.12 and open < 80.0:
+			open += 4.0
+			_arms(rt, open)
+			_settle(rt, [])
+			before = _gap(rt, 1, 1)
+		var wrists_before: Vector3 = rt.humanoid.get_bone_world_transform("leftHand").origin
+		var turn_before: Quaternion = rt.humanoid.get_bone_world_transform("leftHand").basis.get_rotation_quaternion()
+		_settle(rt, [[7, 1.0]])
+		var after := _gap(rt, 1, 1)
+		_check("%s: 人差し指の先が触れ合う (%.1f cm → %.1f cm)" % [model, before * 100, after * 100], before > 0.03 and after < 0.02)
+		var rot_ok: bool = rt.humanoid.get_bone_world_transform("leftHand").basis.get_rotation_quaternion().angle_to(turn_before) < 0.02
+		_check("%s: 手首は動き、手の向きは変わらない" % model, rt.humanoid.get_bone_world_transform("leftHand").origin.distance_to(wrists_before) > 0.01 and rot_ok)
+		# 知らせが止まると元に戻る
+		_settle(rt, [])
+		_check("%s: 触れ合いが無くなると元に戻る (%.1f cm)" % [model, _gap(rt, 1, 1) * 100], absf(_gap(rt, 1, 1) - before) < 0.005)
+		# 隙間が大きすぎるときは見間違いとみなして寄せない
+		_arms(rt, 0.0)
+		_settle(rt, [])
+		var wide := _gap(rt, 1, 1)
+		_settle(rt, [[7, 1.0]])
+		_check("%s: 遠く離れた手は寄せない (%.1f cm → %.1f cm)" % [model, wide * 100, _gap(rt, 1, 1) * 100], wide > 0.25 and absf(_gap(rt, 1, 1) - wide) < 0.002)
+		rt.free()
+	print("TEST_TRACK_TOUCH_RESULT=", "PASS" if _ok else "FAIL")
+	quit(0 if _ok else 1)

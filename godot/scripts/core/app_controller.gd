@@ -1273,7 +1273,14 @@ func _poll_vmc() -> void:
 			_vmc_interp.erase_bone("rightEye")
 			current_vrm.vmc_bone_overrides.erase("leftEye")
 			current_vrm.vmc_bone_overrides.erase("rightEye")
+		var touches := []
 		for raw_name in bones.keys():
+			if str(raw_name).begins_with("UM_Touch"):
+				# トラッカーが送る、左右の手の触れ合い (骨の名前を借りている。位置 = 組の番号, 強さ)
+				var tp: Array = (bones[raw_name] as Dictionary).get("pos", [])
+				if tp.size() >= 2:
+					touches.append([int(round(float(tp[0]))), float(tp[1])])
+				continue
 			var bname := _vmc_bone_to_vrm(str(raw_name))
 			if camera_gaze and (bname == "leftEye" or bname == "rightEye"):
 				continue
@@ -1290,6 +1297,9 @@ func _poll_vmc() -> void:
 						var rest_h: float = current_vrm.humanoid.hips_rest_height if current_vrm.humanoid != null else 0.9
 						hips_vec = Vector3(bp_vec.x, bp_vec.y - rest_h, bp_vec.z)
 						has_hips = true
+		if not touches.is_empty():
+			current_vrm.vmc_touch = touches
+			current_vrm.vmc_touch_msec = Time.get_ticks_msec()
 	else:
 		_vmc_interp.clear_bones()
 		current_vrm.vmc_bone_overrides.clear()
@@ -1976,6 +1986,9 @@ func reset_bones_pose() -> void:
 	current_vrm.direct_hips_offset = Vector3.ZERO
 	_vmc_interp.reset()
 	current_vrm.vmc_bone_overrides.clear()
+	current_vrm.vmc_touch = []
+	current_vrm.vmc_touch_msec = -100000
+	current_vrm.track_touch.reset()
 	current_vrm.force_camera_gaze = false
 	current_vrm.has_vmc_hips_offset = false
 	if current_vrm.spring_bone != null:
@@ -3466,6 +3479,9 @@ func _reset_vrm_tracking_state() -> void:
 	if current_vrm == null:
 		return
 	current_vrm.vmc_bone_overrides.clear()
+	current_vrm.vmc_touch = []
+	current_vrm.vmc_touch_msec = -100000
+	current_vrm.track_touch.reset()
 	current_vrm.force_camera_gaze = false
 	current_vrm.has_vmc_hips_offset = false
 	current_vrm.vmc_root_rot = Quaternion.IDENTITY

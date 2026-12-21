@@ -18,6 +18,7 @@ const VrmSpringBoneScript := preload("res://scripts/vrm/vrm_springbone.gd")
 const VrmArmAvoidanceScript := preload("res://scripts/vrm/vrm_arm_avoidance.gd")
 const VrmHandContactScript := preload("res://scripts/vrm/vrm_hand_contact.gd")
 const VrmHandClearanceScript := preload("res://scripts/vrm/vrm_hand_clearance.gd")
+const VrmTrackTouchScript := preload("res://scripts/vrm/vrm_track_touch.gd")
 const VrmPropsScript := preload("res://scripts/vrm/vrm_props.gd")
 const PostureLayerScript := preload("res://scripts/core/posture_layer.gd")
 
@@ -35,6 +36,10 @@ var hand_contact = VrmHandContactScript.new()
 ## アニメーションの再生中に、手が体や服に埋まるのを直す (animation_hand_fix がオンのとき)
 var hand_clearance = VrmHandClearanceScript.new()
 var animation_hand_fix: bool = false
+## トラッキングで、本人が左右の指先や手のひらを合わせているところ ([[組の番号, 強さ], ...]) と、受け取った時刻
+var track_touch = VrmTrackTouchScript.new()
+var vmc_touch: Array = []
+var vmc_touch_msec: int = -100000
 ## 手に持つ小物と、手の動きの決まり
 var props = VrmPropsScript.new()
 var materials: Array = []
@@ -197,6 +202,10 @@ func step(dt: float) -> void:
 
 	if animation_player != null and animation_player.has_method("get_clip_weights"):
 		hand_contact.apply(self, humanoid, animation_player, composed_bones, animation_player.get_clip_weights(), _hand_contact_gain())
+	if not vmc_bone_overrides.is_empty() and Time.get_ticks_msec() - vmc_touch_msec < 400:
+		track_touch.apply(self, humanoid, composed_bones, vmc_touch, dt)
+	else:
+		track_touch.reset()
 	if animation_hand_fix and vmc_bone_overrides.is_empty() and animation_player != null and animation_player.playing:
 		var clip_weights: Dictionary = animation_player.get_clip_weights()
 		var clear_gain := 1.0

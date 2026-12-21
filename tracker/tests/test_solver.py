@@ -597,6 +597,58 @@ for i in range(3):
 ok &= check("片手を顔へ上げたとき、見えている手に重なった反対の手首で反対の腕を動かさない",
             "rightHand" in r_gw.bones and "leftUpperArm" not in r_gw.bones)
 
+# 7c) 左右の手を寄せて手のひらを合わせると、二つの手が画面でほぼ重なる。左右とも手を残す
+def hand_at(cx, tip_dx=0.0):
+    h = [L(x=cx, y=0.45, z=0.0) for _ in range(21)]
+    h[0] = L(x=cx, y=0.50, z=0.0)
+    h[9] = L(x=cx, y=0.42, z=0.0)
+    h[8] = L(x=cx + tip_dx, y=0.40, z=0.0)
+    return h
+
+
+def pray_pose(lx, rx):
+    im = pose_with_face()
+    im[15] = L(x=lx, y=0.50, z=0.0, visibility=1.0)
+    im[16] = L(x=rx, y=0.50, z=0.0, visibility=1.0)
+    im[13] = L(x=0.68, y=0.62, z=0.0, visibility=1.0)
+    im[14] = L(x=0.32, y=0.62, z=0.0, visibility=1.0)
+    return im
+
+
+for ghost_case in (False, True):
+    sv_pr = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+    fr = 0
+    if not ghost_case:
+        for i in range(6):  # 離れた所から両手を寄せる
+            gap = 0.12 - i * 0.02
+            r_pr = sv_pr.solve(pose_world=body(False), pose_image=pray_pose(0.5 + gap, 0.5 - gap),
+                               hands=[(hand_at(0.5 + gap), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9)),
+                                      (hand_at(0.5 - gap), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=fr / 30.0)
+            fr += 1
+    for i in range(20):
+        r_pr = sv_pr.solve(pose_world=body(False), pose_image=pray_pose(0.505, 0.495),
+                           hands=[(hand_at(0.505), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.88)),
+                                  (hand_at(0.495), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=fr / 30.0)
+        fr += 1
+    # 姿勢推定だけでも手の骨は入るので、手を実際に割り当てたかで見る
+    both_seen = all(abs(sv_pr._hand_seen_t.get(sd, -1.0) - (fr - 1) / 30.0) < 1e-6 for sd in ("left", "right"))
+    if ghost_case:
+        ok &= check("直前に両手を追えていなければ、重なった二つの手は二重検出として片方を捨てる",
+                    not both_seen)
+    else:
+        ok &= check("両手を寄せて手のひらを合わせても、両方の手が残る",
+                    both_seen)
+
+# 7d) 左右の人差し指の先を合わせると、その組を触れ合いとして送る。離れていれば送らない
+for tip_gap, want in ((0.01, True), (0.10, False)):
+    sv_tc = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+    for i in range(3):
+        r_tc = sv_tc.solve(pose_world=body(False), pose_image=pray_pose(0.58, 0.42),
+                           hands=[(hand_at(0.58, -(0.08 - tip_gap / 2)), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9)),
+                                  (hand_at(0.42, 0.08 - tip_gap / 2), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=i / 30.0)
+    got = [(a, b) for a, b, k in r_tc.touch if k > 0.5]
+    ok &= check(f"人差し指の先の触れ合い (隙間 {tip_gap}): {r_tc.touch}", ((1, 1) in got) == want and all(p == (1, 1) for p in got))
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))

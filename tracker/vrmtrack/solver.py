@@ -61,6 +61,11 @@ _LR_SWAP = (("Left", "\x00"), ("Right", "Left"), ("\x00", "Right"))
 _BLINK_KEYS = ("blinkLeft", "blinkRight", "blink")
 
 
+# 触れ合いを見る点: 親指・人差し指・中指・薬指・小指の先 (MediaPipe の番号) と、最後に手のひらの中心
+TOUCH_TIPS = (4, 8, 12, 16, 20)
+TOUCH_POINTS = ("thumb", "index", "middle", "ring", "little", "palm")
+
+
 def _swap_lr(name: str) -> str:
     for a, b in _LR_SWAP:
         name = name.replace(a, b)
@@ -200,6 +205,8 @@ class Calibration:
 class SolveResult:
     bones: dict = field(default_factory=dict)   # vrm ボーン名 → quat [x,y,z,w]
     blends: dict = field(default_factory=dict)  # vrm 表情名 → 0..1
+    # 左右の手で触れ合っている所: [(左の点, 右の点, 強さ 0..1)]。点は TOUCH_POINTS の番号
+    touch: list = field(default_factory=list)
     hips_pos: np.ndarray | None = None
 
 
@@ -988,6 +995,37 @@ class Solver:
             res.bones[f"{side}Eye"] = eye
 
     # ------------------------------------------------------------------ 手
+    def _touch_pairs(self, assigned: dict) -> list:
+        """左右の手で触れ合っている所 (指先どうし・手のひらどうし) を、画面の上の近さで探す。
+        戻り値: [(左の点, 右の点, 強さ 0..1)] (強い順に 3 つまで)。点は TOUCH_POINTS の番号。
+        奥行きは比べられないので、手の大きさが大きく違う (片手だけ前に出ている) ときは触れていないとみなす。"""
+        if "left" not in assigned or "right" not in assigned:
+            return []
+        pts = {}
+        size = {}
+        for s in ("left", "right"):
+            lms = assigned[s][0]
+            p = [self._pa(lms[i]) for i in range(21)]
+            size[s] = float(np.linalg.norm(p[9] - p[0]))
+            pts[s] = [p[i] for i in TOUCH_TIPS] + [(p[0] + p[5] + p[9] + p[13] + p[17]) / 5.0]
+        hs = (size["left"] + size["right"]) * 0.5
+        if hs < 1e-4 or min(size.values()) / max(size.values()) < 0.72:
+            return []
+        out = []
+        for li, lp in enumerate(pts["left"]):
+            best = None
+            for ri, rp in enumerate(pts["right"]):
+                if (li == len(TOUCH_TIPS)) != (ri == len(TOUCH_TIPS)):
+                    continue  # 手のひらは手のひらとだけ
+                d = float(np.linalg.norm(lp - rp)) / hs
+                k = float(np.clip((0.30 - d) / 0.15, 0.0, 1.0))
+                if k > 0.0 and (best is None or k > best[2]):
+                    best = (li, ri, k)
+            if best is not None:
+                out.append(best)
+        out.sort(key=lambda x: -x[2])
+        return out[:3]
+
     def _solve_hands(self, hands: list, pose_image, res: SolveResult) -> None:
         """見えている手を左右の腕に割り当て、手主導ハイブリッド腕 IK で腕と手を安定させる。"""
         cfg = self.cfg
@@ -996,6 +1034,7 @@ class Solver:
         ls, rs = self._side(P_L_SH, P_R_SH)
         le, re = self._side(P_L_EL, P_R_EL)
         sh2d = {"left": self._pa(pose_image[ls]), "right": self._pa(pose_image[rs])}
+        sh_mid_raw_x = (sh2d["left"][0] + sh2d["right"][0]) * 0.5
         swa_raw = float(np.linalg.norm(sh2d["left"] - sh2d["right"]))
         sh_mid_raw_y = (sh2d["left"][1] + sh2d["right"][1]) * 0.5
         sh_vis_min = min(self._vis(pose_image, ls), self._vis(pose_image, rs))
@@ -1023,6 +1062,40 @@ class Solver:
         if nose_a is not None and nose_a[1] < sh_mid_a[1]:
             face_c = nose_a
         face_r = max(0.06, swa * 0.55)
+
+        # 手のひらを合わせると、左右の手が画面でほぼ重なり、同じ手の二重検出と区別できない。
+        # 姿勢推定で両方の手首がはっきり見えていて、二つとも同じ所にあり、肘が左右に分かれていて、
+        # 手の左右の判定も逆なら、本物の両手とみなす (片手を上げたとき、もう片方の手首まで同じ所に
+        # 置かれる取り違えは、もう片方の手が直前まで映っていないことで除く)
+        wr_sure = all(
+            self._vis(pose_image, i) >= cfg.min_visibility and self._in_frame(pose_image[i], 0.05)
+            for i in (lw, rw)
+        )
+        el_apart = (
+            self._vis(pose_image, le) >= cfg.min_visibility * 0.5
+            and self._vis(pose_image, re) >= cfg.min_visibility * 0.5
+            and (float(self._pa(pose_image[le])[0]) - float(sh_mid_raw_x)) * (float(self._pa(pose_image[re])[0]) - float(sh_mid_raw_x)) < 0.0
+            and abs(float(self._pa(pose_image[le])[0]) - float(self._pa(pose_image[re])[0])) > swa * 0.35
+        )
+        wr_mid = (wrist2d["left"] + wrist2d["right"]) * 0.5
+        wr_close = float(np.linalg.norm(wrist2d["left"] - wrist2d["right"])) < max(0.10, sw * 0.6)
+
+        def both_wrists_here(h2d_c, p2d_c, hl_c, existing) -> bool:
+            if not (wr_sure and el_apart and wr_close):
+                return False
+            # 直前まで左右の手を両方とも追えていたこと (両手を寄せて合わせた)
+            if any((self._t_now - self._hand_seen_t.get(sd, -1e9)) > 1.0 for sd in ("left", "right")):
+                return False
+            ehl_c = existing[5]
+            if hl_c is None or ehl_c is None or len(hl_c) < 2 or len(ehl_c) < 2:
+                return False
+            if float(hl_c[1]) < 0.8 or float(ehl_c[1]) < 0.8 or str(hl_c[0]) == str(ehl_c[0]):
+                return False
+            near = max_d * 0.9
+            return (
+                min(float(np.linalg.norm(h2d_c - wr_mid)), float(np.linalg.norm(p2d_c - wr_mid))) < near
+                and min(float(np.linalg.norm(existing[2] - wr_mid)), float(np.linalg.norm(existing[3] - wr_mid))) < near
+            )
 
         e = cfg.hand_edge
         dup_r = max(0.06, sw * 0.35)
@@ -1065,6 +1138,8 @@ class Solver:
             h2a = self._pa(img_lms[0])
             f_near = 1.0 - _ramp(float(np.linalg.norm(h2a - face_c)), face_r * 0.5, face_r * 1.5)
             cand = (img_lms, world_lms, h2d, p2d, h2a, hand_hl, f_near)
+            if dup_idx >= 0 and both_wrists_here(h2d, p2d, hand_hl, good[dup_idx]):
+                dup_idx = -1  # 両手を合わせている (左右の手首とも、ここにある)
             if dup_idx >= 0:
                 ehl = good[dup_idx][5]
                 escore = float(ehl[1]) if (ehl is not None and len(ehl) >= 2) else 0.0
@@ -1364,6 +1439,8 @@ class Solver:
                     prev_c = self._hand_cand.get(s)
                     if prev_c is not None and (self._t_now - prev_c[2]) >= 0.25:
                         self._hand_cand.pop(s, None)
+
+        res.touch = self._touch_pairs(assigned)
 
         # 腕を決めて手を付ける
         trust_rate = self._dt / 0.45

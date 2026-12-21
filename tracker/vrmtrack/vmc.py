@@ -55,7 +55,7 @@ class VmcSender:
         self._t0 = time.perf_counter()
         self._send_err_logged = False
 
-    def send(self, bones: dict, blends: dict, hips_pos=None) -> None:
+    def send(self, bones: dict, blends: dict, hips_pos=None, touch=None) -> None:
         msgs = [osc_message("/VMC/Ext/OK", 1), osc_message("/VMC/Ext/T", time.perf_counter() - self._t0)]
         if hips_pos is not None:
             x, y, z = hips_pos
@@ -63,6 +63,13 @@ class VmcSender:
         for name, q in bones.items():
             msgs.append(osc_message("/VMC/Ext/Bone/Pos", _cap(name), 0.0, 0.0, 0.0,
                                     float(q[0]), -float(q[1]), -float(q[2]), float(q[3])))
+        if touch is not None:
+            # 左右の手の触れ合い (うつしみらー専用)。骨の名前を借りて、位置に (左の点 * 6 + 右の点, 強さ) を入れる。
+            # 受け手は値をため続けるので、触れていない枠も毎回 0 で送る
+            for i in range(3):
+                li, ri, k = touch[i] if i < len(touch) else (0, 0, 0.0)
+                msgs.append(osc_message("/VMC/Ext/Bone/Pos", f"UM_Touch{i}", float(li * 6 + ri), float(k), 0.0,
+                                        0.0, 0.0, 0.0, 1.0))
         for name, v in blends.items():
             msgs.append(osc_message("/VMC/Ext/Blend/Val", name, float(v)))
         if blends:

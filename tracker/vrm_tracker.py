@@ -719,7 +719,7 @@ def main() -> int:
 
             res = solver.solve(pose_world=pose_w, pose_image=pose_i, hands=hands_in, face=face_in, t=now)
             if res.bones or res.blends:
-                sender.send(res.bones, res.blends, res.hips_pos)
+                sender.send(res.bones, res.blends, res.hips_pos, res.touch)
 
             frames += 1
             if frames % 15 == 0:
