@@ -502,7 +502,8 @@ class Recorder:
         from dataclasses import asdict
         try:
             row: dict = {"t": round(t, 4)}
-            cfg_txt = json.dumps({"cfg": asdict(solver.cfg), "calib": solver.calib.to_dict()}, default=str)
+            cfg_txt = json.dumps({"cfg": asdict(solver.cfg), "calib": solver.calib.to_dict(),
+                                  "aspect": float(solver.aspect)}, default=str)
             if cfg_txt != self.cfg_txt:
                 self.cfg_txt = cfg_txt
                 row.update(json.loads(cfg_txt))

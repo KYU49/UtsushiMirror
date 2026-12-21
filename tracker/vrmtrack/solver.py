@@ -1100,14 +1100,22 @@ class Solver:
         def both_wrists_here(h2d_c, p2d_c, hl_c, existing) -> bool:
             if not (wr_sure and el_apart and wr_close):
                 return False
-            # 直前まで左右の手を両方とも追えていたこと (両手を寄せて合わせた)
-            if any((self._t_now - self._hand_seen_t.get(sd, -1e9)) > 1.0 for sd in ("left", "right")):
-                return False
             ehl_c = existing[5]
             if hl_c is None or ehl_c is None or len(hl_c) < 2 or len(ehl_c) < 2:
                 return False
             if float(hl_c[1]) < 0.8 or float(ehl_c[1]) < 0.8 or str(hl_c[0]) == str(ehl_c[0]):
                 return False
+            # 直前まで左右の手を両方とも追えていた (両手を寄せて合わせた) か、
+            # 合わせた手を下から上げてきたときのように、左右の判定が逆ではっきりしていて、手首どうしも離れている
+            # (同じ手の二重検出なら、手首はほぼ同じ所に出る)
+            seen_both = all((self._t_now - self._hand_seen_t.get(sd, -1e9)) <= 1.0 for sd in ("left", "right"))
+            if not seen_both:
+                ac = np.array([self.aspect, 1.0])  # 縦横の長さをそろえて測る
+                size_c = 2.0 * float(np.linalg.norm((p2d_c - h2d_c) * ac))
+                size_e = 2.0 * float(np.linalg.norm((existing[3] - existing[2]) * ac))
+                wr_gap = float(np.linalg.norm((h2d_c - existing[2]) * ac))
+                if float(hl_c[1]) < 0.9 or float(ehl_c[1]) < 0.9 or wr_gap < 0.6 * max(1e-4, (size_c + size_e) * 0.5):
+                    return False
             near = max_d * 0.9
             return (
                 min(float(np.linalg.norm(h2d_c - wr_mid)), float(np.linalg.norm(p2d_c - wr_mid))) < near
@@ -1588,8 +1596,15 @@ class Solver:
             else:
                 pt = 0.0
 
+            # 手の高さは左右の肩の真ん中から測り、キャラの肩が実際に上下している分 (体の傾き・肩のすくめ) を差し引く。
+            # その側の肩から測ると、人の肩の傾きのうちキャラに出ない分が、そのまま左右の手の高さの差になる
+            sgn_s = 1.0 if side == "left" else -1.0
+            clav = np.array([sgn_s * 0.09, 0.0, 0.0])
+            sh_lift = q_rot(self._sh_q.get(side, IDENT), clav) - clav
+            sh_off = float(q_rot(self._chest_world, np.array([sgn_s * 0.16, 0.0, 0.0]) + sh_lift)[1])
+            sh_ref = np.array([float(sh2d[side][0]), float(sh_mid_a[1]) - sh_off * swa / 0.32], dtype=float)
             up, lo = self._arm_from_hand(
-                side, h2a_f, sh2d[side], swa,
+                side, h2a_f, sh_ref, swa,
                 pose_trust=pt, pose_vec=pose_vec, palm_scale=palm_scale_f, face_near=f_near,
                 face_c=face_c, keep_xy=touch_k,
             )

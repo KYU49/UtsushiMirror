@@ -202,10 +202,6 @@ func step(dt: float) -> void:
 
 	if animation_player != null and animation_player.has_method("get_clip_weights"):
 		hand_contact.apply(self, humanoid, animation_player, composed_bones, animation_player.get_clip_weights(), _hand_contact_gain())
-	if not vmc_bone_overrides.is_empty() and Time.get_ticks_msec() - vmc_touch_msec < 400:
-		track_touch.apply(self, humanoid, composed_bones, vmc_touch, dt)
-	else:
-		track_touch.reset()
 	if animation_hand_fix and vmc_bone_overrides.is_empty() and animation_player != null and animation_player.playing:
 		var clip_weights: Dictionary = animation_player.get_clip_weights()
 		var clear_gain := 1.0
@@ -218,6 +214,11 @@ func step(dt: float) -> void:
 
 	if avoid_body_enabled and arm_avoidance != null and not vmc_bone_overrides.is_empty():
 		arm_avoidance.apply(self, humanoid, spring_bone, composed_bones, dt)
+	# トラッキングで触れ合っている手は、埋まり回避の後で寄せる (回避は左右の手を別々の向きへ押すので、先に寄せても崩れる)
+	if not vmc_bone_overrides.is_empty() and Time.get_ticks_msec() - vmc_touch_msec < 400:
+		track_touch.apply(self, humanoid, composed_bones, vmc_touch, dt)
+	else:
+		track_touch.reset()
 	if props != null and props.is_active():
 		var tracked := {
 			"left": vmc_bone_overrides.has("leftLowerArm") or vmc_bone_overrides.has("leftHand"),

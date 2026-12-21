@@ -21,6 +21,15 @@ func _gap(rt, li: int, ri: int) -> float:
 
 
 ## 両腕を前へ出す。open: 手の開き具合 (度)
+## 両手を顔の近くへ上げる (埋まり回避が手を押す形)。lift_l / lift_r: 左右の前腕を持ち上げる角度 (度)
+func _arms_up(rt, lift_l: float, lift_r: float) -> void:
+	var lu := Quaternion(Vector3.UP, deg_to_rad(-40.0)) * Quaternion(Vector3.BACK, deg_to_rad(-50.0))
+	var ll := Quaternion(Vector3.BACK, deg_to_rad(lift_l)) * Quaternion(Vector3.UP, deg_to_rad(-140.0))
+	var rl := Quaternion(Vector3.BACK, deg_to_rad(lift_r)) * Quaternion(Vector3.UP, deg_to_rad(-140.0))
+	rt.vmc_bone_overrides = {"leftUpperArm": lu, "leftLowerArm": ll,
+		"rightUpperArm": Quaternion(lu.x, -lu.y, -lu.z, lu.w), "rightLowerArm": Quaternion(rl.x, -rl.y, -rl.z, rl.w)}
+
+
 func _arms(rt, open: float) -> void:
 	rt.vmc_bone_overrides = {
 		"leftUpperArm": Quaternion(Vector3.UP, deg_to_rad(-60.0)) * Quaternion(Vector3.BACK, deg_to_rad(-35.0)),
@@ -75,6 +84,17 @@ func _run() -> void:
 			mid = _gap(rt, 1, 1)
 		_settle(rt, [[7, 1.0]])
 		_check("%s: 少し離れた指先も触れ合う (%.1f cm → %.1f cm)" % [model, mid * 100, _gap(rt, 1, 1) * 100], mid >= 0.16 and mid < 0.22 and _gap(rt, 1, 1) < 0.02)
+		# 手を顔の近くへ上げると、埋まり回避が左右の手を別々の量だけ押す。それでも、触れ合わせた指先はくっつく
+		rt.avoid_body_enabled = true
+		for c in [[60.0, 45.0], [60.0, 50.0]]:
+			_arms_up(rt, c[0], c[1])
+			_settle(rt, [])
+			var g_pre := _gap(rt, 1, 1)
+			if g_pre > 0.22:  # 触れ合わせの届く範囲の外 (手の大きなモデル)
+				continue
+			_settle(rt, [[7, 1.0]])
+			_check("%s: 埋まり回避が左右の手を別々に押しても指先が触れ合う (%.1f cm → %.1f cm)" % [model, g_pre * 100, _gap(rt, 1, 1) * 100], _gap(rt, 1, 1) < 0.02)
+		rt.avoid_body_enabled = false
 		# 隙間が大きすぎるときは見間違いとみなして寄せない
 		_arms(rt, 0.0)
 		_settle(rt, [])

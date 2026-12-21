@@ -639,6 +639,16 @@ for ghost_case in (False, True):
         ok &= check("両手を寄せて手のひらを合わせても、両方の手が残る",
                     both_seen)
 
+# 7c2) 合わせた手を下から上げてきたとき (二つの手を一度も別々に追えていない) も、左右の判定が逆ではっきりしていて
+#      手首どうしが離れていれば、両方の手を残す
+sv_up = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+for i in range(10):
+    sv_up.solve(pose_world=body(False), pose_image=pray_pose(0.53, 0.47),
+                hands=[(hand_at(0.53), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95)),
+                       (hand_at(0.47), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=i / 30.0)
+both_up = all(abs(sv_up._hand_seen_t.get(sd, -1.0) - 9 / 30.0) < 1e-6 for sd in ("left", "right"))
+ok &= check("合わせた手を下から上げてきても、両方の手が残る", both_up)
+
 # 7d) 左右の人差し指の先を合わせると、その組を触れ合いとして送る。離れていれば送らない
 for tip_gap, want in ((0.01, True), (0.10, False)):
     sv_tc = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
@@ -727,6 +737,31 @@ up_a, lo_a = sv_ah._arm_from_hand("left", np.array([0.51, 0.60]), np.array([0.62
 z_short = float(wrist_from_arm(sv_ah, "left", up_a, lo_a)[2])
 ok &= check(f"触れ合う手で腕が短く出ても、手首は手の大きさから決めた前後の位置より後ろへ下がらない ({z_short:.3f} / {z_hand:.3f})",
             z_short >= z_hand - 0.002)
+
+# 7i) 人の肩が傾いていても、絵の上で同じ高さの両手は、キャラでも同じ高さになる
+def abs_wrist(r, s):
+    sg = 1.0 if s == "left" else -1.0
+    q = np.array([0, 0, 0, 1.0])
+    for n in ("hips", "spine", "chest", "upperChest"):
+        if n in r.bones:
+            q = q_mul(q, r.bones[n])
+    sh = q_rot(q, np.array([sg * 0.07, 0, 0]))
+    q = q_mul(q, r.bones.get(s + "Shoulder", np.array([0, 0, 0, 1.0])))
+    sh = sh + q_rot(q, np.array([sg * 0.09, 0, 0]))
+    q1 = q_mul(q, r.bones[s + "UpperArm"])
+    q2 = q_mul(q1, r.bones[s + "LowerArm"])
+    return sh + q_rot(q1, np.array([sg, 0, 0])) * 0.28 + q_rot(q2, np.array([sg, 0, 0])) * 0.26
+
+
+sv_tilt = Solver(SolverConfig(mirror=False, smooth=0.0, stabilize=0.0))
+for i in range(10):
+    im_t = pray_pose(0.60, 0.40)
+    im_t[11] = L(x=im_t[11].x, y=im_t[11].y + 0.02, z=0.0, visibility=1.0)  # 片方の肩だけ下がっている
+    r_t = sv_tilt.solve(pose_world=body(False), pose_image=im_t,
+                        hands=[(hand_at(0.60), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.95)),
+                               (hand_at(0.40), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.95))], t=i / 30.0)
+dh = float(abs_wrist(r_t, "left")[1] - abs_wrist(r_t, "right")[1])
+ok &= check(f"肩が傾いていても、同じ高さに見える両手は同じ高さ (差 {dh * 100:.1f} cm)", abs(dh) < 0.01)
 
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
