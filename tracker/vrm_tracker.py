@@ -472,6 +472,58 @@ class WireDump(WireView):
 
 
 # ---------------------------------------------------------------------------
+class Recorder:
+    """不具合を調べるための記録 (開発用)。環境変数 UM_TRACK_RECORD にファイルの場所を入れて起動したときだけ、
+    姿勢の計算に渡す値を 1 フレーム 1 行の JSON で書き出す。カメラの絵そのものは書かない。"""
+
+    def __init__(self, path: str) -> None:
+        self.f = None
+        self.cfg_txt = ""
+        if path:
+            try:
+                self.f = open(path, "w", encoding="utf-8")
+                log(f"[tracker] recording solver input to {path}")
+            except OSError as e:
+                log(f"[tracker] cannot record: {e}")
+
+    @property
+    def on(self) -> bool:
+        return self.f is not None
+
+    @staticmethod
+    def _lms(lms) -> list | None:
+        if lms is None:
+            return None
+        return [[round(float(p.x), 5), round(float(p.y), 5), round(float(p.z), 5),
+                 round(float(getattr(p, "visibility", None) or 0.0), 3),
+                 round(float(getattr(p, "presence", None) or 0.0), 3)] for p in lms]
+
+    def write(self, solver, t: float, pose_i, pose_w, hands_in, face_in) -> None:
+        from dataclasses import asdict
+        try:
+            row: dict = {"t": round(t, 4)}
+            cfg_txt = json.dumps({"cfg": asdict(solver.cfg), "calib": solver.calib.to_dict()}, default=str)
+            if cfg_txt != self.cfg_txt:
+                self.cfg_txt = cfg_txt
+                row.update(json.loads(cfg_txt))
+            row["pose_i"] = self._lms(pose_i)
+            row["pose_w"] = self._lms(pose_w)
+            row["hands"] = [[self._lms(h[0]), self._lms(h[1]), list(h[2]) if h[2] else None] for h in hands_in]
+            if face_in is not None:
+                m = face_in.get("matrix")
+                row["face"] = {"matrix": None if m is None else np.asarray(m, dtype=float).round(5).tolist(),
+                               "blendshapes": {k: round(float(v), 4) for k, v in face_in.get("blendshapes", {}).items()}}
+            self.f.write(json.dumps(row) + "\n")
+        except Exception as e:  # 記録の失敗でトラッキングを止めない
+            log(f"[tracker] recording stopped: {e}")
+            self.close()
+
+    def close(self) -> None:
+        if self.f is not None:
+            self.f.close()
+            self.f = None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="うつしみらー Webカメラトラッカー (VMC 送信)")
     ap.add_argument("--camera", default="auto", help="番号 または auto")
@@ -565,6 +617,7 @@ def main() -> int:
     log(f"[tracker] camera {args.camera} {int(fw)}x{int(fh)} mode={args.mode} → VMC {args.host}:{args.port}")
 
     solver = Solver(cfg, calib)
+    rec = Recorder(os.environ.get("UM_TRACK_RECORD", ""))
     sender = VmcSender(args.host, args.port)
     control = Control(args.control_port)
     view = None if args.no_preview else WireView(fw / fh, cfg.mirror, rect=parse_rect(args.window_rect))
@@ -717,6 +770,8 @@ def main() -> int:
                             last_msg = "calibration failed: face/body not found"
                         log(f"[tracker] {last_msg}")
 
+            if rec.on:
+                rec.write(solver, now, pose_i, pose_w, hands_in, face_in)
             res = solver.solve(pose_world=pose_w, pose_image=pose_i, hands=hands_in, face=face_in, t=now)
             if res.bones or res.blends:
                 sender.send(res.bones, res.blends, res.hips_pos, res.touch)
@@ -745,6 +800,7 @@ def main() -> int:
         for d in (dump, rec_dump):
             if d is not None:
                 d.close()
+        rec.close()
         if executor is not None:
             executor.shutdown(wait=True)
         if hand_check is not None:
