@@ -646,7 +646,7 @@ for tip_gap, want in ((0.01, True), (0.10, False)):
         r_tc = sv_tc.solve(pose_world=body(False), pose_image=pray_pose(0.58, 0.42),
                            hands=[(hand_at(0.58, -(0.08 - tip_gap / 2)), flat_hand(np.array([0, 0, 0, 1.0])), ("Left", 0.9)),
                                   (hand_at(0.42, 0.08 - tip_gap / 2), flat_hand(np.array([0, 0, 0, 1.0])), ("Right", 0.9))], t=i / 30.0)
-    got = [(a, b) for a, b, k in r_tc.touch if k > 0.5]
+    got = [(a, b) for a, b, k in r_tc.touch if k > 0.95]  # くっついた指先は全部寄せる強さで送る
     ok &= check(f"人差し指の先の触れ合い (隙間 {tip_gap}): {r_tc.touch}", ((1, 1) in got) == want and all(p == (1, 1) for p in got))
 
 # 7e) 手の大きさの基準は左右で共通。先に小さく映った手があっても、同じ大きさに映る左右の手は同じ奥行きになる

@@ -1029,7 +1029,8 @@ class Solver:
                 if (li == len(TOUCH_TIPS)) != (ri == len(TOUCH_TIPS)):
                     continue  # 手のひらは手のひらとだけ
                 d = float(np.linalg.norm(lp - rp)) / hs
-                k = float(np.clip((0.30 - d) / 0.15, 0.0, 1.0))
+                # くっついた指先でも、検出の点は指の太さとぶれの分だけ離れる。手の大きさの 25% までは全部寄せる
+                k = float(np.clip((0.40 - d) / 0.15, 0.0, 1.0))
                 if k > 0.0 and (best is None or k > best[2]):
                     best = (li, ri, k)
             if best is not None:

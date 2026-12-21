@@ -63,12 +63,24 @@ func _run() -> void:
 		# 知らせが止まると元に戻る
 		_settle(rt, [])
 		_check("%s: 触れ合いが無くなると元に戻る (%.1f cm)" % [model, _gap(rt, 1, 1) * 100], absf(_gap(rt, 1, 1) - before) < 0.005)
+		# 人とモデルの体の比の違いで、触れていてもキャラでは 15 cm 以上離れることがある。それでも触れ合わせる
+		var o2 := open
+		_arms(rt, o2)
+		_settle(rt, [])
+		var mid := _gap(rt, 1, 1)
+		while mid < 0.16 and o2 > 0.0:
+			o2 -= 2.0
+			_arms(rt, o2)
+			_settle(rt, [])
+			mid = _gap(rt, 1, 1)
+		_settle(rt, [[7, 1.0]])
+		_check("%s: 少し離れた指先も触れ合う (%.1f cm → %.1f cm)" % [model, mid * 100, _gap(rt, 1, 1) * 100], mid >= 0.16 and mid < 0.22 and _gap(rt, 1, 1) < 0.02)
 		# 隙間が大きすぎるときは見間違いとみなして寄せない
 		_arms(rt, 0.0)
 		_settle(rt, [])
 		var wide := _gap(rt, 1, 1)
 		_settle(rt, [[7, 1.0]])
-		_check("%s: 遠く離れた手は寄せない (%.1f cm → %.1f cm)" % [model, wide * 100, _gap(rt, 1, 1) * 100], wide > 0.25 and absf(_gap(rt, 1, 1) - wide) < 0.002)
+		_check("%s: 遠く離れた手は寄せない (%.1f cm → %.1f cm)" % [model, wide * 100, _gap(rt, 1, 1) * 100], wide > 0.32 and absf(_gap(rt, 1, 1) - wide) < 0.002)
 		rt.free()
 	print("TEST_TRACK_TOUCH_RESULT=", "PASS" if _ok else "FAIL")
 	quit(0 if _ok else 1)

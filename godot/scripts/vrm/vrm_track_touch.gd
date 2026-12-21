@@ -8,8 +8,8 @@ extends RefCounted
 const Contact := preload("res://scripts/vrm/vrm_hand_contact.gd")
 const POINTS := ["Thumb", "Index", "Middle", "Ring", "Little", "palm"]
 const PAD := {"tip": 0.012, "palm": 0.030}  # 触れたときに残す隙間 (指・手のひらの厚み)
-const NEAR := 0.15   # この隙間までは全部寄せる (m)
-const FAR := 0.25    # この隙間より離れていたら寄せない (m)
+const NEAR := 0.22   # この隙間までは全部寄せる (m)。人とモデルの体の比の違いで、触れていても 15 cm ほど離れることがある
+const FAR := 0.32    # この隙間より離れていたら寄せない (m)
 const RATE := 10.0   # 効き具合の追従の速さ
 
 var _contact := Contact.new()
@@ -31,13 +31,26 @@ func apply(runtime: Node3D, humanoid, composed: Dictionary, touches: Array, dt: 
 		if not _gain.has(code):
 			_gain[code] = 0.0
 	var inv: Transform3D = runtime.global_transform.affine_inverse()
-	var shift := Vector3.ZERO
-	var total := 0.0
 	for code in _gain.keys():
 		_gain[code] = lerpf(float(_gain[code]), float(goal.get(code, 0.0)), a)
 		if _gain[code] < 0.01 and not goal.has(code):
 			_gain.erase(code)
-			continue
+	if _gain.is_empty():
+		return
+	# 腕の形によっては 1 回では手首が狙った所まで届かないので、測り直して最大 6 回寄せる。
+	# 寄せる量は最初の隙間で決める (寄せた後の隙間で決め直すと、効き具合が回ごとに変わる)
+	var weights := {}
+	var axis := Contact._side_axis(composed)
+	for it in 6:
+		if not _pull_once(humanoid, inv, composed, axis, weights):
+			return
+
+
+func _pull_once(humanoid, inv: Transform3D, composed: Dictionary, axis: Vector3, weights: Dictionary) -> bool:
+	var shift := Vector3.ZERO
+	var total := 0.0
+	var left_gap := 0.0
+	for code in _gain.keys():
 		var li := int(code) / 6
 		var ri := int(code) % 6
 		var pl = _point(humanoid, inv, "left", li)
@@ -47,19 +60,25 @@ func apply(runtime: Node3D, humanoid, composed: Dictionary, touches: Array, dt: 
 		var gap: Vector3 = pr - pl
 		var dist := gap.length()
 		var pad: float = PAD["palm"] if li == 5 else PAD["tip"]
-		if dist <= pad or dist > FAR:
+		if not weights.has(code):
+			# [効き具合, 目指す隙間]。目指す隙間は最初の隙間から、効き具合の分だけ寄せた所
+			var w0: float = 0.0 if dist > FAR else float(_gain[code]) * (1.0 - clampf((dist - NEAR) / (FAR - NEAR), 0.0, 1.0))
+			weights[code] = [w0, dist - maxf(0.0, dist - pad) * w0]
+		var w: float = weights[code][0]
+		var goal_d: float = weights[code][1]
+		if dist <= goal_d or w <= 0.0:
 			continue
-		var w: float = float(_gain[code]) * (1.0 - clampf((dist - NEAR) / (FAR - NEAR), 0.0, 1.0))
-		shift += gap.normalized() * (dist - pad) * w
+		shift += gap.normalized() * (dist - goal_d) * w
 		total += w
-	if total < 0.01:
-		return
-	shift /= maxf(total, 1.0)
-	var axis := Contact._side_axis(composed)
+		left_gap = maxf(left_gap, dist - goal_d)
+	if total < 0.01 or left_gap < 0.002:
+		return false
+	shift /= total
 	for s in ["left", "right"]:
 		var move := shift * (0.5 if s == "left" else -0.5)
 		var wr := Contact._pos(humanoid, inv, s + "Hand")
 		_contact._move_wrist(humanoid, inv, composed, s, wr + move, Quaternion.IDENTITY, axis)
+	return true
 
 
 ## 触れ合いを見る点のモデル内の位置 (指先は先端の骨をもう少し伸ばした所、手のひらは手首と中指の付け根の間)
