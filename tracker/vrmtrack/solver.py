@@ -698,6 +698,7 @@ class Solver:
         palm_scale: float = 1.0,
         face_near: float = 0.0,
         face_c: np.ndarray | None = None,
+        keep_xy: float = 0.0,
     ) -> tuple:
         """手主導ハイブリッド 2-Bone IK: 手首位置から上腕・前腕を連続的に求め、
         信頼できる Pose 肘・奥行きと高度適応型ポールベクトルを滑らかに融合する。"""
@@ -707,6 +708,8 @@ class Solver:
         dx = float(hand2d[0] - sh2d[0]) * k
         dy = -float(hand2d[1] - sh2d[1]) * k
         fn_c = _clamp01(face_near)
+        # 絵で測った手首の横と高さを保つ度合い: 顔の近くの手と、左右で触れ合っている手
+        kxy = max(fn_c, _clamp01(keep_xy))
         if face_c is not None:
             y_w = 1.0 - _ramp(abs(float(hand2d[1] - face_c[1])), sw_safe * 0.25, sw_safe * 0.65)
             out_rel = sign * float(hand2d[0] - face_c[0]) / sw_safe
@@ -741,7 +744,7 @@ class Solver:
             p_wr_eff = np.array([float(p_wr[0]), float(p_wr[1]), z_pose], dtype=float)
             len_p = max(0.08, min(reach, float(np.linalg.norm(p_wr_eff))))
             # 肩から手首までの距離を姿勢推定に合わせる。
-            # 顔の近くでは前後の位置だけで合わせ、絵で測った手首の横と高さは変えない
+            # 顔の近くと、両手が触れ合っているときは前後の位置だけで合わせ、絵で測った手首の横と高さは変えない
             # (顔の前では姿勢推定の奥行きが左右でばらつき、同じ高さの両手がキャラでは違う高さになるため)。
             # 下ろした腕などは、人とモデルの腕の長さの違いを前後に回すと腕が前へ出るので、向きを保って伸び縮みさせる
             t_p = np.array([t[0], t[1], z_pose], dtype=float)
@@ -749,17 +752,17 @@ class Solver:
                 t_p = norm(t_p) * len_p
             z_mag = math.sqrt(max(0.02 * 0.02, len_p * len_p - planar * planar))
             t_keep = np.array([t[0], t[1], math.copysign(z_mag, z_pose)], dtype=float)
-            t_p = t_p * (1.0 - fn_c) + t_keep * fn_c
+            t_p = t_p * (1.0 - kxy) + t_keep * kxy
             if face_side > 0.0 and float(t_p[2]) > dz_est:
                 t_p[2] = dz_est + (float(t_p[2]) - dz_est) * (1.0 - 0.85 * face_side)
             t = t * (1.0 - pose_trust) + t_p * pose_trust
         if face_front > 0.2 and float(t[2]) < dz_floor:
             t = np.array([float(t[0]), float(t[1]), dz_floor], dtype=float)
 
-        if fn_c > 0.0 and float(np.linalg.norm(t)) > reach:
-            # 顔の近くで腕が届かないときも、手首の横と高さは残して前後の位置を縮める
+        if kxy > 0.0 and float(np.linalg.norm(t)) > reach:
+            # 顔の近くや触れ合っている手で腕が届かないときも、手首の横と高さは残して前後の位置を縮める
             z_in = math.copysign(math.sqrt(max(0.0, reach * reach - float(t[0]) ** 2 - float(t[1]) ** 2)), float(t[2]))
-            t[2] = float(t[2]) * (1.0 - fn_c) + z_in * fn_c
+            t[2] = float(t[2]) * (1.0 - kxy) + z_in * kxy
         dist = max(0.06, min(reach, float(np.linalg.norm(t))))
         n = norm(t)
 
@@ -1453,6 +1456,7 @@ class Solver:
                         self._hand_cand.pop(s, None)
 
         res.touch = self._touch_pairs(assigned)
+        touch_k = max((float(k) for _, _, k in res.touch), default=0.0)
 
         # 腕を決めて手を付ける
         trust_rate = self._dt / 0.45
@@ -1585,7 +1589,7 @@ class Solver:
             up, lo = self._arm_from_hand(
                 side, h2a_f, sh2d[side], swa,
                 pose_trust=pt, pose_vec=pose_vec, palm_scale=palm_scale_f, face_near=f_near,
-                face_c=face_c,
+                face_c=face_c, keep_xy=touch_k,
             )
             self._est_w[side] = 1.0 - pt
             parent = q_mul(self._chest_world, self._sh_q.get(side, IDENT)) if self._chest_world is not None else IDENT
@@ -1690,9 +1694,13 @@ class Solver:
                     # 手の甲側への小さな折れはノイズや反りなので曲げにしない。
                     # 大きく折れていれば奥行きが裏返った曲げなので残す
                     ang = (-pb) * _ramp(-pb, math.radians(40), math.radians(65))
-                bends.append(min(max(0.0, ang - math.radians(8)), math.radians(100)))
-            # 第一関節は第二関節につられて曲がる。第二関節が伸びたまま先だけ折れることはない
-            bends[2] = min(bends[2], bends[1] * 0.9 + math.radians(6))
+                # 小さな折れ (8° まで) は揺れなので曲げにしない。第二関節と第一関節は、30° より大きければそのまま使い、
+                # 間はなめらかにつなぐ (どの角度からも 8° 引くと指先側が足りず、指がアーチにならない)。
+                # 付け根は横開きが曲げに漏れやすいので、いつも 8° 引く
+                dead = math.radians(8) * (1.0 if j == 0 else 1.0 - _ramp(ang, math.radians(8), math.radians(30)))
+                bends.append(min(max(0.0, ang - dead), math.radians(100)))
+            # 第一関節は第二関節につられて曲がる。第二関節が伸びたまま先だけ大きく折れることはない
+            bends[2] = min(bends[2], bends[1] * 1.3 + math.radians(8))
             for j, bname in enumerate(names):
                 res.bones[f"{side}{bname}"] = q_axis_angle(finger_axis, bends[j])
             if spread_gain > 0.0:

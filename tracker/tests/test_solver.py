@@ -701,6 +701,21 @@ w_far = wrist_from_arm(sv_ah, "left", up_a, lo_a)
 ok &= check(f"顔の近くで腕が届かないときも、手首の高さは絵のまま (高さ {w_far[1]:.3f}、絵では {0.10 * 0.32 / 0.25:.3f})",
             abs(float(w_far[1]) - 0.10 * 0.32 / 0.25) < 0.002)
 
+# 7g) 胸の前で両手が触れ合っている (祈るなど) ときも、姿勢推定の奥行きで手首の高さが変わらない
+for keep, want_same in ((1.0, True), (0.0, False)):
+    ws = []
+    for pz in (0.10, 0.40):
+        sv_ah._pole_f.clear()
+        pv = (np.array([0.2, -0.15, 0.05]), np.array([-0.08, -0.05, pz]))
+        up_a, lo_a = sv_ah._arm_from_hand("left", np.array([0.52, 0.62]), np.array([0.62, 0.55]), 0.25,
+                                          pose_trust=0.6, pose_vec=pv, keep_xy=keep)
+        ws.append(wrist_from_arm(sv_ah, "left", up_a, lo_a))
+    spread = max(abs(float(ws[0][0] - ws[1][0])), abs(float(ws[0][1] - ws[1][1])))
+    if want_same:
+        ok &= check(f"胸の前で触れ合う手は、奥行きが変わっても手首の横と高さが同じ (ずれ {spread * 100:.2f} cm)", spread < 0.002)
+    else:
+        ok &= check(f"触れ合っていない胸の前の手は前のまま (ずれ {spread * 100:.2f} cm)", spread > 0.005)
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))
