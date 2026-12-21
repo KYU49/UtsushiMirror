@@ -751,7 +751,9 @@ class Solver:
             if float(np.linalg.norm(t_p)) > 1e-6:
                 t_p = norm(t_p) * len_p
             z_mag = math.sqrt(max(0.02 * 0.02, len_p * len_p - planar * planar))
-            t_keep = np.array([t[0], t[1], math.copysign(z_mag, z_pose)], dtype=float)
+            # 姿勢推定の腕が短く出ても、手の見かけの大きさから決めた前後の位置より後ろへは下げない
+            # (下げると、絵の横と高さのまま肩と同じ前後の位置へ寄り、胸の前で合わせた手が胸に埋まる)
+            t_keep = np.array([t[0], t[1], max(math.copysign(z_mag, z_pose), float(t[2]))], dtype=float)
             t_p = t_p * (1.0 - kxy) + t_keep * kxy
             if face_side > 0.0 and float(t_p[2]) > dz_est:
                 t_p[2] = dz_est + (float(t_p[2]) - dz_est) * (1.0 - 0.85 * face_side)

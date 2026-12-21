@@ -716,6 +716,18 @@ for keep, want_same in ((1.0, True), (0.0, False)):
     else:
         ok &= check(f"触れ合っていない胸の前の手は前のまま (ずれ {spread * 100:.2f} cm)", spread > 0.005)
 
+# 7h) 触れ合っている手で姿勢推定の腕が短く出ても、手首を肩と同じ前後の位置 (胸の中) へ下げない
+sv_ah._pole_f.clear()
+up_a, lo_a = sv_ah._arm_from_hand("left", np.array([0.51, 0.60]), np.array([0.62, 0.55]), 0.25)
+z_hand = float(wrist_from_arm(sv_ah, "left", up_a, lo_a)[2])
+sv_ah._pole_f.clear()
+pv = (np.array([0.2, -0.15, 0.05]), np.array([-0.072, -0.036, 0.089]))
+up_a, lo_a = sv_ah._arm_from_hand("left", np.array([0.51, 0.60]), np.array([0.62, 0.55]), 0.25,
+                                  pose_trust=0.8, pose_vec=pv, keep_xy=1.0)
+z_short = float(wrist_from_arm(sv_ah, "left", up_a, lo_a)[2])
+ok &= check(f"触れ合う手で腕が短く出ても、手首は手の大きさから決めた前後の位置より後ろへ下がらない ({z_short:.3f} / {z_hand:.3f})",
+            z_short >= z_hand - 0.002)
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))
