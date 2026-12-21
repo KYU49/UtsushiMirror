@@ -738,17 +738,28 @@ class Solver:
             z_pose = float(p_wr[2]) if abs(float(p_wr[2])) > 0.02 else float(t[2])
             if face_side > 0.0 and z_pose > dz_est:
                 z_pose = dz_est + (z_pose - dz_est) * (1.0 - 0.85 * face_side)
-            t_p = np.array([t[0], t[1], z_pose], dtype=float)
             p_wr_eff = np.array([float(p_wr[0]), float(p_wr[1]), z_pose], dtype=float)
             len_p = max(0.08, min(reach, float(np.linalg.norm(p_wr_eff))))
+            # 肩から手首までの距離を姿勢推定に合わせる。
+            # 顔の近くでは前後の位置だけで合わせ、絵で測った手首の横と高さは変えない
+            # (顔の前では姿勢推定の奥行きが左右でばらつき、同じ高さの両手がキャラでは違う高さになるため)。
+            # 下ろした腕などは、人とモデルの腕の長さの違いを前後に回すと腕が前へ出るので、向きを保って伸び縮みさせる
+            t_p = np.array([t[0], t[1], z_pose], dtype=float)
             if float(np.linalg.norm(t_p)) > 1e-6:
                 t_p = norm(t_p) * len_p
-                if face_side > 0.0 and float(t_p[2]) > dz_est:
-                    t_p[2] = dz_est + (float(t_p[2]) - dz_est) * (1.0 - 0.85 * face_side)
-                t = t * (1.0 - pose_trust) + t_p * pose_trust
+            z_mag = math.sqrt(max(0.02 * 0.02, len_p * len_p - planar * planar))
+            t_keep = np.array([t[0], t[1], math.copysign(z_mag, z_pose)], dtype=float)
+            t_p = t_p * (1.0 - fn_c) + t_keep * fn_c
+            if face_side > 0.0 and float(t_p[2]) > dz_est:
+                t_p[2] = dz_est + (float(t_p[2]) - dz_est) * (1.0 - 0.85 * face_side)
+            t = t * (1.0 - pose_trust) + t_p * pose_trust
         if face_front > 0.2 and float(t[2]) < dz_floor:
             t = np.array([float(t[0]), float(t[1]), dz_floor], dtype=float)
 
+        if fn_c > 0.0 and float(np.linalg.norm(t)) > reach:
+            # 顔の近くで腕が届かないときも、手首の横と高さは残して前後の位置を縮める
+            z_in = math.copysign(math.sqrt(max(0.0, reach * reach - float(t[0]) ** 2 - float(t[1]) ** 2)), float(t[2]))
+            t[2] = float(t[2]) * (1.0 - fn_c) + z_in * fn_c
         dist = max(0.06, min(reach, float(np.linalg.norm(t))))
         n = norm(t)
 

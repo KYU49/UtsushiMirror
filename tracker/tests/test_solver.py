@@ -672,6 +672,35 @@ ps_l = float(sv_ps._palm_scale_f["left"].prev)
 ps_r = float(sv_ps._palm_scale_f["right"].prev)
 ok &= check(f"同じ大きさに映る左右の手は、手の大きさの比も同じ (左 {ps_l:.2f} 右 {ps_r:.2f})", abs(ps_l - ps_r) < 0.01)
 
+# 7f) 姿勢推定の奥行きを混ぜても、腕が届かなくても、絵で測った手首の横と高さは変わらない
+def wrist_from_arm(sv, side, up, lo):
+    sg = 1.0 if side == "left" else -1.0
+    u = q_mul(sv._chest_world, up)
+    w = q_mul(u, lo)
+    return q_rot(u, np.array([sg, 0.0, 0.0])) * 0.28 + q_rot(w, np.array([sg, 0.0, 0.0])) * 0.26
+
+
+sv_ah = Solver(SolverConfig(mirror=True))
+sv_ah._chest_world = np.array([0, 0, 0, 1.0])
+sv_ah._dt = 1 / 30
+heights = []
+for hand_xy, pz, trust in (((0.56, 0.36), 0.10, 0.5), ((0.56, 0.36), 0.40, 0.5), ((0.56, 0.36), 0.40, 1.0),
+                           ((0.505, 0.36), 0.10, 0.5), ((0.505, 0.36), 0.40, 0.5)):
+    sv_ah._pole_f.clear()
+    pv = (np.array([0.2, -0.15, 0.05]), np.array([-0.08, 0.15, pz]))
+    up_a, lo_a = sv_ah._arm_from_hand("left", np.array(hand_xy), np.array([0.62, 0.55]), 0.25,
+                                      pose_trust=trust, pose_vec=pv, face_near=1.0, face_c=np.array([0.5, 0.30]))
+    heights.append((hand_xy, wrist_from_arm(sv_ah, "left", up_a, lo_a)))
+for hxy in ((0.56, 0.36), (0.505, 0.36)):
+    ws = [w for k, w in heights if k == hxy]
+    spread = max(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for a in ws for b in ws)
+    ok &= check(f"姿勢推定の奥行きが変わっても手首の横と高さは同じ (手 {hxy}: ずれ {spread * 100:.2f} cm)", spread < 0.002)
+sv_ah._pole_f.clear()
+up_a, lo_a = sv_ah._arm_from_hand("left", np.array([0.23, 0.45]), np.array([0.62, 0.55]), 0.25, face_near=1.0)
+w_far = wrist_from_arm(sv_ah, "left", up_a, lo_a)
+ok &= check(f"顔の近くで腕が届かないときも、手首の高さは絵のまま (高さ {w_far[1]:.3f}、絵では {0.10 * 0.32 / 0.25:.3f})",
+            abs(float(w_far[1]) - 0.10 * 0.32 / 0.25) < 0.002)
+
 # ---- 画面下端手首・傾いたカメラ補正・離脱後の再進入反転
 # 8) 手首が画面下端 (y=0.995) でも掌中心 (y=0.78) が画角内なら手と指を反映し、手の甲向きが正しく反映される
 sv_edge = Solver(SolverConfig(mirror=True, smooth=0.0, hand_edge=0.03))
