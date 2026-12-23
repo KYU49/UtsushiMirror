@@ -10,6 +10,7 @@ const I18n := preload("res://scripts/core/i18n.gd")
 var _win
 var _lbl_path: Label
 var _model_path := ""
+var _sep_meta: HSeparator
 var _lbl_meta: Label
 var _info_win: Window
 var _chk_first_person: CheckBox
@@ -82,6 +83,10 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
 	c_mod["body"].add_child(_lbl_path)
 	UiWidgets.path_link(_lbl_path, func(): return _model_path)
+
+	_sep_meta = HSeparator.new()
+	_sep_meta.visible = false
+	c_mod["body"].add_child(_sep_meta)
 
 	_lbl_meta = Label.new()
 	_lbl_meta.theme_type_variation = "MutedLabel"
@@ -321,6 +326,7 @@ func sync(st: Dictionary) -> void:
 		_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
 		_lbl_meta.text = I18n.t("同梱モデルのサムネイルや「VRM を開く...」からも読み込めます。")
 
+	_sep_meta.visible = _model_path != ""
 	UiWidgets.refresh_click_link(_lbl_meta)
 	# 替えるときも一度「外した」状態を通るので、読み込みが終わってから見る
 	_follow_model.call_deferred()
