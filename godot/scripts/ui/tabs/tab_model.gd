@@ -4,12 +4,14 @@ const ConfigManagerScript := preload("res://scripts/core/config_manager.gd")
 const BundledModelsScript := preload("res://scripts/core/bundled_models.gd")
 const UiTheme := preload("res://scripts/ui/ui_theme.gd")
 const UiWidgets := preload("res://scripts/ui/ui_widgets.gd")
+const ModelInfoWindow := preload("res://scripts/ui/model_info_window.gd")
 const I18n := preload("res://scripts/core/i18n.gd")
 
 var _win
 var _lbl_path: Label
 var _model_path := ""
 var _lbl_meta: Label
+var _info_win: Window
 var _chk_first_person: CheckBox
 var _mb_box: VBoxContainer
 var _sl_expr_block: HSlider
@@ -85,6 +87,7 @@ func build(win, vb: VBoxContainer) -> void:
 	_lbl_meta.theme_type_variation = "MutedLabel"
 	_lbl_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	c_mod["body"].add_child(_lbl_meta)
+	UiWidgets.click_link(_lbl_meta, func() -> bool: return _model_path != "", open_model_info)
 
 	_chk_first_person = UiWidgets.check(c_mod["body"], "一人称メッシュ表示 (頭パーツ非表示)", false, func(on: bool):
 		if _win.controller != null:
@@ -192,6 +195,47 @@ func build(win, vb: VBoxContainer) -> void:
 	c_sb["body"].add_child(b_calm)
 
 
+## 読み込み中のモデルの情報ウィンドウを開く
+func open_model_info() -> void:
+	if _model_path == "":
+		return
+	if _info_win == null:
+		_info_win = ModelInfoWindow.new()
+		_win.add_child(_info_win)
+		_win.visibility_changed.connect(_hide_info_with_settings)
+	if not _fill_model_info():
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	# 小さい画面でも、枠ごと画面に収める
+	var area := DisplayServer.screen_get_usable_rect(_win.current_screen).size
+	_info_win.popup_centered(Vector2i(820, 800).min(area - Vector2i(40, 80)))
+
+
+func _fill_model_info() -> bool:
+	var r: Dictionary = _info_win.show_model(_model_path)
+	if not r.get("ok", false):
+		_info_win.hide()
+		_win.show_snackbar(I18n.t("モデルの情報を読めません: ") + str(r.get("error", "")))
+		return false
+	return true
+
+
+## 開いている間にモデルを替えたら中身も替え、外したら閉じる
+func _follow_model() -> void:
+	if not is_instance_valid(_info_win) or not _info_win.visible or _info_win.shown_path == _model_path:
+		return
+	if _model_path == "":
+		_info_win.hide()
+	else:
+		_fill_model_info()
+
+
+func _hide_info_with_settings() -> void:
+	if is_instance_valid(_info_win) and not _win.visible:
+		_info_win.hide()
+
+
 func _build_bundled_buttons() -> void:
 	if _bundled_box == null:
 		return
@@ -271,10 +315,15 @@ func sync(st: Dictionary) -> void:
 					meta_parts.append(I18n.t("作者: ") + str(auth))
 				if str(meta.get("version", "")) != "":
 					meta_parts.append("Ver: " + str(meta["version"]))
+		meta_parts.append(I18n.t("詳しい情報を見る") + " ›")
 		_lbl_meta.text = " / ".join(meta_parts)
 	else:
 		_lbl_path.text = I18n.t("未読み込み — メインウィンドウに .vrm ファイルをドラッグ＆ドロップできます")
 		_lbl_meta.text = I18n.t("同梱モデルのサムネイルや「VRM を開く...」からも読み込めます。")
+
+	UiWidgets.refresh_click_link(_lbl_meta)
+	# 替えるときも一度「外した」状態を通るので、読み込みが終わってから見る
+	_follow_model.call_deferred()
 
 	for item in _bundled_buttons:
 		var lbl: Label = item["label"]

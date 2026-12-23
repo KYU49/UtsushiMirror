@@ -101,6 +101,7 @@ Remove `%USERPROFILE%\.local\bin` from your user `Path` environment variable if 
 ### Loading a Model
 - Bundled VRM models (`assets/samples/`) can be loaded directly from the thumbnails on the initial screen.
 - Drag and drop any `.vrm` file onto the main window, or choose **Open VRM...** in the **Model** tab.
+- Click the line showing the author on the **Model** tab to see the terms of use, polygon count and other figures, and whether the model fits the limits of VRChat, cluster and Vket Cloud.
 - Your last loaded model and settings are automatically restored on next launch.
 
 ### Viewport Controls

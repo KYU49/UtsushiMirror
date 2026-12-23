@@ -271,6 +271,33 @@ static func refresh_path_link(lbl: Label) -> void:
 		lbl.remove_theme_color_override("font_color")
 
 
+## Label をクリックできるようにする。active が false を返す間は、ただの文字として出す。
+## active の答えが変わったら refresh_click_link() を呼ぶ (色が変わる)
+static func click_link(lbl: Label, active: Callable, on_click: Callable) -> void:
+	lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+	lbl.set_meta("click_active", active)
+	lbl.mouse_entered.connect(func():
+		var on := bool(active.call())
+		lbl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if on else Control.CURSOR_ARROW
+		if on:
+			lbl.add_theme_color_override("font_color", LINK_HOVER)
+	)
+	lbl.mouse_exited.connect(func(): refresh_click_link(lbl))
+	lbl.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and bool(active.call()):
+			lbl.accept_event()
+			on_click.call()
+	)
+	refresh_click_link(lbl)
+
+
+static func refresh_click_link(lbl: Label) -> void:
+	if bool((lbl.get_meta("click_active") as Callable).call()):
+		lbl.add_theme_color_override("font_color", LINK_COLOR)
+	else:
+		lbl.remove_theme_color_override("font_color")
+
+
 ## フォルダならそのフォルダを、ファイルなら入っているフォルダ (そのファイルを選んだ状態) を開く
 static func open_in_folder(p: String, is_dir: bool = false) -> void:
 	p = p.strip_edges()
